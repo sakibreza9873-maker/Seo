@@ -31,10 +31,29 @@ private const val KEY_HAS_REGISTERED_DEBUG_TOKEN = "has_registered_debug_token"
  *   provisioned `recaptcha_site_key` instead of generating an unregistered random debug UUID
  *   that would cause "Firebase App Check token is invalid" errors.
  */
+/**
+ * Safely ensures FirebaseApp is initialized without throwing when google-services.json
+ * is absent (for example in external CI builds without Firebase secrets).
+ */
+fun isFirebaseInitialized(context: Context): Boolean {
+    return try {
+        val appContext = context.applicationContext ?: context
+        if (FirebaseApp.getApps(appContext).isNotEmpty()) {
+            true
+        } else {
+            FirebaseApp.initializeApp(appContext) != null || FirebaseApp.getApps(appContext).isNotEmpty()
+        }
+    } catch (t: Throwable) {
+        Log.w(TAG, "FirebaseApp unavailable in this build: ${t.message}")
+        false
+    }
+}
+
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
+        if (!isFirebaseInitialized(context)) {
+            Log.w(TAG, "FirebaseApp not initialized; skipping App Check configuration.")
+            return
         }
 
         val appCheck = FirebaseAppCheck.getInstance()
@@ -89,8 +108,8 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 Log.w(TAG, "Release build missing recaptcha_site_key; skipping App Check provider installation.")
             }
         }
-    } catch (e: Exception) {
-        Log.e(TAG, "Failed to initialize Firebase App Check", e)
+    } catch (t: Throwable) {
+        Log.e(TAG, "Failed to initialize Firebase App Check", t)
     }
 }
 

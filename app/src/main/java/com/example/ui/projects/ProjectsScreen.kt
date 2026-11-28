@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -62,6 +63,7 @@ import com.example.data.local.ProjectEntity
 import com.example.ui.components.MinesafCard
 import com.example.ui.components.MinesafGradientButton
 import com.example.ui.components.MinesafIconBadge
+import com.example.ui.components.MinesafNativeAdCard
 import com.example.ui.theme.LocalMinesafDarkTheme
 import com.example.ui.theme.minesafBrandGradient
 import com.example.ui.theme.minesafSubtleHeaderGradient
@@ -82,6 +84,8 @@ fun ProjectsScreen(
     val projects by viewModel.localProjects.collectAsStateWithLifecycle()
     val versions by viewModel.projectVersions.collectAsStateWithLifecycle()
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
+    val adsConfig by viewModel.adsConfig.collectAsStateWithLifecycle()
+    val isAdFree by viewModel.isAdFreeUser.collectAsStateWithLifecycle()
 
     var selectedFilter by remember { mutableStateOf(ProjectFilter.ALL) }
     var searchQuery by remember { mutableStateOf("") }
@@ -257,23 +261,33 @@ fun ProjectsScreen(
                     onOpenStudio = onOpenInStudio
                 )
             } else {
+                val nativeInterval = adsConfig.nativeInterval.coerceIn(2, 20)
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(bottom = 16.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    items(filteredProjects, key = { it.id }) { project ->
-                        ProjectCardItem(
-                            project = project,
-                            onOpen = {
-                                viewModel.openProjectInStudio(project)
-                                onOpenInStudio()
-                            },
-                            onExport = { viewModel.exportProjectPack(project) },
-                            onToggleFavorite = { viewModel.toggleProjectFavorite(project) },
-                            onDuplicate = { viewModel.duplicateProject(project) },
-                            onDelete = { viewModel.deleteProject(project) }
-                        )
+                    itemsIndexed(filteredProjects, key = { _, project -> project.id }) { index, project ->
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            ProjectCardItem(
+                                project = project,
+                                onOpen = {
+                                    viewModel.openProjectInStudio(project)
+                                    onOpenInStudio()
+                                },
+                                onExport = { viewModel.exportProjectPack(project) },
+                                onToggleFavorite = { viewModel.toggleProjectFavorite(project) },
+                                onDuplicate = { viewModel.duplicateProject(project) },
+                                onDelete = { viewModel.deleteProject(project) }
+                            )
+                            if ((index + 1) % nativeInterval == 0) {
+                                MinesafNativeAdCard(
+                                    slotKey = "projects_inline_${(index + 1) / nativeInterval}",
+                                    adsConfig = adsConfig,
+                                    isAdFree = isAdFree
+                                )
+                            }
+                        }
                     }
                 }
             }

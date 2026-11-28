@@ -1,8 +1,10 @@
 package com.example.ui.studio
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -36,9 +38,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -68,8 +70,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.AdPlacement
-import com.example.core.AdSlotPlaceholder
+import com.example.core.MinesafAdManager
 import com.example.ui.components.LanguagePickerBottomSheet
+import com.example.ui.components.MinesafBannerAd
 import com.example.ui.theme.LocalMinesafDarkTheme
 import com.example.ui.theme.minesafBrandGradient
 import com.example.ui.theme.minesafSubtleHeaderGradient
@@ -83,11 +86,14 @@ fun StudioScreen(
     onOpenPlans: () -> Unit
 ) {
     val context = LocalContext.current
+    val activity = remember(context) { context.findStudioActivity() }
     val haptic = LocalHapticFeedback.current
     val profile by viewModel.userProfile.collectAsStateWithLifecycle()
     val studio by viewModel.studioState.collectAsStateWithLifecycle()
     val engines by viewModel.engines.collectAsStateWithLifecycle()
     val apiProvidersConfig by viewModel.apiProvidersConfig.collectAsStateWithLifecycle()
+    val adsConfig by viewModel.adsConfig.collectAsStateWithLifecycle()
+    val isAdFree by viewModel.isAdFreeUser.collectAsStateWithLifecycle()
     val unreadNotifs by viewModel.unreadNotificationCount.collectAsStateWithLifecycle()
     val selectedEngine = remember(engines, studio.selectedEngineId) { viewModel.currentSelectedEngine() }
 
@@ -190,17 +196,19 @@ fun StudioScreen(
 
                     Spacer(Modifier.width(4.dp))
 
-                    val dailyCredits = profile?.totalCredits ?: 0
                     Surface(
-                        color = MaterialTheme.colorScheme.surface,
+                        color = if (isAdFree) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(8.dp),
                         shadowElevation = 0.dp,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isAdFree) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                        ),
                         modifier = Modifier
                             .heightIn(min = 40.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(onClick = onOpenPlans)
-                            .testTag("credits_pill_badge")
+                            .testTag("ad_free_status_badge")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -210,22 +218,24 @@ fun StudioScreen(
                                 modifier = Modifier
                                     .size(20.dp)
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                                    .background(
+                                        if (isAdFree) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primaryContainer
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Bolt,
-                                    contentDescription = "Credits Balance",
-                                    tint = MaterialTheme.colorScheme.secondary,
+                                    imageVector = Icons.Outlined.WorkspacePremium,
+                                    contentDescription = if (isAdFree) "Ad-Free Active" else "Upgrade to Ad-Free",
+                                    tint = if (isAdFree) Color.White else MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(13.dp)
                                 )
                             }
                             Spacer(Modifier.width(5.dp))
                             Text(
-                                text = "$dailyCredits cr",
-                                style = MaterialTheme.typography.labelLarge,
+                                text = if (isAdFree) "Ad-Free" else "Go Ad-Free",
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = if (isAdFree) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -326,6 +336,8 @@ fun StudioScreen(
                             OutputsStepContent(
                                 studio = studio,
                                 selectedEngine = selectedEngine,
+                                isAdFree = isAdFree,
+                                rewardedAdEnabled = adsConfig.adsEnabled && adsConfig.rewardedEnabled,
                                 onToggleTitle = { viewModel.updateStudio { it.copy(toggleTitle = !it.toggleTitle) } },
                                 onToggleDescription = { viewModel.updateStudio { it.copy(toggleDescription = !it.toggleDescription) } },
                                 onToggleHashtags = { viewModel.updateStudio { it.copy(toggleHashtags = !it.toggleHashtags) } },
@@ -364,7 +376,14 @@ fun StudioScreen(
                                         Text("Edit Inputs")
                                     }
                                     OutlinedButton(
-                                        onClick = { viewModel.startNewStudioSession() },
+                                        onClick = {
+                                            MinesafAdManager.showInterstitialIfReady(
+                                                activity = activity,
+                                                placement = AdPlacement.POST_GENERATION_INTERSTITIAL
+                                            ) {
+                                                viewModel.startNewStudioSession()
+                                            }
+                                        },
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .weight(1f)
@@ -395,16 +414,36 @@ fun StudioScreen(
                                     onRemoveKeyword = { kw -> viewModel.removeKeyword(kw) },
                                     onSaveToProjects = { viewModel.saveCurrentStudioToProjects() },
                                     onRegenerateTitles = {
-                                        viewModel.generateAssets(true, false, false, false, "Regenerate Titles")
+                                        MinesafAdManager.showRewardedForGeneration(
+                                            activity = activity,
+                                            onStatusMessage = { viewModel.showToast(it) }
+                                        ) {
+                                            viewModel.generateAssets(true, false, false, false, "Regenerate Titles")
+                                        }
                                     },
                                     onRegenerateDescription = {
-                                        viewModel.generateAssets(false, true, false, false, "Regenerate Description")
+                                        MinesafAdManager.showRewardedForGeneration(
+                                            activity = activity,
+                                            onStatusMessage = { viewModel.showToast(it) }
+                                        ) {
+                                            viewModel.generateAssets(false, true, false, false, "Regenerate Description")
+                                        }
                                     },
                                     onRegenerateHashtags = {
-                                        viewModel.generateAssets(false, false, true, false, "Regenerate Hashtags")
+                                        MinesafAdManager.showRewardedForGeneration(
+                                            activity = activity,
+                                            onStatusMessage = { viewModel.showToast(it) }
+                                        ) {
+                                            viewModel.generateAssets(false, false, true, false, "Regenerate Hashtags")
+                                        }
                                     },
                                     onRegenerateKeywords = {
-                                        viewModel.generateAssets(false, false, false, true, "Regenerate Keywords")
+                                        MinesafAdManager.showRewardedForGeneration(
+                                            activity = activity,
+                                            onStatusMessage = { viewModel.showToast(it) }
+                                        ) {
+                                            viewModel.generateAssets(false, false, false, true, "Regenerate Keywords")
+                                        }
                                     }
                                 )
                             }
@@ -412,8 +451,14 @@ fun StudioScreen(
                     }
                 }
 
-                // Clean, dormant future ad hook (renders nothing while adsEnabled == false)
-                item { AdSlotPlaceholder(placement = AdPlacement.STUDIO_FOOTER_BANNER) }
+                // Clean Banner Ad #1 (automatically hidden for paid Ad-Free subscribers)
+                item {
+                    MinesafBannerAd(
+                        placement = AdPlacement.STUDIO_FOOTER_BANNER,
+                        adsConfig = adsConfig,
+                        isAdFree = isAdFree
+                    )
+                }
                 item { Spacer(Modifier.height(12.dp)) }
             }
         }
@@ -426,12 +471,21 @@ fun StudioScreen(
                 hasAnyOutputSelected = hasAnyOutput,
                 selectedEngine = selectedEngine,
                 isGenerating = studio.isGenerating,
+                isAdFree = isAdFree,
+                rewardedAdEnabled = adsConfig.adsEnabled && adsConfig.rewardedEnabled,
                 onBack = { viewModel.goBackWizardStep() },
                 onContinueOrGenerate = {
                     if (studio.currentStep == StudioWizardStep.OUTPUTS) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        MinesafAdManager.showRewardedForGeneration(
+                            activity = activity,
+                            onStatusMessage = { viewModel.showToast(it) }
+                        ) {
+                            viewModel.generateAssets()
+                        }
+                    } else {
+                        viewModel.continueWizardStep()
                     }
-                    viewModel.continueWizardStep()
                 }
             )
         } else if (studio.result != null && !studio.isGenerating) {
@@ -480,4 +534,10 @@ fun StudioScreen(
 fun copyTextToClipboard(context: Context, label: String, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText(label, text))
+}
+
+private tailrec fun Context.findStudioActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findStudioActivity()
+    else -> null
 }

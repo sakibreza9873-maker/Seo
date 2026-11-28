@@ -87,9 +87,12 @@ data class UserProfile(
     val fullName: String
         get() = listOf(firstName, lastName).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Creator" }
 
-    // Future ad-readiness flag; currently always false so zero active ads are rendered.
     val isAdsEnabled: Boolean
-        get() = false
+        get() = !hasActivePaidPlan()
+
+    fun shouldShowAds(adsConfig: AdsConfig, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        return adsConfig.adsEnabled && !hasActivePaidPlan(nowMillis)
+    }
 
     fun hasActivePaidPlan(nowMillis: Long = System.currentTimeMillis()): Boolean {
         if (planId == "free" || planId.isBlank()) return false
@@ -137,52 +140,91 @@ data class SubscriptionPlanConfig(
 
 data class PlansConfig(
     val razorpayKeyId: String = "",
+    val razorpayMode: String = "test", // "test" or "live"
+    val razorpayCheckoutMode: String = "sdk", // "sdk" or "redirect"
+    val razorpayCheckoutUrl: String = "",
     val gstPercent: Int = 18,
     val plans: List<SubscriptionPlanConfig> = defaultSubscriptionPlans()
-)
+) {
+    val useRedirectCheckout: Boolean
+        get() = (razorpayCheckoutMode.equals("redirect", ignoreCase = true) && hasValidCheckoutUrl) ||
+            (razorpayKeyId.isBlank() && hasValidCheckoutUrl)
+
+    val hasValidCheckoutUrl: Boolean
+        get() = razorpayCheckoutUrl.trim().startsWith("https://", ignoreCase = true)
+}
+
+/**
+ * Live Admin-configurable AdMob settings synced from `app_config/ads`.
+ * Ships pre-configured with Google Mobile Ads official Android Test Ad Unit IDs.
+ */
+data class AdsConfig(
+    val adsEnabled: Boolean = true,
+    val appOpenEnabled: Boolean = true,
+    val rewardedEnabled: Boolean = true,
+    val bannerEnabled: Boolean = true,
+    val nativeEnabled: Boolean = true,
+    val interstitialEnabled: Boolean = true,
+    val appOpenAdUnitId: String = TEST_APP_OPEN_AD_UNIT_ID,
+    val rewardedAdUnitId: String = TEST_REWARDED_AD_UNIT_ID,
+    val bannerAdUnitId: String = TEST_BANNER_AD_UNIT_ID,
+    val nativeAdUnitId: String = TEST_NATIVE_AD_UNIT_ID,
+    val interstitialAdUnitId: String = TEST_INTERSTITIAL_AD_UNIT_ID,
+    val nativeInterval: Int = 4,
+    val interstitialCooldownSec: Int = 90,
+    val appOpenCooldownSec: Int = 120
+) {
+    companion object {
+        const val TEST_APP_OPEN_AD_UNIT_ID = "ca-app-pub-3940256099942544/9257395921"
+        const val TEST_REWARDED_AD_UNIT_ID = "ca-app-pub-3940256099942544/5224354917"
+        const val TEST_BANNER_AD_UNIT_ID = "ca-app-pub-3940256099942544/6300978111"
+        const val TEST_NATIVE_AD_UNIT_ID = "ca-app-pub-3940256099942544/2247696110"
+        const val TEST_INTERSTITIAL_AD_UNIT_ID = "ca-app-pub-3940256099942544/1033173712"
+    }
+}
 
 fun defaultSubscriptionPlans(gstPercent: Int = 18): List<SubscriptionPlanConfig> = listOf(
     SubscriptionPlanConfig(
         id = "plan_15d",
-        name = "15-Day Starter",
+        name = "15-Day Ad-Free Starter",
         durationDays = 15,
         priceInr = 99,
         gstPercent = gstPercent,
         dailyCredits = 20,
-        tagline = "20 daily SEO credits • All 4 MSR models • 15 days validity",
+        tagline = "100% Ad-Free unlimited SEO generation • All 4 MSR models • 15 days",
         badge = "Starter",
         enabled = true
     ),
     SubscriptionPlanConfig(
         id = "plan_1m",
-        name = "1-Month Creator",
+        name = "1-Month Ad-Free Creator",
         durationDays = 30,
         priceInr = 149,
         gstPercent = gstPercent,
         dailyCredits = 40,
-        tagline = "40 daily SEO credits • Priority tools • 1 month validity",
+        tagline = "100% Ad-Free instant generation • Priority creator tools • 30 days",
         badge = "Popular",
         enabled = true
     ),
     SubscriptionPlanConfig(
         id = "plan_3m",
-        name = "3-Month Pro",
+        name = "3-Month Ad-Free Pro",
         durationDays = 90,
         priceInr = 299,
         gstPercent = gstPercent,
         dailyCredits = 80,
-        tagline = "80 daily SEO credits • Best value quarterly pack • 90 days",
+        tagline = "Zero ads across all screens • Best value quarterly pack • 90 days",
         badge = "Best Value",
         enabled = true
     ),
     SubscriptionPlanConfig(
         id = "plan_1y",
-        name = "1-Year Studio",
+        name = "1-Year Ad-Free Studio",
         durationDays = 365,
         priceInr = 899,
         gstPercent = gstPercent,
         dailyCredits = 200,
-        tagline = "200 daily SEO credits • Full year creator access • 365 days",
+        tagline = "Full year 100% Ad-Free Studio & instant SEO generation • 365 days",
         badge = "Yearly",
         enabled = true
     )
@@ -579,11 +621,11 @@ Powered by on-device MSR SEO, MSR HOOK, MSR Shorts, and MSR Verify engines that 
 """.trimIndent()
 
 fun defaultTerms() = """
-1. Daily credits reset fresh at 12:00 AM midnight according to your active plan quota with no carryover.
+1. Free creators can generate unlimited SEO packs by watching short rewarded ads; paid subscribers enjoy a 100% Ad-Free Studio experience. Daily account activity and queued plan status sync at 12:00 AM midnight.
 2. Paid plans (+ 18% GST via Razorpay) can be queued ahead of time; queued plans activate automatically once the active plan ends.
 3. Referral bonuses unlock after a 30-day hold period. Gift Card Vouchers require a ₹200 minimum; UPI & Bank transfers unlock at ₹1,000 wallet balance (₹1,000–₹50,000 per transaction).
 4. Each physical device binds to one account email (1 Device = 1 Account) and 1 active device session at a time.
-5. Credit usage and subscription logs are retained for 30 days.
+5. Activity and subscription history logs are automatically retained for 30 days.
 """.trimIndent()
 
 fun defaultPrivacy() = """

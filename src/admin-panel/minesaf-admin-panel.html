@@ -272,6 +272,7 @@
       <button class="nav-btn" data-tab="users">Users &amp; Access <span class="count-badge" id="navUsersCount">0</span></button>
       <button class="nav-btn" data-tab="notifications">Send Notifications</button>
       <button class="nav-btn" data-tab="models">MSR AI Models <span class="count-badge" id="navModelsCount">4/4</span></button>
+      <button class="nav-btn" data-tab="ads">Ads &amp; AdMob <span class="count-badge" id="navAdsBadge">ON</span></button>
       <button class="nav-btn" data-tab="plans">Plans (+ GST) &amp; Razorpay</button>
       <button class="nav-btn" data-tab="reports">Pending Subscriptions <span class="count-badge warn" id="navReportsCount">0</span></button>
       <button class="nav-btn" data-tab="referral">Referral Settings</button>
@@ -285,12 +286,14 @@
         <div class="section-header">
           <div>
             <h2>Live Dashboard Overview</h2>
-            <p>Real-time synchronized snapshot across all Minesaf AI Android clients.</p>
+            <p>Real-time synchronized snapshot across all Minesaf AI Android clients (Ad-Supported Free &amp; Ad-Free Pro).</p>
           </div>
         </div>
         <div class="grid-4">
           <div class="kpi"><label>Total Creators</label><strong id="kpiUsers">0</strong></div>
-          <div class="kpi"><label>Active Paid Plans</label><strong id="kpiPaidUsers">0</strong></div>
+          <div class="kpi"><label>Active Ad-Free Subscribers</label><strong id="kpiPaidUsers">0</strong></div>
+          <div class="kpi"><label>AdMob Engine Status</label><strong id="kpiAdsStatus">ON</strong></div>
+          <div class="kpi"><label>Razorpay Checkout Mode</label><strong id="kpiRazorpayMode" style="font-size:18px;">SDK (TEST)</strong></div>
           <div class="kpi"><label>Pending Sub Reports</label><strong id="kpiPendingReports">0</strong></div>
           <div class="kpi"><label>Pending Withdrawals</label><strong id="kpiPendingWithdrawals">0</strong></div>
           <div class="kpi"><label>Active MSR Models</label><strong id="kpiModels">4 / 4</strong></div>
@@ -301,7 +304,7 @@
         <div class="card">
           <h3>Real-Time Sync Status</h3>
           <p class="muted" style="margin:0;">
-            Every change made here (models, plans, GST, Razorpay Key ID, referral bonuses, global/per-user referral block, Help link, Download link, notifications, pending subscription approvals, and withdrawal Gift Voucher Codes / UTR numbers) writes directly to Firestore and updates active Android devices instantaneously.
+            Every change made here (AdMob unit IDs &amp; placement toggles, MSR models, Ad-Free plans, GST, Razorpay Key ID / SDK vs Redirect checkout mode, Admin Razorpay Secrets Vault, referral bonuses, Help link, notifications, pending subscription approvals, and withdrawal payouts) syncs in real time to all connected Minesaf AI Android apps via Firestore.
           </p>
         </div>
       </section>
@@ -411,7 +414,7 @@
         <div class="section-header">
           <div>
             <h2>MSR AI Models (Live Control)</h2>
-            <p>Programmatic 4-model configuration with live status dots, toggle switches, credit cost, and custom disabled notices.</p>
+            <p>Toggle all 4 local on-device SEO models live with custom disabled messages. Free users unlock generation via Rewarded Ads; paid plans run 100% Ad-Free.</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button id="enableAllModelsBtn" class="btn btn-success btn-sm" type="button">Enable All</button>
@@ -422,28 +425,168 @@
         <div id="modelsGrid" class="grid-2"></div>
       </section>
 
+      <!-- 4b. ADS & ADMOB CONFIGURATION -->
+      <section id="tab-ads" class="tab-pane">
+        <div class="section-header">
+          <div>
+            <h2>Ads &amp; AdMob Configuration (Live Sync)</h2>
+            <p>Configure Google Mobile Ads test/live unit IDs, placement switches, Native interval, and cooldowns. Active paid subscribers automatically get 100% Ad-Free.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="resetTestAdIdsBtn" class="btn btn-outline btn-sm" type="button">Reset to Official Test IDs</button>
+            <button id="saveAdsConfigBtn" class="btn" type="button">Save Ads Config Live</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="switch-row" style="margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--border);">
+            <div>
+              <h3 style="margin:0;">Master Ads Engine (Free Users Only)</h3>
+              <p class="muted" style="margin:2px 0 0;">Turn OFF to pause all ads globally. Paid subscribers never see ads regardless of this switch.</p>
+            </div>
+            <label class="switch">
+              <input id="adsMasterEnabled" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="grid-2">
+            <div class="payout-box">
+              <div class="switch-row" style="margin-bottom:8px;">
+                <strong>App Open Ad (Launch / Resume)</strong>
+                <label class="switch"><input id="adsAppOpenEnabled" type="checkbox" checked /><span class="slider"></span></label>
+              </div>
+              <div class="field" style="margin-bottom:6px;">
+                <label>App Open Ad Unit ID</label>
+                <input id="adsAppOpenUnitId" type="text" class="mono" />
+              </div>
+              <div class="field" style="margin-bottom:0;">
+                <label>App Open Cooldown (Seconds, 15–3600)</label>
+                <input id="adsAppOpenCooldown" type="number" min="15" max="3600" value="120" />
+              </div>
+            </div>
+
+            <div class="payout-box">
+              <div class="switch-row" style="margin-bottom:8px;">
+                <strong>Rewarded Ad (On Generate Click)</strong>
+                <label class="switch"><input id="adsRewardedEnabled" type="checkbox" checked /><span class="slider"></span></label>
+              </div>
+              <div class="field" style="margin-bottom:0;">
+                <label>Rewarded Ad Unit ID</label>
+                <input id="adsRewardedUnitId" type="text" class="mono" />
+              </div>
+              <p class="muted" style="margin:8px 0 0;">Free users watch a Rewarded Ad to unlock SEO generation; paid plans bypass immediately.</p>
+            </div>
+
+            <div class="payout-box">
+              <div class="switch-row" style="margin-bottom:8px;">
+                <strong>Banner Ads (Studio &amp; Plans Footers)</strong>
+                <label class="switch"><input id="adsBannerEnabled" type="checkbox" checked /><span class="slider"></span></label>
+              </div>
+              <div class="field" style="margin-bottom:0;">
+                <label>Banner Ad Unit ID</label>
+                <input id="adsBannerUnitId" type="text" class="mono" />
+              </div>
+            </div>
+
+            <div class="payout-box">
+              <div class="switch-row" style="margin-bottom:8px;">
+                <strong>Native Ads (Cached in Projects List)</strong>
+                <label class="switch"><input id="adsNativeEnabled" type="checkbox" checked /><span class="slider"></span></label>
+              </div>
+              <div class="field" style="margin-bottom:6px;">
+                <label>Native Ad Unit ID</label>
+                <input id="adsNativeUnitId" type="text" class="mono" />
+              </div>
+              <div class="field" style="margin-bottom:0;">
+                <label>Insert After Every N Items (2–20)</label>
+                <input id="adsNativeInterval" type="number" min="2" max="20" value="4" />
+              </div>
+            </div>
+
+            <div class="payout-box">
+              <div class="switch-row" style="margin-bottom:8px;">
+                <strong>Interstitial Ads (Screen Transitions)</strong>
+                <label class="switch"><input id="adsInterstitialEnabled" type="checkbox" checked /><span class="slider"></span></label>
+              </div>
+              <div class="field" style="margin-bottom:6px;">
+                <label>Interstitial Ad Unit ID</label>
+                <input id="adsInterstitialUnitId" type="text" class="mono" />
+              </div>
+              <div class="field" style="margin-bottom:0;">
+                <label>Interstitial Cooldown (Seconds, 15–1800)</label>
+                <input id="adsInterstitialCooldown" type="number" min="15" max="1800" value="90" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- 5. SUBSCRIPTION PLANS (+ GST) & RAZORPAY -->
       <section id="tab-plans" class="tab-pane">
         <div class="section-header">
           <div>
-            <h2>Subscription Plans (+ GST) &amp; Razorpay</h2>
-            <p>Edit live prices, durations, daily credits, GST %, and public Razorpay Key ID. Supports smart plan queueing.</p>
+            <h2>Ad-Free Plans (+ GST) &amp; Razorpay Config</h2>
+            <p>Manage live Ad-Free plan pricing, GST %, Razorpay SDK vs Hosted Redirect checkout flow, and Admin-only Razorpay server secrets.</p>
           </div>
-          <button id="savePlansBtn" class="btn" type="button">Save Plans &amp; GST Live</button>
+          <button id="savePlansBtn" class="btn" type="button">Save Plans &amp; Razorpay Live</button>
         </div>
+
         <div class="card">
+          <h3>Public App Checkout Configuration (Synced to app_config/plans)</h3>
           <div class="grid-2">
             <div class="field">
-              <label>Razorpay Public Key ID (rzp_live_... or rzp_test_...)</label>
-              <input id="planRazorpayKeyId" type="text" placeholder="rzp_live_XXXXXXXXXXXXXX" />
-              <span class="muted">Never enter Razorpay Key Secret here. Client checkout only uses the public Key ID.</span>
+              <label>Razorpay Environment Mode</label>
+              <select id="planRazorpayMode">
+                <option value="test">Test Mode (rzp_test_...)</option>
+                <option value="live">Live Production (rzp_live_...)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Checkout Flow Mode</label>
+              <select id="planRazorpayCheckoutMode">
+                <option value="sdk">In-App Razorpay SDK Checkout (Direct)</option>
+                <option value="redirect">Hosted / Server Razorpay Checkout Redirect (HTTPS URL)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Razorpay Public Key ID (rzp_test_... or rzp_live_...)</label>
+              <input id="planRazorpayKeyId" type="text" class="mono" placeholder="rzp_test_XXXXXXXXXXXXXX" />
+              <span class="muted">Public key read by Android app for checkout. Never put Key Secret here.</span>
             </div>
             <div class="field">
               <label>GST Percentage (%)</label>
               <input id="planGstPercent" type="number" min="0" max="50" value="18" />
             </div>
           </div>
+          <div class="field" style="margin-bottom:0;">
+            <label>Razorpay Checkout / Server Redirect URL (Required only if Checkout Flow = Redirect)</label>
+            <input id="planRazorpayCheckoutUrl" type="url" placeholder="https://pay.minesaf.in/checkout" />
+            <span class="muted">App appends plan_id, plan_name, amount, base_amount, gst_amount, uid, email, and mode automatically.</span>
+          </div>
         </div>
+
+        <div class="card" style="border-left:4px solid var(--gold);">
+          <div class="section-header" style="margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0;">Admin-Only Razorpay Server Secrets Vault (admin_secrets/razorpay)</h3>
+              <p class="muted" style="margin:2px 0 0;">Strictly Admin-readable via Firestore Security Rules for backend order/webhook verification. Never exposed to end-user devices.</p>
+            </div>
+            <button id="saveRazorpaySecretsBtn" class="btn btn-amber btn-sm" type="button">Save Secrets Vault</button>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label>Razorpay Key Secret (Server / Webhook Use Only)</label>
+              <input id="secretRazorpayKeySecret" type="password" autocomplete="off" placeholder="Enter Razorpay Key Secret..." />
+            </div>
+            <div class="field">
+              <label>Razorpay Webhook Secret (Optional)</label>
+              <input id="secretRazorpayWebhookSecret" type="password" autocomplete="off" placeholder="Enter Webhook Secret..." />
+            </div>
+          </div>
+          <div id="razorpaySecretsMeta" class="muted">Not loaded yet.</div>
+        </div>
+
         <div id="plansEditorGrid" class="grid-2"></div>
       </section>
 
@@ -673,11 +816,28 @@
     ];
 
     const DEFAULT_PLANS = [
-      { id: "plan_15d", name: "15-Day Starter", durationDays: 15, priceInr: 99, dailyCredits: 20, badge: "Starter", tagline: "20 daily SEO credits • All 4 MSR models • 15 days validity", enabled: true },
-      { id: "plan_1m", name: "1-Month Creator", durationDays: 30, priceInr: 149, dailyCredits: 40, badge: "Popular", tagline: "40 daily SEO credits • Priority tools • 1 month validity", enabled: true },
-      { id: "plan_3m", name: "3-Month Pro", durationDays: 90, priceInr: 299, dailyCredits: 80, badge: "Best Value", tagline: "80 daily SEO credits • Best value quarterly pack • 90 days", enabled: true },
-      { id: "plan_1y", name: "1-Year Studio", durationDays: 365, priceInr: 899, dailyCredits: 200, badge: "Yearly", tagline: "200 daily SEO credits • Full year creator access • 365 days", enabled: true }
+      { id: "plan_15d", name: "15-Day Ad-Free Starter", durationDays: 15, priceInr: 99, dailyCredits: 20, badge: "Starter", tagline: "100% Ad-Free unlimited local SEO • All 4 MSR models • 15 days", enabled: true },
+      { id: "plan_1m", name: "1-Month Ad-Free Creator", durationDays: 30, priceInr: 149, dailyCredits: 40, badge: "Popular", tagline: "100% Ad-Free unlimited SEO • Zero ads & priority tools • 1 month", enabled: true },
+      { id: "plan_3m", name: "3-Month Ad-Free Pro", durationDays: 90, priceInr: 299, dailyCredits: 80, badge: "Best Value", tagline: "100% Ad-Free unlimited SEO • Best value quarterly pack • 90 days", enabled: true },
+      { id: "plan_1y", name: "1-Year Ad-Free Studio", durationDays: 365, priceInr: 899, dailyCredits: 200, badge: "Yearly", tagline: "100% Ad-Free full-year creator access • All 4 MSR models • 365 days", enabled: true }
     ];
+
+    const OFFICIAL_TEST_ADS_CONFIG = {
+      adsEnabled: true,
+      appOpenEnabled: true,
+      rewardedEnabled: true,
+      bannerEnabled: true,
+      nativeEnabled: true,
+      interstitialEnabled: true,
+      appOpenAdUnitId: "ca-app-pub-3940256099942544/9257395921",
+      rewardedAdUnitId: "ca-app-pub-3940256099942544/5224354917",
+      bannerAdUnitId: "ca-app-pub-3940256099942544/6300978111",
+      nativeAdUnitId: "ca-app-pub-3940256099942544/2247696110",
+      interstitialAdUnitId: "ca-app-pub-3940256099942544/1033173712",
+      nativeInterval: 4,
+      interstitialCooldownSec: 90,
+      appOpenCooldownSec: 120
+    };
 
     let app = null;
     let auth = null;
@@ -689,7 +849,16 @@
       users: [],
       selectedUids: new Set(),
       models: structuredClone(CANONICAL_MODELS),
-      plansConfig: { razorpayKeyId: "", gstPercent: 18, plans: structuredClone(DEFAULT_PLANS) },
+      adsConfig: { ...OFFICIAL_TEST_ADS_CONFIG },
+      plansConfig: {
+        razorpayKeyId: "",
+        razorpayMode: "test",
+        razorpayCheckoutMode: "sdk",
+        razorpayCheckoutUrl: "",
+        gstPercent: 18,
+        plans: structuredClone(DEFAULT_PLANS)
+      },
+      razorpaySecrets: { mode: "test", keyId: "", keySecret: "", webhookSecret: "", updatedBy: "", updatedAt: null },
       referralConfig: {
         globalEnabled: true, downloadPageUrl: "https://minesaf.in/download",
         bonus15DayInr: 0, bonus1MonthInr: 29, bonus3MonthInr: 99, bonus1YearInr: 189,
@@ -832,6 +1001,29 @@
       }
     }
 
+    function unwrapAppConfig(snap) {
+      if (!snap || !snap.exists()) return {};
+      const raw = snap.data() || {};
+      return (raw.payload && typeof raw.payload === "object") ? raw.payload : raw;
+    }
+
+    async function saveAppConfig(configId, payloadObj) {
+      const ref = doc(db, "app_config", configId);
+      const existing = await getDoc(ref);
+      if (existing.exists()) {
+        await updateDoc(ref, {
+          payload: payloadObj,
+          updatedAt: serverTimestamp()
+        });
+      } else {
+        await setDoc(ref, {
+          configType: configId,
+          payload: payloadObj,
+          updatedAt: serverTimestamp()
+        });
+      }
+    }
+
     function startRealtimeSync() {
       stopListeners();
       const onErr = (label) => (err) => {
@@ -848,9 +1040,10 @@
         renderOverviewKpis();
       }, onErr("users")));
 
-      // 2. MSR Models
-      unsubscribers.push(onSnapshot(doc(db, "app_config", "ai_engines"), (snap) => {
-        const rawList = snap.exists() && Array.isArray(snap.data().engines) ? snap.data().engines : [];
+      // 2. MSR Models (app_config/models)
+      unsubscribers.push(onSnapshot(doc(db, "app_config", "models"), (snap) => {
+        const d = unwrapAppConfig(snap);
+        const rawList = Array.isArray(d.engines) ? d.engines : [];
         const byId = new Map(rawList.map((e) => [String(e.id || "").toLowerCase(), e]));
         state.models = CANONICAL_MODELS.map((def) => {
           const m = byId.get(def.id);
@@ -863,16 +1056,42 @@
         });
         renderModelsGrid();
         renderOverviewKpis();
-      }, onErr("ai_engines")));
+      }, onErr("models")));
 
-      // 3. Plans + GST
+      // 2b. Ads & AdMob Config (app_config/ads)
+      unsubscribers.push(onSnapshot(doc(db, "app_config", "ads"), (snap) => {
+        const d = unwrapAppConfig(snap);
+        state.adsConfig = {
+          adsEnabled: d.adsEnabled !== false,
+          appOpenEnabled: d.appOpenEnabled !== false,
+          rewardedEnabled: d.rewardedEnabled !== false,
+          bannerEnabled: d.bannerEnabled !== false,
+          nativeEnabled: d.nativeEnabled !== false,
+          interstitialEnabled: d.interstitialEnabled !== false,
+          appOpenAdUnitId: String(d.appOpenAdUnitId || OFFICIAL_TEST_ADS_CONFIG.appOpenAdUnitId),
+          rewardedAdUnitId: String(d.rewardedAdUnitId || OFFICIAL_TEST_ADS_CONFIG.rewardedAdUnitId),
+          bannerAdUnitId: String(d.bannerAdUnitId || OFFICIAL_TEST_ADS_CONFIG.bannerAdUnitId),
+          nativeAdUnitId: String(d.nativeAdUnitId || OFFICIAL_TEST_ADS_CONFIG.nativeAdUnitId),
+          interstitialAdUnitId: String(d.interstitialAdUnitId || OFFICIAL_TEST_ADS_CONFIG.interstitialAdUnitId),
+          nativeInterval: Math.max(2, Math.min(20, Number(d.nativeInterval ?? 4))),
+          interstitialCooldownSec: Math.max(15, Math.min(1800, Number(d.interstitialCooldownSec ?? 90))),
+          appOpenCooldownSec: Math.max(15, Math.min(3600, Number(d.appOpenCooldownSec ?? 120)))
+        };
+        renderAdsConfig();
+        renderOverviewKpis();
+      }, onErr("ads")));
+
+      // 3. Plans + GST + Razorpay Public Config (app_config/plans)
       unsubscribers.push(onSnapshot(doc(db, "app_config", "plans"), (snap) => {
-        const d = snap.exists() ? snap.data() : {};
+        const d = unwrapAppConfig(snap);
         const gst = Number(d.gstPercent ?? 18);
         const rawPlans = Array.isArray(d.plans) && d.plans.length ? d.plans : DEFAULT_PLANS;
         const map = new Map(rawPlans.map((p) => [p.id, p]));
         state.plansConfig = {
           razorpayKeyId: String(d.razorpayKeyId || ""),
+          razorpayMode: String(d.razorpayMode || "test").toLowerCase() === "live" ? "live" : "test",
+          razorpayCheckoutMode: String(d.razorpayCheckoutMode || "sdk").toLowerCase() === "redirect" ? "redirect" : "sdk",
+          razorpayCheckoutUrl: String(d.razorpayCheckoutUrl || ""),
           gstPercent: Number.isFinite(gst) ? gst : 18,
           plans: DEFAULT_PLANS.map((def) => {
             const p = map.get(def.id);
@@ -889,11 +1108,28 @@
           })
         };
         renderPlansEditor();
+        renderOverviewKpis();
       }, onErr("plans")));
 
-      // 4. Referral Config
+      // 3b. Admin-Only Razorpay Secrets Vault (admin_secrets/razorpay)
+      unsubscribers.push(onSnapshot(doc(db, "admin_secrets", "razorpay"), (snap) => {
+        if (snap.exists()) {
+          const s = snap.data() || {};
+          state.razorpaySecrets = {
+            mode: String(s.mode || "test"),
+            keyId: String(s.keyId || ""),
+            keySecret: String(s.keySecret || ""),
+            webhookSecret: String(s.webhookSecret || ""),
+            updatedBy: String(s.updatedBy || ""),
+            updatedAt: s.updatedAt || null
+          };
+        }
+        renderRazorpaySecrets();
+      }, onErr("admin_secrets/razorpay")));
+
+      // 4. Referral Config (app_config/referral)
       unsubscribers.push(onSnapshot(doc(db, "app_config", "referral"), (snap) => {
-        const d = snap.exists() ? snap.data() : {};
+        const d = unwrapAppConfig(snap);
         state.referralConfig = {
           globalEnabled: d.globalEnabled !== false,
           downloadPageUrl: String(d.downloadPageUrl || "https://minesaf.in/download"),
@@ -934,8 +1170,8 @@
 
       // 7. Support + Promo + Unbinds + Broadcasts
       unsubscribers.push(onSnapshot(doc(db, "app_config", "support"), (snap) => {
-        if (snap.exists()) {
-          const d = snap.data();
+        const d = unwrapAppConfig(snap);
+        if (Object.keys(d).length) {
           state.supportConfig = {
             helpUrl: String(d.helpUrl || d.supportUrl || "https://minesaf.in/help"),
             helpLabel: String(d.helpLabel || "Open Help Center"),
@@ -948,8 +1184,8 @@
       }, onErr("support")));
 
       unsubscribers.push(onSnapshot(doc(db, "app_config", "promo"), (snap) => {
-        if (snap.exists()) {
-          const d = snap.data();
+        const d = unwrapAppConfig(snap);
+        if (Object.keys(d).length) {
           state.promoConfig = {
             enabled: Boolean(d.enabled),
             title: String(d.title || ""),
@@ -995,9 +1231,13 @@
       const pendingWithdraws = state.withdrawals.filter((w) => ["pending", "processing"].includes(w.status || "pending")).length;
       const pendingUnbinds = state.unbindRequests.filter((u) => (u.status || "pending") === "pending").length;
       const activeModels = state.models.filter((m) => m.enabled).length;
+      const adsOn = state.adsConfig.adsEnabled !== false;
+      const rzpLabel = `${(state.plansConfig.razorpayCheckoutMode || "sdk").toUpperCase()} (${(state.plansConfig.razorpayMode || "test").toUpperCase()})`;
 
       $("kpiUsers").textContent = state.users.length;
       $("kpiPaidUsers").textContent = paidCount;
+      $("kpiAdsStatus").textContent = adsOn ? "ON" : "PAUSED";
+      $("kpiRazorpayMode").textContent = rzpLabel;
       $("kpiPendingReports").textContent = pendingReports;
       $("kpiPendingWithdrawals").textContent = pendingWithdraws;
       $("kpiModels").textContent = `${activeModels} / 4`;
@@ -1007,6 +1247,7 @@
 
       $("navUsersCount").textContent = state.users.length;
       $("navModelsCount").textContent = `${activeModels}/4`;
+      $("navAdsBadge").textContent = adsOn ? "ON" : "OFF";
       $("navReportsCount").textContent = pendingReports;
       $("navWithdrawCount").textContent = pendingWithdraws;
       $("navUnbindCount").textContent = pendingUnbinds;
@@ -1049,7 +1290,7 @@
             <td>
               <span class="pill ${paid ? "pill-green" : "pill-navy"}">${escapeHtml(u.planName || "Free Plan")}</span>
               ${queuedCount ? `<span class="pill pill-amber">+${queuedCount} Queued</span>` : ""}
-              <div class="muted" style="margin-top:4px;">Credits: ${Number(u.dailyFreeCredits ?? 0)} / ${Number(u.dailyPlanQuota ?? 3)}</div>
+              <div class="muted" style="margin-top:4px;">Mode: ${paid ? "100% Ad-Free" : "Ad-Supported Free"}</div>
               ${paid ? `<div class="muted">Exp: ${escapeHtml(fmtTime(u.planExpiresAt))}</div>` : ""}
             </td>
             <td>
@@ -1113,6 +1354,33 @@
       `).join("");
     }
 
+    function renderAdsConfig() {
+      const a = state.adsConfig;
+      $("adsMasterEnabled").checked = a.adsEnabled !== false;
+      $("adsAppOpenEnabled").checked = a.appOpenEnabled !== false;
+      $("adsRewardedEnabled").checked = a.rewardedEnabled !== false;
+      $("adsBannerEnabled").checked = a.bannerEnabled !== false;
+      $("adsNativeEnabled").checked = a.nativeEnabled !== false;
+      $("adsInterstitialEnabled").checked = a.interstitialEnabled !== false;
+      $("adsAppOpenUnitId").value = a.appOpenAdUnitId || OFFICIAL_TEST_ADS_CONFIG.appOpenAdUnitId;
+      $("adsRewardedUnitId").value = a.rewardedAdUnitId || OFFICIAL_TEST_ADS_CONFIG.rewardedAdUnitId;
+      $("adsBannerUnitId").value = a.bannerAdUnitId || OFFICIAL_TEST_ADS_CONFIG.bannerAdUnitId;
+      $("adsNativeUnitId").value = a.nativeAdUnitId || OFFICIAL_TEST_ADS_CONFIG.nativeAdUnitId;
+      $("adsInterstitialUnitId").value = a.interstitialAdUnitId || OFFICIAL_TEST_ADS_CONFIG.interstitialAdUnitId;
+      $("adsNativeInterval").value = a.nativeInterval ?? 4;
+      $("adsInterstitialCooldown").value = a.interstitialCooldownSec ?? 90;
+      $("adsAppOpenCooldown").value = a.appOpenCooldownSec ?? 120;
+    }
+
+    function renderRazorpaySecrets() {
+      const s = state.razorpaySecrets;
+      $("secretRazorpayKeySecret").value = s.keySecret || "";
+      $("secretRazorpayWebhookSecret").value = s.webhookSecret || "";
+      $("razorpaySecretsMeta").innerHTML = s.updatedBy
+        ? `Last updated by <strong>${escapeHtml(s.updatedBy)}</strong> (${escapeHtml(fmtTime(s.updatedAt))}) • Mode: <strong>${escapeHtml((s.mode || "test").toUpperCase())}</strong> • Key Secret: <strong>${s.keySecret ? "Configured" : "Not Set"}</strong> • Webhook Secret: <strong>${s.webhookSecret ? "Configured" : "Not Set"}</strong>`
+        : "Secrets vault has not been saved yet. Add your Razorpay Key Secret & Webhook Secret here for backend verification.";
+    }
+
     function renderModelsGrid() {
       const grid = $("modelsGrid");
       grid.innerHTML = state.models.map((m) => `
@@ -1130,12 +1398,6 @@
             </label>
           </div>
           <p class="muted" style="margin:0 0 10px;">${escapeHtml(m.description)} • On-device (${escapeHtml(m.textModelId)})</p>
-          <div class="model-editable-body">
-            <div class="field">
-              <label>Credits per Run (1–20)</label>
-              <input type="number" min="1" max="20" data-model-cost="${escapeHtml(m.id)}" value="${Number(m.creditCost)}" ${m.enabled ? "" : "disabled"} />
-            </div>
-          </div>
           <div class="field" style="margin-bottom:0;">
             <label>Custom Disabled Message (shown in app when OFF)</label>
             <input type="text" maxlength="120" data-model-reason="${escapeHtml(m.id)}" value="${escapeHtml(m.disabledReason)}" placeholder="e.g., Maintenance in progress • Try MSR SEO" />
@@ -1145,7 +1407,10 @@
     }
 
     function renderPlansEditor() {
+      $("planRazorpayMode").value = state.plansConfig.razorpayMode || "test";
+      $("planRazorpayCheckoutMode").value = state.plansConfig.razorpayCheckoutMode || "sdk";
       $("planRazorpayKeyId").value = state.plansConfig.razorpayKeyId || "";
+      $("planRazorpayCheckoutUrl").value = state.plansConfig.razorpayCheckoutUrl || "";
       $("planGstPercent").value = state.plansConfig.gstPercent ?? 18;
       const gst = Number(state.plansConfig.gstPercent ?? 18);
 
@@ -1169,7 +1434,6 @@
               <div class="field"><label>Badge</label><input type="text" data-plan-badge="${escapeHtml(p.id)}" value="${escapeHtml(p.badge)}" /></div>
               <div class="field"><label>Base Price (₹)</label><input type="number" min="1" data-plan-price="${escapeHtml(p.id)}" value="${Number(p.priceInr)}" /></div>
               <div class="field"><label>Duration (Days)</label><input type="number" min="1" data-plan-days="${escapeHtml(p.id)}" value="${Number(p.durationDays)}" /></div>
-              <div class="field"><label>Daily Credits</label><input type="number" min="1" data-plan-credits="${escapeHtml(p.id)}" value="${Number(p.dailyCredits)}" /></div>
             </div>
             <div class="field" style="margin-bottom:0;"><label>Tagline</label><input type="text" data-plan-tagline="${escapeHtml(p.id)}" value="${escapeHtml(p.tagline)}" /></div>
           </div>
@@ -1335,7 +1599,7 @@
 
     // --- Actions ---
     async function saveModelsToFirestore(modelsList) {
-      await setDoc(doc(db, "app_config", "ai_engines"), {
+      await saveAppConfig("models", {
         engines: modelsList.map((m) => ({
           id: m.id,
           displayName: m.displayName,
@@ -1345,9 +1609,8 @@
           creditCost: Math.max(1, Math.min(20, Number(m.creditCost || 1))),
           enabled: Boolean(m.enabled),
           disabledReason: String(m.disabledReason || "").trim().slice(0, 120)
-        })),
-        updatedAt: serverTimestamp()
-      }, { merge: true });
+        }))
+      });
     }
 
     async function sendUserNotification(uid, title, message, category, actionUrl = "") {
@@ -1436,8 +1699,8 @@
         });
         await sendUserNotification(
           report.userId,
-          "Subscription Activated!",
-          `${plan.name} (${plan.dailyCredits} daily credits for ${plan.durationDays} days) is now active on your account.`,
+          "Ad-Free Subscription Activated!",
+          `${plan.name} (100% Ad-Free Unlimited SEO for ${plan.durationDays} days) is now active on your account.`,
           "subscription"
         );
       }
@@ -1467,7 +1730,7 @@
       }
 
       await updateDoc(doc(db, "pending_subscription_reports", report.id), {
-        status: "approved",
+        status: "resolved",
         adminNote,
         updatedAt: serverTimestamp()
       });
@@ -1680,25 +1943,119 @@
       } catch (err) { toast(err.message, true); }
     });
 
-    // Plans (+ GST) & Razorpay
+    // Ads & AdMob Config (app_config/ads)
+    $("resetTestAdIdsBtn").addEventListener("click", () => {
+      $("adsAppOpenUnitId").value = OFFICIAL_TEST_ADS_CONFIG.appOpenAdUnitId;
+      $("adsRewardedUnitId").value = OFFICIAL_TEST_ADS_CONFIG.rewardedAdUnitId;
+      $("adsBannerUnitId").value = OFFICIAL_TEST_ADS_CONFIG.bannerAdUnitId;
+      $("adsNativeUnitId").value = OFFICIAL_TEST_ADS_CONFIG.nativeAdUnitId;
+      $("adsInterstitialUnitId").value = OFFICIAL_TEST_ADS_CONFIG.interstitialAdUnitId;
+      toast("Official Google AdMob Test Unit IDs restored in form. Click Save Ads Config Live to sync.");
+    });
+
+    $("saveAdsConfigBtn").addEventListener("click", async () => {
+      try {
+        await saveAppConfig("ads", {
+          adsEnabled: $("adsMasterEnabled").checked,
+          appOpenEnabled: $("adsAppOpenEnabled").checked,
+          rewardedEnabled: $("adsRewardedEnabled").checked,
+          bannerEnabled: $("adsBannerEnabled").checked,
+          nativeEnabled: $("adsNativeEnabled").checked,
+          interstitialEnabled: $("adsInterstitialEnabled").checked,
+          appOpenAdUnitId: $("adsAppOpenUnitId").value.trim() || OFFICIAL_TEST_ADS_CONFIG.appOpenAdUnitId,
+          rewardedAdUnitId: $("adsRewardedUnitId").value.trim() || OFFICIAL_TEST_ADS_CONFIG.rewardedAdUnitId,
+          bannerAdUnitId: $("adsBannerUnitId").value.trim() || OFFICIAL_TEST_ADS_CONFIG.bannerAdUnitId,
+          nativeAdUnitId: $("adsNativeUnitId").value.trim() || OFFICIAL_TEST_ADS_CONFIG.nativeAdUnitId,
+          interstitialAdUnitId: $("adsInterstitialUnitId").value.trim() || OFFICIAL_TEST_ADS_CONFIG.interstitialAdUnitId,
+          nativeInterval: Math.max(2, Math.min(20, Number($("adsNativeInterval").value || 4))),
+          interstitialCooldownSec: Math.max(15, Math.min(1800, Number($("adsInterstitialCooldown").value || 90))),
+          appOpenCooldownSec: Math.max(15, Math.min(3600, Number($("adsAppOpenCooldown").value || 120)))
+        });
+        toast("Ads & AdMob settings synced live to all devices!");
+      } catch (err) { toast(err.message, true); }
+    });
+
+    // Plans (+ GST) & Razorpay Public Config (app_config/plans)
     $("savePlansBtn").addEventListener("click", async () => {
       const gstPercent = Math.max(0, Math.min(50, Number($("planGstPercent").value || 18)));
+      const razorpayMode = $("planRazorpayMode").value === "live" ? "live" : "test";
+      const razorpayCheckoutMode = $("planRazorpayCheckoutMode").value === "redirect" ? "redirect" : "sdk";
       const razorpayKeyId = $("planRazorpayKeyId").value.trim();
+      const razorpayCheckoutUrl = $("planRazorpayCheckoutUrl").value.trim();
+      if (razorpayCheckoutMode === "redirect" && razorpayCheckoutUrl && !/^https:\/\//i.test(razorpayCheckoutUrl)) {
+        toast("Redirect Checkout URL must start with https://", true);
+        return;
+      }
       const plans = state.plansConfig.plans.map((p) => ({
         id: p.id,
         name: document.querySelector(`[data-plan-name="${p.id}"]`)?.value.trim() || p.name,
         badge: document.querySelector(`[data-plan-badge="${p.id}"]`)?.value.trim() || "",
         priceInr: Math.max(1, Number(document.querySelector(`[data-plan-price="${p.id}"]`)?.value || p.priceInr)),
         durationDays: Math.max(1, Number(document.querySelector(`[data-plan-days="${p.id}"]`)?.value || p.durationDays)),
-        dailyCredits: Math.max(1, Number(document.querySelector(`[data-plan-credits="${p.id}"]`)?.value || p.dailyCredits)),
+        dailyCredits: Number(p.dailyCredits || 40),
         tagline: document.querySelector(`[data-plan-tagline="${p.id}"]`)?.value.trim() || "",
         enabled: Boolean(document.querySelector(`[data-plan-enabled="${p.id}"]`)?.checked)
       }));
       try {
-        await setDoc(doc(db, "app_config", "plans"), {
-          razorpayKeyId, gstPercent, plans, updatedAt: serverTimestamp()
-        }, { merge: true });
-        toast("Subscription Plans (+ GST) & Razorpay Key ID synced live!");
+        await saveAppConfig("plans", {
+          razorpayKeyId,
+          razorpayMode,
+          razorpayCheckoutMode,
+          razorpayCheckoutUrl,
+          gstPercent,
+          plans
+        });
+        toast("Ad-Free Plans (+ GST) & Razorpay checkout config synced live!");
+      } catch (err) { toast(err.message, true); }
+    });
+
+    // Admin-Only Razorpay Secrets Vault (admin_secrets/razorpay + admin_audit_logs)
+    $("saveRazorpaySecretsBtn").addEventListener("click", async () => {
+      const mode = $("planRazorpayMode").value === "live" ? "live" : "test";
+      const keyId = $("planRazorpayKeyId").value.trim();
+      const keySecret = $("secretRazorpayKeySecret").value.trim();
+      const webhookSecret = $("secretRazorpayWebhookSecret").value.trim();
+      if (keyId.length < 4) {
+        toast("Enter a valid Razorpay Key ID (e.g., rzp_test_... or rzp_live_...) above first.", true);
+        return;
+      }
+      try {
+        const ref = doc(db, "admin_secrets", "razorpay");
+        const existing = await getDoc(ref);
+        const updatedBy = currentAdminUser?.email || "admin";
+        if (existing.exists()) {
+          await updateDoc(ref, {
+            mode,
+            keyId,
+            keySecret,
+            webhookSecret,
+            updatedBy,
+            updatedAt: serverTimestamp()
+          });
+        } else {
+          await setDoc(ref, {
+            secretType: "razorpay",
+            mode,
+            keyId,
+            keySecret,
+            webhookSecret,
+            updatedBy,
+            updatedAt: serverTimestamp()
+          });
+        }
+        const masked = keyId.length > 8 ? `${keyId.slice(0, 8)}****${keyId.slice(-4)}` : "****";
+        await addDoc(collection(db, "admin_audit_logs"), {
+          action: "update_razorpay_secrets",
+          adminUid: currentAdminUser?.uid || "",
+          adminEmail: updatedBy,
+          mode,
+          keyIdMasked: masked,
+          hasKeySecret: Boolean(keySecret),
+          hasWebhookSecret: Boolean(webhookSecret),
+          summary: `Updated Razorpay ${mode.toUpperCase()} vault via standalone Admin Panel.`,
+          createdAt: serverTimestamp()
+        });
+        toast("Razorpay Server Secrets Vault saved securely & audit logged!");
       } catch (err) { toast(err.message, true); }
     });
 
@@ -1731,10 +2088,10 @@
       } catch (err) { toast(err.message, true); }
     });
 
-    // Referral Config
+    // Referral Config (app_config/referral)
     $("saveReferralConfigBtn").addEventListener("click", async () => {
       try {
-        await setDoc(doc(db, "app_config", "referral"), {
+        await saveAppConfig("referral", {
           globalEnabled: $("refGlobalEnabled").checked,
           downloadPageUrl: $("refDownloadUrl").value.trim() || "https://minesaf.in/download",
           bonus1MonthInr: Math.max(0, Number($("refBonus1m").value || 0)),
@@ -1744,9 +2101,8 @@
           holdDays: Math.max(1, Number($("refHoldDays").value || 30)),
           minVoucherInr: Math.max(50, Number($("refMinVoucher").value || 200)),
           minBankUpiInr: Math.max(100, Number($("refMinBankUpi").value || 1000)),
-          maxBankUpiInr: Math.max(1000, Number($("refMaxBankUpi").value || 50000)),
-          updatedAt: serverTimestamp()
-        }, { merge: true });
+          maxBankUpiInr: Math.max(1000, Number($("refMaxBankUpi").value || 50000))
+        });
         toast("Referral settings & Download link synced live!");
       } catch (err) { toast(err.message, true); }
     });
@@ -1798,30 +2154,28 @@
     // Support, Promo & Unbind
     $("saveSupportBtn").addEventListener("click", async () => {
       try {
-        await setDoc(doc(db, "app_config", "support"), {
+        await saveAppConfig("support", {
           helpUrl: $("supHelpUrl").value.trim() || "https://minesaf.in/help",
           helpLabel: $("supHelpLabel").value.trim() || "Open Help Center",
           supportUrl: $("supSupportUrl").value.trim() || "https://minesaf.in/support",
           supportLabel: $("supSupportLabel").value.trim() || "Contact Support",
-          supportEmail: $("supSupportEmail").value.trim() || "support@minesaf.in",
-          updatedAt: serverTimestamp()
-        }, { merge: true });
+          supportEmail: $("supSupportEmail").value.trim() || "support@minesaf.in"
+        });
         toast("Help Link & Support settings synced live!");
       } catch (err) { toast(err.message, true); }
     });
 
     $("savePromoBtn").addEventListener("click", async () => {
       try {
-        await setDoc(doc(db, "app_config", "promo"), {
+        await saveAppConfig("promo", {
           enabled: $("promoEnabled").checked,
           title: $("promoTitle").value.trim(),
           subtitle: $("promoSubtitle").value.trim(),
           actionLabel: $("promoActionLabel").value.trim() || "Learn More",
           redirectUrl: $("promoRedirectUrl").value.trim(),
           imageUrl: $("promoImageUrl").value.trim(),
-          audience: "all",
-          updatedAt: serverTimestamp()
-        }, { merge: true });
+          audience: "all"
+        });
         toast("Promo Popup Banner synced live!");
       } catch (err) { toast(err.message, true); }
     });

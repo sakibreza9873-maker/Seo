@@ -47,10 +47,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.AdPlacement
-import com.example.core.AdSlotPlaceholder
 import com.example.core.DeviceUtils
 import com.example.data.model.PendingSubscriptionReport
 import com.example.data.model.SubscriptionPlanConfig
+import com.example.ui.components.MinesafBannerAd
 import com.example.ui.components.MinesafCard
 import com.example.ui.components.MinesafGradientButton
 import com.example.ui.components.MinesafSectionHeader
@@ -70,9 +70,11 @@ fun PlansScreen(
     val plansConfig by viewModel.plansConfig.collectAsStateWithLifecycle()
     val pendingReports by viewModel.pendingReports.collectAsStateWithLifecycle()
     val isProcessing by viewModel.isProcessingCommerce.collectAsStateWithLifecycle()
+    val adsConfig by viewModel.adsConfig.collectAsStateWithLifecycle()
+    val isAdFree by viewModel.isAdFreeUser.collectAsStateWithLifecycle()
     val isDark = LocalMinesafDarkTheme.current
 
-    val hasActivePaid = profile?.hasActivePaidPlan() == true
+    val hasActivePaid = isAdFree
     val enabledPlans = plansConfig.plans.filter { it.enabled }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -98,7 +100,11 @@ fun PlansScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Transparent + ${plansConfig.gstPercent}% GST via Razorpay • Smart Plan Queueing",
+                            text = if (plansConfig.useRedirectCheckout) {
+                                "100% Ad-Free Plans (+ ${plansConfig.gstPercent}% GST) • Hosted Razorpay Checkout"
+                            } else {
+                                "100% Ad-Free Plans (+ ${plansConfig.gstPercent}% GST) • Razorpay Checkout & Smart Queueing"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -134,8 +140,6 @@ fun PlansScreen(
         ) {
             // 1. Active Plan & Upcoming Queued Plans Card
             item {
-                val dailyQuota = profile?.dailyPlanQuota ?: 3L
-                val dailyLeft = profile?.dailyFreeCredits ?: 0L
                 val expiresMs = profile?.planExpiresAt?.toDate()?.time ?: 0L
                 val queued = profile?.queuedPlans.orEmpty()
 
@@ -143,9 +147,9 @@ fun PlansScreen(
                     MinesafSectionHeader(
                         title = "Current Membership",
                         subtitle = if (hasActivePaid) {
-                            "Active until ${DeviceUtils.formatDateShort(expiresMs)} (${profile?.activePlanDaysRemaining() ?: 0}d left)"
+                            "100% Ad-Free active until ${DeviceUtils.formatDateShort(expiresMs)} (${profile?.activePlanDaysRemaining() ?: 0}d left)"
                         } else {
-                            "Free Tier • 3 fresh credits every day at 12:00 AM"
+                            "Free Ad-Supported Tier • Upgrade to remove all ads completely"
                         },
                         icon = Icons.Outlined.WorkspacePremium
                     )
@@ -161,9 +165,9 @@ fun PlansScreen(
                             modifier = Modifier.weight(1f)
                         )
                         PlanMetricTile(
-                            label = "Daily Credits",
-                            value = "$dailyLeft / $dailyQuota",
-                            highlight = false,
+                            label = "Experience",
+                            value = if (hasActivePaid) "100% Ad-Free" else "Ad-Supported",
+                            highlight = hasActivePaid,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -226,7 +230,7 @@ fun PlansScreen(
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "${q.durationDays} days • ${q.dailyCredits} daily credits • Auto-starts next",
+                                            text = "${q.durationDays} days • 100% Ad-Free Unlimited SEO • Auto-starts next",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -322,9 +326,13 @@ fun PlansScreen(
                 }
             }
 
-            // Future modular ad placeholder (adsEnabled = false -> renders nothing)
+            // Clean Banner Ad #2 (automatically hidden for paid Ad-Free subscribers)
             item {
-                AdSlotPlaceholder(placement = AdPlacement.PLANS_FOOTER_BANNER)
+                MinesafBannerAd(
+                    placement = AdPlacement.PLANS_FOOTER_BANNER,
+                    adsConfig = adsConfig,
+                    isAdFree = isAdFree
+                )
             }
 
             item { Spacer(Modifier.height(16.dp)) }
@@ -381,7 +389,7 @@ private fun SubscriptionPlanCard(
                     }
                 }
                 Text(
-                    text = "${plan.durationLabel} • ${plan.dailyCredits} daily SEO credits",
+                    text = "${plan.durationLabel} • 100% Ad-Free Unlimited SEO",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold

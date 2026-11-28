@@ -1,4 +1,5 @@
 name: Build and Release Debug APK
+run-name: Minesaf AI Debug APK Build #${{ github.run_number }} (${{ github.ref_name }})
 
 on:
   push:
@@ -69,7 +70,7 @@ jobs:
           fi
           if [ -n "${SDKMANAGER}" ] && [ -x "${SDKMANAGER}" ]; then
             (set +o pipefail; yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true)
-            "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --install "platforms;android-36.1" "build-tools;36.0.0" || true
+            (set +o pipefail; yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --install "platforms;android-36.1" "build-tools;36.0.0" || true)
             (set +o pipefail; yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true)
             echo "Android SDK licenses accepted and SDK 36.1 verified."
           else
@@ -121,10 +122,29 @@ jobs:
           fi
           echo "Temporary debug keystore is ready."
 
+      - name: Restore optional google-services.json from secret
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "app/google-services.json" ] && [ -s "app/google-services.json" ]; then
+            echo "Repository app/google-services.json already present."
+          elif [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
+            if printf '%s' "${GOOGLE_SERVICES_JSON}" | grep -q '"project_info"'; then
+              printf '%s\n' "${GOOGLE_SERVICES_JSON}" > app/google-services.json
+            else
+              printf '%s' "${GOOGLE_SERVICES_JSON}" | base64 -d > app/google-services.json
+            fi
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+          else
+            echo "No GOOGLE_SERVICES_JSON secret configured; building in offline-safe mode."
+          fi
+
       - name: Build debug APK
         id: build_apk
         shell: bash
-        run: gradle :app:assembleDebug --stacktrace --no-daemon
+        run: gradle :app:assembleDebug --stacktrace --no-daemon --no-build-cache
 
       - name: Verify debug APK
         id: verify_apk

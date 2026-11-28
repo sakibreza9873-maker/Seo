@@ -828,7 +828,7 @@ fun SetupStepContent(
                                     .clip(RoundedCornerShape(10.dp))
                                     .semantics {
                                         contentDescription = if (isEnabled) {
-                                            "${engine.displayName}, ${engine.creditCost} credits, ${if (isSelected) "selected" else "available"}"
+                                            "${engine.displayName}, ${if (isSelected) "selected" else "available"}"
                                         } else {
                                             "${engine.displayName}, disabled. ${engine.effectiveDisabledReason}"
                                         }
@@ -883,7 +883,7 @@ fun SetupStepContent(
                                                 color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
                                             ) {
                                                 Text(
-                                                    text = "${engine.creditCost}⚡",
+                                                    text = if (isSelected) "Active" else "Ready",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Bold,
                                                     color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -961,6 +961,8 @@ fun SetupStepContent(
 fun OutputsStepContent(
     studio: StudioUiState,
     selectedEngine: AiEngineConfig,
+    isAdFree: Boolean = false,
+    rewardedAdEnabled: Boolean = true,
     onToggleTitle: () -> Unit,
     onToggleDescription: () -> Unit,
     onToggleHashtags: () -> Unit,
@@ -1065,12 +1067,16 @@ fun OutputsStepContent(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${studio.selectedPlatform.label} • ${studio.outputLanguage} • ${selectedEngine.displayName} (${selectedEngine.creditCost} ${if (selectedEngine.creditCost == 1) "Credit" else "Credits"})",
+                    text = "${studio.selectedPlatform.label} • ${studio.outputLanguage} • ${selectedEngine.displayName}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Title, Description, Hashtags & Keywords run locally on-device with ${selectedEngine.displayName} (no text API key required).",
+                    text = when {
+                        isAdFree -> "Ad-Free Pro Active • Runs locally on-device with ${selectedEngine.displayName} with zero ads."
+                        rewardedAdEnabled -> "Free Tier • Watch a short ad to generate unlimited local SEO packs, or upgrade in Plans for 100% Ad-Free."
+                        else -> "Runs locally on-device with ${selectedEngine.displayName} (no text API key required)."
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1089,6 +1095,8 @@ fun StudioWizardBottomBar(
     hasAnyOutputSelected: Boolean,
     selectedEngine: AiEngineConfig,
     isGenerating: Boolean,
+    isAdFree: Boolean = false,
+    rewardedAdEnabled: Boolean = true,
     onBack: () -> Unit,
     onContinueOrGenerate: () -> Unit
 ) {
@@ -1154,10 +1162,11 @@ fun StudioWizardBottomBar(
                 }
                 StudioWizardStep.OUTPUTS -> {
                     MinesafGradientButton(
-                        text = if (selectedEngine.enabled) {
-                            "Generate Assets (${selectedEngine.creditCost} ${if (selectedEngine.creditCost == 1) "Credit" else "Credits"})"
-                        } else {
-                            "Selected Model Disabled"
+                        text = when {
+                            !selectedEngine.enabled -> "Selected Model Disabled"
+                            isAdFree -> "Generate SEO Assets (Ad-Free)"
+                            rewardedAdEnabled -> "Watch Ad & Generate SEO"
+                            else -> "Generate SEO Assets"
                         },
                         leadingIcon = Icons.Outlined.AutoAwesome,
                         enabled = selectedEngine.enabled && hasAnyOutputSelected && !isGenerating,

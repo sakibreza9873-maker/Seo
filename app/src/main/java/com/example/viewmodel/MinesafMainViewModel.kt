@@ -21,6 +21,7 @@ import com.example.data.local.PreferencesRepository
 import com.example.data.local.ProjectEntity
 import com.example.data.local.ProjectVersionEntity
 import com.example.data.local.UserAppPreferences
+import com.example.data.model.AdsConfig
 import com.example.data.model.AiEngineConfig
 import com.example.data.model.AiProviderAdminSecrets
 import com.example.data.model.ApiProvidersConfig
@@ -217,6 +218,13 @@ class MinesafMainViewModel(
     val apiProvidersConfig: StateFlow<ApiProvidersConfig> = firestoreRepository.observeApiProvidersConfig()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), ApiProvidersConfig())
 
+    val adsConfig: StateFlow<AdsConfig> = firestoreRepository.observeAdsConfig()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AdsConfig())
+
+    val isAdFreeUser: StateFlow<Boolean> = userProfile
+        .map { it?.hasActivePaidPlan() == true }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), false)
+
     // --- Live Commerce, Referrals & Notifications ---
     val notifications: StateFlow<List<UserNotification>> = commerceRepository.observeNotifications(currentUserId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -378,9 +386,9 @@ class MinesafMainViewModel(
                             )
                             res.onSuccess { (_, wasQueued) ->
                                 _toastMessage.value = if (wasQueued) {
-                                    "${matchedPlan.name} queued! It will start automatically when your active plan ends."
+                                    "${matchedPlan.name} queued! It will start automatically when your active Ad-Free plan ends."
                                 } else {
-                                    "${matchedPlan.name} activated (${matchedPlan.dailyCredits} daily credits)!"
+                                    "${matchedPlan.name} activated — 100% Ad-Free Unlimited SEO unlocked!"
                                 }
                             }.onFailure { err ->
                                 _errorBanner.value = "Payment received (${event.paymentId}), but activation failed: ${err.localizedMessage}. Tap Report Pending Subscription below."
@@ -438,6 +446,30 @@ class MinesafMainViewModel(
         val gstAmount = plan.gstAmountInr(cfg.gstPercent)
         val totalPayable = plan.totalWithGstInr(cfg.gstPercent)
         val isQueued = profile.hasActivePaidPlan()
+
+        if (cfg.useRedirectCheckout) {
+            val redirectRes = RazorpayCheckoutBridge.launchRedirectCheckout(
+                activity = act,
+                checkoutBaseUrl = cfg.razorpayCheckoutUrl,
+                razorpayKeyId = cfg.razorpayKeyId,
+                razorpayMode = cfg.razorpayMode,
+                userId = profile.userId,
+                userEmail = profile.email,
+                userName = profile.fullName,
+                planId = plan.id,
+                planName = plan.name,
+                baseAmountInr = plan.priceInr,
+                gstAmountInr = gstAmount,
+                totalAmountInr = totalPayable,
+                isQueuedPurchase = isQueued
+            )
+            redirectRes.onSuccess {
+                _toastMessage.value = "Opening Razorpay checkout page. If activation is delayed after payment, tap Report Pending Subscription."
+            }.onFailure { err ->
+                _errorBanner.value = err.localizedMessage ?: "Razorpay redirect checkout could not be opened."
+            }
+            return
+        }
 
         val launchRes = RazorpayCheckoutBridge.launchSubscriptionCheckout(
             activity = act,
@@ -789,7 +821,6 @@ class MinesafMainViewModel(
             _errorBanner.value = "${engine.displayName} is currently disabled by Admin. Please select an active model."
             return
         }
-        val cost = engine.creditCost.coerceAtLeast(1)
 
         viewModelScope.launch {
             val hadExistingResult = state.result != null
@@ -798,25 +829,17 @@ class MinesafMainViewModel(
                     currentStep = StudioWizardStep.RESULTS,
                     highestUnlockedStep = StudioWizardStep.RESULTS,
                     isGenerating = true,
-                    generationStageLabel = "Checking daily credits & 12:00 AM schedule..."
+                    generationStageLabel = "Preparing local SEO engine & 12:00 AM schedule..."
                 )
             }
             _errorBanner.value = null
 
             try {
-                val deductRes = firestoreRepository.deductCredits(
+                firestoreRepository.logGenerationActivity(
                     profile = profile,
-                    cost = cost,
                     actionTitle = "$actionLabel (${state.selectedPlatform.label})",
                     engineName = engine.displayName
                 )
-                if (deductRes.isFailure) {
-                    _errorBanner.value = deductRes.exceptionOrNull()?.localizedMessage ?: "Unable to deduct credits."
-                    if (!hadExistingResult) {
-                        _studioState.update { it.copy(currentStep = StudioWizardStep.OUTPUTS) }
-                    }
-                    return@launch
-                }
 
                 val kit = brandKit.value
                 val brandContext = if (kit != null && kit.brandName.isNotBlank()) {
@@ -1030,18 +1053,11 @@ class MinesafMainViewModel(
         viewModelScope.launch {
             _errorBanner.value = null
             try {
-                val deductRes = firestoreRepository.deductCredits(
+                firestoreRepository.logGenerationActivity(
                     profile = profile,
-                    cost = 1,
                     actionTitle = "SEO Refine: ${target.label}",
                     engineName = engine.displayName
                 )
-                if (deductRes.isFailure) {
-                    val errText = deductRes.exceptionOrNull()?.localizedMessage ?: "Insufficient credits."
-                    appendChatReply(target, errText)
-                    _errorBanner.value = errText
-                    return@launch
-                }
 
                 val currentResult = state.result ?: StudioGenerationResult(
                     projectId = "proj_${UUID.randomUUID().toString().take(10)}",

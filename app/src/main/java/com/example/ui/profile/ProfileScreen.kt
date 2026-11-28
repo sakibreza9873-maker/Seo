@@ -27,7 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.DarkMode
@@ -101,7 +100,6 @@ private enum class CreditHistoryFilter(val label: String) {
 @Composable
 fun ProfileScreen(
     viewModel: MinesafMainViewModel,
-    onOpenAdminConsole: () -> Unit,
     onOpenTools: () -> Unit,
     onOpenPlans: () -> Unit,
     onOpenNotifications: () -> Unit,
@@ -113,7 +111,6 @@ fun ProfileScreen(
     val profile by viewModel.userProfile.collectAsStateWithLifecycle()
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
     val creditLogs by viewModel.creditLogs.collectAsStateWithLifecycle()
-    val adminState by viewModel.adminState.collectAsStateWithLifecycle()
     val supportConfig by viewModel.supportConfig.collectAsStateWithLifecycle()
     val cmsConfig by viewModel.cmsConfig.collectAsStateWithLifecycle()
     val unreadCount by viewModel.unreadNotificationCount.collectAsStateWithLifecycle()
@@ -141,7 +138,7 @@ fun ProfileScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Appearance, daily quota, Device Guard & 30-day activity history",
+                        text = "Appearance, membership, Device Guard & 30-day activity history",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -370,23 +367,20 @@ fun ProfileScreen(
                 }
             }
 
-            // 3. Subscription, Daily Credits & 12:00 AM Reset Card
+            // 3. Membership, Ad-Free Status & 12:00 AM Reset Card
             item {
-                val dailyQuota = (profile?.dailyPlanQuota ?: 3L).coerceAtLeast(3L)
-                val dailyAvailable = profile?.dailyFreeCredits ?: 0L
-                val totalReady = profile?.totalCredits ?: 0
                 val hasActivePaid = profile?.hasActivePaidPlan() == true
                 val expiresMs = profile?.planExpiresAt?.toDate()?.time ?: 0L
                 val queuedCount = profile?.queuedPlans?.size ?: 0
 
                 MinesafCard(showTopAccentStrip = true) {
                     MinesafSectionHeader(
-                        title = "Plan, Daily Credits & 12:00 AM Reset",
+                        title = "Membership & 12:00 AM Schedule",
                         subtitle = if (hasActivePaid) {
                             "${profile?.planName} • Expires ${DeviceUtils.formatDateShort(expiresMs)}" +
                                 if (queuedCount > 0) " • $queuedCount queued" else ""
                         } else {
-                            "Free Plan • 3 daily credits • Upgrade anytime"
+                            "Free Ad-Supported Tier • Upgrade for 100% Ad-Free"
                         },
                         icon = Icons.Outlined.Bolt,
                         iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -398,20 +392,21 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ProfileCreditBentoTile(
-                            label = "Daily Pool",
-                            value = "$dailyAvailable / $dailyQuota",
+                            label = "Experience",
+                            value = if (hasActivePaid) "100% Ad-Free" else "Ad-Supported",
+                            highlight = hasActivePaid,
                             modifier = Modifier.weight(1f)
                         )
                         ProfileCreditBentoTile(
-                            label = "Ready Today",
-                            value = "$totalReady",
+                            label = "SEO Access",
+                            value = "Unlimited",
                             highlight = true,
                             modifier = Modifier.weight(1f)
                         )
                     }
 
                     Text(
-                        text = "${DeviceUtils.formatCountdownToMidnight()} • Daily credits reset fresh at 12:00 AM midnight with no carryover. On-device SEO runs locally without any text API key.",
+                        text = "${DeviceUtils.formatCountdownToMidnight()} • 12:00 AM daily sync automatically checks plan expiry and advances queued plans. On-device SEO runs locally with no credit deductions.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -426,7 +421,7 @@ fun ProfileScreen(
                     ) {
                         Icon(Icons.Outlined.WorkspacePremium, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (hasActivePaid) "Queue Next Plan / View Plans" else "Upgrade Subscription Plan")
+                        Text(if (hasActivePaid) "Queue Next Plan / View Plans" else "Upgrade to Ad-Free Plan")
                     }
                 }
             }
@@ -529,51 +524,7 @@ fun ProfileScreen(
                 }
             }
 
-            // 5. Master Admin Console Entry (Admin Only)
-            if (adminState.isAdmin) {
-                item {
-                    MinesafCard(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        borderColor = MaterialTheme.colorScheme.primary,
-                        borderWidth = 1.5.dp,
-                        modifier = Modifier
-                            .clickable(onClick = onOpenAdminConsole)
-                            .testTag("open_admin_console_card")
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            MinesafIconBadge(
-                                icon = Icons.Outlined.AdminPanelSettings,
-                                contentDescription = "Master Admin Console",
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                iconTint = Color.White
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Master Admin Console",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Text(
-                                    text = "Users, API Keys & Sync, MSR Models, Unbind, Promo & CMS",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 6. 30-Day Activity History (Auto-Purge + Filter Chips)
+            // 5. 30-Day Activity History (Auto-Purge + Filter Chips)
             item {
                 val filteredLogs = remember(creditLogs, historyFilter) {
                     when (historyFilter) {
@@ -798,8 +749,17 @@ fun ProfileScreen(
 
 @Composable
 private fun CreditLogRow(log: CreditLog) {
-    val isPositive = log.delta >= 0L
-    val deltaText = if (isPositive) "+${log.delta}" else "${log.delta}"
+    val isUsageZero = log.delta == 0L && (log.type == "usage" || log.type == "team_usage")
+    val isPlanEvent = log.type == "plan_upgrade" || log.type == "plan_queued"
+    val badgeText = when {
+        isUsageZero -> "SEO Run"
+        log.type == "plan_upgrade" -> "Ad-Free"
+        log.type == "plan_queued" -> "Queued"
+        log.type == "reset" -> "12 AM Sync"
+        log.delta > 0L -> "+${log.delta}"
+        else -> "${log.delta}"
+    }
+    val isPositive = isPlanEvent || log.type == "reset" || log.delta > 0L
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -834,7 +794,7 @@ private fun CreditLogRow(log: CreditLog) {
             shape = RoundedCornerShape(6.dp)
         ) {
             Text(
-                text = "$deltaText cr",
+                text = badgeText,
                 style = MaterialTheme.typography.labelMedium,
                 color = if (isPositive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)

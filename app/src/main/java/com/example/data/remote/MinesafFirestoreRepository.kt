@@ -5,6 +5,7 @@ import com.example.R
 import com.example.core.DeviceUtils
 import com.example.core.OperationType
 import com.example.core.handleFirestoreError
+import com.example.data.model.AdsConfig
 import com.example.data.model.AiEngineConfig
 import com.example.data.model.AiProviderAdminSecrets
 import com.example.data.model.ApiProvidersConfig
@@ -606,6 +607,39 @@ class MinesafFirestoreRepository(
         }
     }
 
+    /**
+     * Records a Studio SEO generation in 30-day Activity History without deducting credits.
+     * Also keeps the 12:00 AM midnight schedule & automatic queued plan transition synchronized.
+     */
+    suspend fun logGenerationActivity(
+        profile: UserProfile,
+        actionTitle: String,
+        engineName: String
+    ): Result<UserProfile> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not authenticated"))
+        val path = "users/$uid/credit_logs"
+        return try {
+            val synced = ensureMidnightCreditReset(profile).getOrElse { profile }
+            if (synced.blocked) {
+                return Result.failure(IllegalStateException("Your account is currently suspended. Contact Minesaf AI Support."))
+            }
+            val modeTag = if (synced.hasActivePaidPlan()) "Ad-Free Pro" else "Ad-Supported"
+            logCreditTransaction(
+                uid = uid,
+                type = "usage",
+                delta = 0L,
+                title = "$actionTitle • $modeTag".take(150),
+                modelUsed = engineName.take(60)
+            )
+            Result.success(synced)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteUserAccountAndUnbind(uid: String, deviceId: String?): Result<Unit> {
         val path = "users/$uid"
         return try {
@@ -790,6 +824,12 @@ class MinesafFirestoreRepository(
         if (payload == null) return PlansConfig()
         val gst = ((payload["gstPercent"] as? Number)?.toInt() ?: 18).coerceIn(0, 30)
         val keyId = (payload["razorpayKeyId"] as? String).orEmpty().trim()
+        val mode = (payload["razorpayMode"] as? String).orEmpty().trim().lowercase()
+            .takeIf { it == "live" || it == "test" }
+            ?: if (keyId.startsWith("rzp_live_")) "live" else "test"
+        val checkoutMode = (payload["razorpayCheckoutMode"] as? String).orEmpty().trim().lowercase()
+            .takeIf { it == "redirect" || it == "sdk" } ?: "sdk"
+        val checkoutUrl = (payload["razorpayCheckoutUrl"] as? String).orEmpty().trim()
         val rawPlans = payload["plans"] as? List<*>
         val parsedPlans = rawPlans?.mapNotNull { entry ->
             val m = entry as? Map<*, *> ?: return@mapNotNull null
@@ -806,7 +846,14 @@ class MinesafFirestoreRepository(
                 enabled = m["enabled"] as? Boolean ?: true
             )
         }?.takeIf { it.isNotEmpty() } ?: defaultSubscriptionPlans(gst)
-        return PlansConfig(razorpayKeyId = keyId, gstPercent = gst, plans = parsedPlans)
+        return PlansConfig(
+            razorpayKeyId = keyId,
+            razorpayMode = mode,
+            razorpayCheckoutMode = checkoutMode,
+            razorpayCheckoutUrl = checkoutUrl,
+            gstPercent = gst,
+            plans = parsedPlans
+        )
     }
 
     fun observePlansConfig(): Flow<PlansConfig> = flow {
@@ -815,6 +862,40 @@ class MinesafFirestoreRepository(
                 .snapshots()
                 .map { snap -> parsePlansPayload(snap.get("payload") as? Map<*, *>) }
                 .catch { emit(PlansConfig()) }
+        )
+    }
+
+    private fun parseAdsPayload(payload: Map<*, *>?): AdsConfig {
+        if (payload == null) return AdsConfig()
+        return AdsConfig(
+            adsEnabled = payload["adsEnabled"] as? Boolean ?: true,
+            appOpenEnabled = payload["appOpenEnabled"] as? Boolean ?: true,
+            rewardedEnabled = payload["rewardedEnabled"] as? Boolean ?: true,
+            bannerEnabled = payload["bannerEnabled"] as? Boolean ?: true,
+            nativeEnabled = payload["nativeEnabled"] as? Boolean ?: true,
+            interstitialEnabled = payload["interstitialEnabled"] as? Boolean ?: true,
+            appOpenAdUnitId = (payload["appOpenAdUnitId"] as? String).orEmpty().trim()
+                .ifBlank { AdsConfig.TEST_APP_OPEN_AD_UNIT_ID },
+            rewardedAdUnitId = (payload["rewardedAdUnitId"] as? String).orEmpty().trim()
+                .ifBlank { AdsConfig.TEST_REWARDED_AD_UNIT_ID },
+            bannerAdUnitId = (payload["bannerAdUnitId"] as? String).orEmpty().trim()
+                .ifBlank { AdsConfig.TEST_BANNER_AD_UNIT_ID },
+            nativeAdUnitId = (payload["nativeAdUnitId"] as? String).orEmpty().trim()
+                .ifBlank { AdsConfig.TEST_NATIVE_AD_UNIT_ID },
+            interstitialAdUnitId = (payload["interstitialAdUnitId"] as? String).orEmpty().trim()
+                .ifBlank { AdsConfig.TEST_INTERSTITIAL_AD_UNIT_ID },
+            nativeInterval = ((payload["nativeInterval"] as? Number)?.toInt() ?: 4).coerceIn(2, 20),
+            interstitialCooldownSec = ((payload["interstitialCooldownSec"] as? Number)?.toInt() ?: 90).coerceIn(15, 1800),
+            appOpenCooldownSec = ((payload["appOpenCooldownSec"] as? Number)?.toInt() ?: 120).coerceIn(15, 3600)
+        )
+    }
+
+    fun observeAdsConfig(): Flow<AdsConfig> = flow {
+        emitAll(
+            db.collection("app_config").document("ads")
+                .snapshots()
+                .map { snap -> parseAdsPayload(snap.get("payload") as? Map<*, *>) }
+                .catch { emit(AdsConfig()) }
         )
     }
 

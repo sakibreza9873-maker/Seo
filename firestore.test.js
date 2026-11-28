@@ -1234,7 +1234,34 @@ test("v2.1.0 Subscriptions, Plan Queueing, Referral Codes, 30-day Rewards, Withd
       updatedAt: new Date(Date.now() - 100),
     })
   );
+
+  // Ads config (AdMob unit IDs, toggles & intervals): Admin writes, signed-in reads, user writes blocked
+  await assertSucceeds(
+    adminDb.collection("app_config").doc("ads").set({
+      configType: "ads",
+      payload: {
+        adsEnabled: true,
+        appOpenEnabled: true,
+        rewardedEnabled: true,
+        bannerEnabled: true,
+        nativeEnabled: true,
+        interstitialEnabled: true,
+        nativeInterval: 4,
+        interstitialCooldownSec: 90,
+        appOpenCooldownSec: 120,
+      },
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("app_config").doc("ads").get());
+  await assertFails(
+    aliceDb.collection("app_config").doc("ads").update({
+      payload: { adsEnabled: false },
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
 });
+
 
 
 

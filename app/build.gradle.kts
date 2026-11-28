@@ -106,7 +106,7 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
-  implementation(libs.androidx.navigation.compose)
+  // implementation(libs.androidx.navigation.compose)
   // implementation(libs.androidx.room.ktx)
   // implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
@@ -126,6 +126,8 @@ dependencies {
   implementation(libs.okhttp)
   // Razorpay Checkout SDK for live subscription plans (+ GST) & plan queueing
   implementation("com.razorpay:checkout:1.6.41")
+  // Google Mobile Ads SDK (AdMob) for ad-supported free tier (skipped for paid ad-free subscribers)
+  implementation(libs.play.services.ads)
   // Google Drive thumbnail sync removed — keep commented out to minimize APK size
   // implementation("com.google.android.gms:play-services-auth:21.3.0")
   // implementation(libs.play.services.location)

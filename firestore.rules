@@ -277,7 +277,7 @@ service cloud.firestore {
 
     function isValidAppConfig(data, configId) {
       return data.configType == configId &&
-             data.configType in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral'] &&
+             data.configType in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads'] &&
              data.payload is map &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -928,21 +928,21 @@ service cloud.firestore {
 
     // --- Collection: app_config/{configId} ---
     match /app_config/{configId} {
-      allow get: if isSignedIn() && configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral'];
+      allow get: if isSignedIn() && configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads'];
       allow list: if isAdmin();
 
       allow create: if isAdmin() &&
-                       configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral'] &&
+                       configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads'] &&
                        incoming().keys().hasAll(['configType', 'payload', 'updatedAt']) &&
                        incoming().keys().hasOnly(['configType', 'payload', 'updatedAt']) &&
                        isValidAppConfig(incoming(), configId);
 
       allow update: if isAdmin() &&
-                       configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral'] &&
+                       configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads'] &&
                        isValidAppConfig(incoming(), configId) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedAt']);
 
-      allow delete: if isAdmin() && configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral'];
+      allow delete: if isAdmin() && configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads'];
     }
 
     // --- Collection: admins/{adminUid} ---

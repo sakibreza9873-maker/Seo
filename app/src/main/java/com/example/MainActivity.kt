@@ -71,11 +71,16 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import com.example.core.AdPlacement
+import com.example.core.MinesafAdManager
 import com.example.core.RazorpayCheckoutBridge
 import com.example.core.configureAppCheck
+import com.example.core.isFirebaseInitialized
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.UserAppPreferences
-import com.example.ui.admin.AdminConsoleScreen
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.performGoogleSignOut
@@ -86,6 +91,7 @@ import com.example.ui.plans.PlansScreen
 import com.example.ui.profile.ProfileScreen
 import com.example.ui.projects.ProjectsScreen
 import com.example.ui.referral.ReferralScreen
+import com.example.ui.studio.OfflineLocalStudioScreen
 import com.example.ui.studio.StudioScreen
 import com.example.ui.theme.MinesafTheme
 import com.example.ui.tools.ToolsScreen
@@ -125,10 +131,13 @@ private fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 
 class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
 
+    private var wasBackgrounded: Boolean = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // CRITICAL: Configure Firebase App Check BEFORE setContent or any Firebase SDK calls
         configureAppCheck(this, intent)
+        MinesafAdManager.initialize(this)
         RazorpayCheckoutBridge.preload(this)
         enableEdgeToEdge()
 
@@ -149,6 +158,21 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (wasBackgrounded) {
+            wasBackgrounded = false
+            MinesafAdManager.showAppOpenIfAvailable(this, forceInitialLaunch = false)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            wasBackgrounded = true
+        }
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -166,9 +190,21 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
     }
 }
 
+private tailrec fun Context.findMainActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findMainActivity()
+    else -> null
+}
+
 @Composable
 private fun MinesafAppRoot() {
     val context = LocalContext.current
+    val firebaseReady = remember(context) { isFirebaseInitialized(context) }
+    if (!firebaseReady) {
+        OfflineLocalStudioScreen()
+        return
+    }
+
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
@@ -253,14 +289,31 @@ private fun MinesafAuthenticatedShell(
     val notifications by mainViewModel.notifications.collectAsStateWithLifecycle()
     val plansConfig by mainViewModel.plansConfig.collectAsStateWithLifecycle()
     val isProcessingCommerce by mainViewModel.isProcessingCommerce.collectAsStateWithLifecycle()
+    val adsConfig by mainViewModel.adsConfig.collectAsStateWithLifecycle()
+    val isAdFreeUser by mainViewModel.isAdFreeUser.collectAsStateWithLifecycle()
+    val userProfile by mainViewModel.userProfile.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(MainTab.STUDIO) }
-    var showAdminConsole by rememberSaveable { mutableStateOf(false) }
     var showToolsScreen by rememberSaveable { mutableStateOf(false) }
     var showNotificationsSheet by rememberSaveable { mutableStateOf(false) }
     var showPendingReportDialog by rememberSaveable { mutableStateOf(false) }
+    var initialAppOpenAttempted by rememberSaveable { mutableStateOf(false) }
 
+    val activity = remember(context) { context.findMainActivity() }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(adsConfig, isAdFreeUser) {
+        MinesafAdManager.updateState(context, adsConfig, isAdFreeUser)
+    }
+
+    LaunchedEffect(userProfile != null, isAdFreeUser, adsConfig.adsEnabled) {
+        if (userProfile != null && !initialAppOpenAttempted) {
+            initialAppOpenAttempted = true
+            if (!isAdFreeUser && adsConfig.adsEnabled && adsConfig.appOpenEnabled && activity != null) {
+                MinesafAdManager.showAppOpenIfAvailable(activity, forceInitialLaunch = true)
+            }
+        }
+    }
 
     LaunchedEffect(toastMessage) {
         toastMessage?.let { msg ->
@@ -269,12 +322,7 @@ private fun MinesafAuthenticatedShell(
         }
     }
 
-    if (showAdminConsole) {
-        AdminConsoleScreen(
-            viewModel = mainViewModel,
-            onBack = { showAdminConsole = false }
-        )
-    } else if (showToolsScreen) {
+    if (showToolsScreen) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -409,8 +457,14 @@ private fun MinesafAuthenticatedShell(
 
                                 MainTab.PROFILE -> ProfileScreen(
                                     viewModel = mainViewModel,
-                                    onOpenAdminConsole = { showAdminConsole = true },
-                                    onOpenTools = { showToolsScreen = true },
+                                    onOpenTools = {
+                                        MinesafAdManager.showInterstitialIfReady(
+                                            activity = activity,
+                                            placement = AdPlacement.TOOLS_TRANSITION_INTERSTITIAL
+                                        ) {
+                                            showToolsScreen = true
+                                        }
+                                    },
                                     onOpenPlans = { currentTab = MainTab.PLANS },
                                     onOpenNotifications = { showNotificationsSheet = true },
                                     onOpenPendingReport = { showPendingReportDialog = true },

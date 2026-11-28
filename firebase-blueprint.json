@@ -244,10 +244,10 @@
     },
     "AppConfig": {
       "title": "AppConfig",
-      "description": "Admin-managed live configuration documents (models, plans, promo, support, cms, api_providers, referral).",
+      "description": "Admin-managed live configuration documents (models, plans, promo, support, cms, api_providers, referral, ads).",
       "type": "object",
       "properties": {
-        "configType": { "type": "string", "enum": ["models", "plans", "promo", "support", "cms", "api_providers", "referral"] },
+        "configType": { "type": "string", "enum": ["models", "plans", "promo", "support", "cms", "api_providers", "referral", "ads"] },
         "payload": { "type": "object" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
