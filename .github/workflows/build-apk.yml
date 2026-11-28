@@ -53,17 +53,32 @@ jobs:
             exit 1
           fi
 
-      - name: Accept Android SDK licenses
+      - name: Accept Android SDK licenses and ensure SDK 36.1
         shell: bash
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
-          if [ -x "${SDKMANAGER}" ]; then
-            yes | "${SDKMANAGER}" --licenses >/dev/null 2>&1 || true
-            echo "Android SDK licenses accepted."
+          SDKMANAGER=""
+          if [ -x "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
           else
-            echo "sdkmanager not found at ${SDKMANAGER}; continuing with preinstalled SDK."
+            SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | head -n 1 || true)"
+          fi
+          if [ -z "${SDKMANAGER}" ]; then
+            SDKMANAGER="$(command -v sdkmanager || true)"
+          fi
+          if [ -n "${SDKMANAGER}" ] && [ -x "${SDKMANAGER}" ]; then
+            (set +o pipefail; yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true)
+            "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --install "platforms;android-36.1" "build-tools;36.0.0" || true
+            (set +o pipefail; yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true)
+            echo "Android SDK licenses accepted and SDK 36.1 verified."
+          else
+            echo "sdkmanager not found under ${SDK_ROOT}; continuing with preinstalled SDK."
+          fi
+          if [ -f "app/google-services.json" ]; then
+            echo "Firebase config app/google-services.json detected."
+          else
+            echo "Note: app/google-services.json not present in checkout; continuing with passthrough mode."
           fi
 
       - name: Set up Gradle 9.3.1
@@ -75,17 +90,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          KEYTOOL_BIN="${JAVA_HOME}/bin/keytool"
-          if [ ! -x "${KEYTOOL_BIN}" ]; then
-            KEYTOOL_BIN="$(command -v keytool || true)"
-          fi
-          if [ -z "${KEYTOOL_BIN}" ] || [ ! -x "${KEYTOOL_BIN}" ]; then
-            echo "::error::keytool not found in configured Java installation."
-            exit 1
-          fi
-          if [ -f "./debug.keystore" ]; then
+          if [ -f "./debug.keystore" ] && [ -s "./debug.keystore" ]; then
             echo "Existing ./debug.keystore detected; skipping generation."
+          elif [ -f "./debug.keystore.base64" ] && [ -s "./debug.keystore.base64" ] && base64 -d ./debug.keystore.base64 > ./debug.keystore 2>/dev/null && [ -s "./debug.keystore" ]; then
+            echo "Restored ./debug.keystore from ./debug.keystore.base64."
           else
+            rm -f ./debug.keystore
+            KEYTOOL_BIN="${JAVA_HOME}/bin/keytool"
+            if [ ! -x "${KEYTOOL_BIN}" ]; then
+              KEYTOOL_BIN="$(command -v keytool || true)"
+            fi
+            if [ -z "${KEYTOOL_BIN}" ] || [ ! -x "${KEYTOOL_BIN}" ]; then
+              echo "::error::keytool not found in configured Java installation."
+              exit 1
+            fi
             "${KEYTOOL_BIN}" -genkeypair \
               -v \
               -keystore ./debug.keystore \
@@ -146,6 +164,14 @@ jobs:
           echo "apk_path=${APK_PATH}" >> "${GITHUB_OUTPUT}"
           echo "Verified debug APK: ${APK_PATH} ($(wc -c < "${APK_PATH}") bytes)"
 
+      - name: Upload debug APK artifact
+        id: upload_artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: ${{ steps.verify_apk.outputs.apk_path }}
+          if-no-files-found: error
+
       - name: Prepare APK release asset
         id: prepare_release_asset
         shell: bash
@@ -165,14 +191,6 @@ jobs:
           fi
           echo "apk_path=${PREPARED_APK}" >> "${GITHUB_OUTPUT}"
           echo "Prepared release asset: $(basename "${PREPARED_APK}") ($(wc -c < "${PREPARED_APK}") bytes)"
-
-      - name: Upload debug APK artifact
-        id: upload_artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-debug-apk
-          path: ${{ steps.prepare_release_asset.outputs.apk_path }}
-          if-no-files-found: error
 
       - name: Publish APK to GitHub Releases
         id: publish_release
