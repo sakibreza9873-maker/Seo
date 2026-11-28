@@ -1,0 +1,596 @@
+package com.example.ui.plans
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ReportProblem
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material.icons.outlined.WorkspacePremium
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.AdPlacement
+import com.example.core.AdSlotPlaceholder
+import com.example.core.DeviceUtils
+import com.example.data.model.PendingSubscriptionReport
+import com.example.data.model.SubscriptionPlanConfig
+import com.example.ui.components.MinesafCard
+import com.example.ui.components.MinesafGradientButton
+import com.example.ui.components.MinesafSectionHeader
+import com.example.ui.theme.LocalMinesafDarkTheme
+import com.example.ui.theme.minesafBrandGradient
+import com.example.ui.theme.minesafSubtleHeaderGradient
+import com.example.viewmodel.MinesafMainViewModel
+
+@Composable
+fun PlansScreen(
+    viewModel: MinesafMainViewModel,
+    onOpenPendingReport: () -> Unit
+) {
+    val context = LocalContext.current
+    val activity = context.findActivity()
+    val profile by viewModel.userProfile.collectAsStateWithLifecycle()
+    val plansConfig by viewModel.plansConfig.collectAsStateWithLifecycle()
+    val pendingReports by viewModel.pendingReports.collectAsStateWithLifecycle()
+    val isProcessing by viewModel.isProcessingCommerce.collectAsStateWithLifecycle()
+    val isDark = LocalMinesafDarkTheme.current
+
+    val hasActivePaid = profile?.hasActivePaidPlan() == true
+    val enabledPlans = plansConfig.plans.filter { it.enabled }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Classic Header Bar
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(minesafSubtleHeaderGradient(isDark))
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Plans & Subscriptions",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Transparent + ${plansConfig.gstPercent}% GST via Razorpay • Smart Plan Queueing",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Surface(
+                        color = if (hasActivePaid) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = profile?.planName?.ifBlank { "Free Plan" } ?: "Free Plan",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (hasActivePaid) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(minesafBrandGradient())
+                )
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // 1. Active Plan & Upcoming Queued Plans Card
+            item {
+                val dailyQuota = profile?.dailyPlanQuota ?: 3L
+                val dailyLeft = profile?.dailyFreeCredits ?: 0L
+                val expiresMs = profile?.planExpiresAt?.toDate()?.time ?: 0L
+                val queued = profile?.queuedPlans.orEmpty()
+
+                MinesafCard(showTopAccentStrip = true) {
+                    MinesafSectionHeader(
+                        title = "Current Membership",
+                        subtitle = if (hasActivePaid) {
+                            "Active until ${DeviceUtils.formatDateShort(expiresMs)} (${profile?.activePlanDaysRemaining() ?: 0}d left)"
+                        } else {
+                            "Free Tier • 3 fresh credits every day at 12:00 AM"
+                        },
+                        icon = Icons.Outlined.WorkspacePremium
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        PlanMetricTile(
+                            label = "Active Plan",
+                            value = profile?.planName?.ifBlank { "Free Plan" } ?: "Free Plan",
+                            highlight = hasActivePaid,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PlanMetricTile(
+                            label = "Daily Credits",
+                            value = "$dailyLeft / $dailyQuota",
+                            highlight = false,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    if (hasActivePaid) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Schedule,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Smart Queueing Active: Buying any new plan below queues it automatically and activates it the moment your current plan ends.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
+                    }
+
+                    if (queued.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                        Text(
+                            text = "Upcoming Queued Plans (${queued.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        queued.forEachIndexed { index, q ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("queued_plan_row_$index")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "#${index + 1} • ${q.planName}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "${q.durationDays} days • ${q.dailyCredits} daily credits • Auto-starts next",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "QUEUED",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Live Admin-Configurable Subscription Plans (+ GST)
+            item {
+                Text(
+                    text = if (hasActivePaid) "Queue Your Next Plan (+ ${plansConfig.gstPercent}% GST)" else "Choose Your Plan (+ ${plansConfig.gstPercent}% GST)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            if (enabledPlans.isEmpty()) {
+                item {
+                    MinesafCard {
+                        Text(
+                            text = "No paid plans are currently active. Check back soon or contact Admin support.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                items(enabledPlans, key = { it.id }) { plan ->
+                    SubscriptionPlanCard(
+                        plan = plan,
+                        gstPercent = plansConfig.gstPercent,
+                        isQueueMode = hasActivePaid,
+                        isProcessing = isProcessing,
+                        onBuy = { viewModel.launchPlanCheckout(activity, plan) }
+                    )
+                }
+            }
+
+            // 3. Pending / Unactivated Subscription Report Card
+            item {
+                MinesafCard(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    borderColor = MaterialTheme.colorScheme.outline
+                ) {
+                    MinesafSectionHeader(
+                        title = "Payment Pending or Not Activated?",
+                        subtitle = "If Razorpay deducted money and your plan has not activated yet, report it directly to Admin.",
+                        icon = Icons.Outlined.ReportProblem,
+                        iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+                        iconTint = MaterialTheme.colorScheme.error
+                    )
+                    OutlinedButton(
+                        onClick = onOpenPendingReport,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("report_pending_subscription_button")
+                    ) {
+                        Icon(Icons.Outlined.ReportProblem, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Report Pending Subscription", style = MaterialTheme.typography.labelLarge)
+                    }
+
+                    if (pendingReports.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                        Text(
+                            text = "Your Submitted Reports (${pendingReports.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        pendingReports.take(5).forEach { report ->
+                            PendingReportRow(report = report)
+                        }
+                    }
+                }
+            }
+
+            // Future modular ad placeholder (adsEnabled = false -> renders nothing)
+            item {
+                AdSlotPlaceholder(placement = AdPlacement.PLANS_FOOTER_BANNER)
+            }
+
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun SubscriptionPlanCard(
+    plan: SubscriptionPlanConfig,
+    gstPercent: Int,
+    isQueueMode: Boolean,
+    isProcessing: Boolean,
+    onBuy: () -> Unit
+) {
+    val gstAmount = plan.gstAmountInr(gstPercent)
+    val totalPayable = plan.totalWithGstInr(gstPercent)
+    val isHighlighted = plan.id == "plan_3m" || plan.id == "plan_1y"
+
+    MinesafCard(
+        borderColor = if (isHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        borderWidth = if (isHighlighted) 1.5.dp else 1.dp,
+        modifier = Modifier.testTag("subscription_plan_card_${plan.id}")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = plan.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (plan.badge.isNotBlank()) {
+                        Surface(
+                            color = if (isHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = plan.badge,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isHighlighted) Color.White else MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "${plan.durationLabel} • ${plan.dailyCredits} daily SEO credits",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "₹${plan.priceInr}",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "+ $gstPercent% GST",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (plan.tagline.isNotBlank()) {
+            Text(
+                text = plan.tagline,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Base ₹${plan.priceInr} + GST ($gstPercent%) ₹$gstAmount",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Total ₹$totalPayable",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+
+        val ctaLabel = if (isQueueMode) {
+            "Queue Next Plan • ₹$totalPayable"
+        } else {
+            "Subscribe via Razorpay • ₹$totalPayable"
+        }
+
+        if (isHighlighted) {
+            MinesafGradientButton(
+                text = ctaLabel,
+                enabled = !isProcessing,
+                height = 48.dp,
+                leadingIcon = if (isQueueMode) Icons.Outlined.Schedule else Icons.Outlined.Bolt,
+                onClick = onBuy,
+                modifier = Modifier.testTag("buy_plan_button_${plan.id}")
+            )
+        } else {
+            Button(
+                onClick = onBuy,
+                enabled = !isProcessing,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("buy_plan_button_${plan.id}")
+            ) {
+                if (isProcessing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isQueueMode) Icons.Outlined.Schedule else Icons.Outlined.Verified,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(ctaLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingReportRow(report: PendingSubscriptionReport) {
+    val badgeBg = when (report.status.lowercase()) {
+        "approved", "resolved" -> MaterialTheme.colorScheme.secondaryContainer
+        "rejected" -> MaterialTheme.colorScheme.errorContainer
+        else -> MaterialTheme.colorScheme.primaryContainer
+    }
+    val badgeFg = when (report.status.lowercase()) {
+        "approved", "resolved" -> MaterialTheme.colorScheme.onSecondaryContainer
+        "rejected" -> MaterialTheme.colorScheme.onErrorContainer
+        else -> MaterialTheme.colorScheme.onPrimaryContainer
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${report.planName.ifBlank { report.planId }} • ₹${report.amountPaidInr}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(color = badgeBg, shape = RoundedCornerShape(6.dp)) {
+                    Text(
+                        text = report.status.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeFg,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Text(
+                text = "Ref: ${report.paymentReference}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (report.adminNote.isNotBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Admin: ${report.adminNote}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanMetricTile(
+    label: String,
+    value: String,
+    highlight: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (highlight) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(
+            1.dp,
+            if (highlight) MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
+        ),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (highlight) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (highlight) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

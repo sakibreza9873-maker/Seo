@@ -1,0 +1,208 @@
+package com.example.core
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+object DeviceUtils {
+
+    private val secureRandom = SecureRandom()
+    private const val CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+    @SuppressLint("HardwareIds")
+    fun getConsistentDeviceId(context: Context): String {
+        val raw = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+            ?.takeIf { it.isNotBlank() }
+            ?: "${Build.BRAND}_${Build.MODEL}_${Build.DEVICE}"
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
+        val hex = digest.joinToString("") { "%02x".format(it) }.take(32)
+        return "dev_$hex"
+    }
+
+    fun getDeviceDisplayName(): String {
+        val manufacturer = Build.MANUFACTURER.orEmpty().trim()
+        val model = Build.MODEL.orEmpty().trim()
+        val combined = if (model.lowercase(Locale.US).startsWith(manufacturer.lowercase(Locale.US))) {
+            model
+        } else {
+            "$manufacturer $model"
+        }.trim()
+        return combined.ifBlank { "Android Device" }.take(100)
+    }
+
+    fun maskEmail(email: String): String {
+        val trimmed = email.trim()
+        val parts = trimmed.split("@")
+        if (parts.size != 2) return "***@***"
+        val name = parts[0]
+        val domain = parts[1]
+        val visible = when {
+            name.length <= 2 -> name.take(1)
+            else -> name.take(2)
+        }
+        return "$visible***@$domain"
+    }
+
+    /**
+     * Masks ~3 middle characters of the email local-part for Multi-Max owner views
+     * (e.g. "user@gmail.com" -> "us***r@gmail.com", "creator@gmail.com" -> "cr***or@gmail.com").
+     */
+    fun maskEmailMiddle3(email: String): String {
+        val trimmed = email.trim()
+        val atIdx = trimmed.indexOf('@')
+        if (atIdx <= 0 || atIdx >= trimmed.lastIndex) return "***@***"
+        val local = trimmed.substring(0, atIdx)
+        val domain = trimmed.substring(atIdx + 1)
+        val maskedLocal = when {
+            local.length <= 1 -> "***"
+            local.length == 2 -> "${local[0]}***"
+            local.length == 3 -> "${local[0]}***${local[2]}"
+            local.length <= 5 -> "${local.take(2)}***${local.last()}"
+            else -> {
+                val maskLen = 3
+                val start = ((local.length - maskLen) / 2).coerceIn(2, local.length - maskLen - 1)
+                local.substring(0, start) + "***" + local.substring(start + maskLen)
+            }
+        }
+        return "$maskedLocal@$domain"
+    }
+
+    fun formatDateKey(date: Date = Date()): String {
+        val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        return formatter.format(date)
+    }
+
+    fun formatCountdownToMidnight(): String {
+        val now = Calendar.getInstance()
+        val midnight = Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val diffMillis = (midnight.timeInMillis - now.timeInMillis).coerceAtLeast(0L)
+        val hours = diffMillis / (1000 * 60 * 60)
+        val minutes = (diffMillis / (1000 * 60)) % 60
+        return "${hours}h ${minutes}m until 12:00 AM reset"
+    }
+
+    fun formatTimestamp(millis: Long): String {
+        if (millis <= 0L) return "Never"
+        val formatter = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US)
+        return formatter.format(Date(millis))
+    }
+
+    fun sanitizeId(raw: String): String {
+        return raw.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(100).ifBlank { "id_${System.currentTimeMillis()}" }
+    }
+
+    fun sha256Hex(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun normalizeAccessId(raw: String): String {
+        return raw.trim()
+            .uppercase(Locale.US)
+            .replace(Regex("[^A-Z0-9_\\-]"), "")
+            .take(32)
+    }
+
+    fun generateDefaultTeamAccessId(): String {
+        val suffix = buildString(6) {
+            repeat(6) {
+                append(CODE_ALPHABET[secureRandom.nextInt(CODE_ALPHABET.length)])
+            }
+        }
+        return "MM-$suffix"
+    }
+
+    fun generateDefaultTeamSecretCode(): String {
+        return buildString(8) {
+            repeat(8) {
+                append(CODE_ALPHABET[secureRandom.nextInt(CODE_ALPHABET.length)])
+            }
+        }
+    }
+
+    fun teamAccessCodeHash(accessId: String, secretCode: String): String {
+        val normId = normalizeAccessId(accessId)
+        return sha256Hex("$normId:${secretCode.trim()}")
+    }
+
+    fun teamCodeMembershipDocId(ownerUid: String, memberUid: String): String {
+        return "tm_${sanitizeId(ownerUid).take(24)}_${sanitizeId(memberUid).take(24)}"
+    }
+
+    fun teamMembershipDocId(email: String, password: String): String {
+        val normalizedEmail = email.trim().lowercase(Locale.US)
+        val passcodeHash = sha256Hex(password)
+        return "inv_" + sha256Hex("$normalizedEmail:$passcodeHash").take(28)
+    }
+
+    fun extractTwoLetterInitials(name: String, email: String = ""): String {
+        val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val fromName = when {
+            parts.size >= 2 -> "${parts[0].first().uppercaseChar()}${parts[1].first().uppercaseChar()}"
+            parts.size == 1 && parts[0].length >= 2 -> parts[0].take(2).uppercase(Locale.US)
+            parts.size == 1 -> parts[0].first().uppercaseChar().toString()
+            else -> ""
+        }
+        if (fromName.length >= 2) return fromName.take(2)
+        val local = email.substringBefore("@").replace(Regex("[^a-zA-Z0-9]"), "").uppercase(Locale.US)
+        return (fromName + local).take(2).ifBlank { "OW" }
+    }
+
+    /**
+     * Generates a unique short referral code in the format `msr` + 4 digits (e.g., `msr9826`).
+     * Uses deterministic seed from UID on first attempt, with random salt for collision retries.
+     */
+    fun generateReferralCode(uid: String, attempt: Int = 0): String {
+        val digits = if (attempt == 0 && uid.isNotBlank()) {
+            val hash = MessageDigest.getInstance("SHA-256").digest(uid.toByteArray(Charsets.UTF_8))
+            val num = (((hash[0].toInt() and 0xFF) shl 8) or (hash[1].toInt() and 0xFF)) % 9000 + 1000
+            num
+        } else {
+            1000 + secureRandom.nextInt(9000)
+        }
+        return "msr$digits"
+    }
+
+    fun normalizeReferralCode(raw: String): String {
+        return raw.trim().lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "").take(12)
+    }
+
+    fun isValidReferralCodeFormat(code: String): Boolean {
+        return Regex("^msr[0-9]{4,6}$").matches(code.trim().lowercase(Locale.US))
+    }
+
+    fun isValidUpiId(upi: String): Boolean {
+        val clean = upi.trim()
+        return clean.length in 5..100 && Regex("^[a-zA-Z0-9._\\-]{2,}@[a-zA-Z0-9]{2,}$").matches(clean)
+    }
+
+    fun isValidIfsc(ifsc: String): Boolean {
+        val clean = ifsc.trim().uppercase(Locale.US)
+        return Regex("^[A-Z]{4}0[A-Z0-9]{6}$").matches(clean)
+    }
+
+    fun isValidBankAccount(accountNumber: String): Boolean {
+        val clean = accountNumber.trim()
+        return clean.length in 6..32 && clean.all { it.isDigit() }
+    }
+
+    fun formatDateShort(millis: Long): String {
+        if (millis <= 0L) return "—"
+        val formatter = SimpleDateFormat("dd MMM yyyy", Locale.US)
+        return formatter.format(Date(millis))
+    }
+}
+

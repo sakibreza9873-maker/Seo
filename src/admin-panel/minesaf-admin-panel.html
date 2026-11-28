@@ -1,0 +1,1852 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Minesaf AI — Live Firebase Master Admin Panel</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-alt: #f0f2f6;
+      --navy: #14284b;
+      --navy-dark: #0c1b33;
+      --navy-soft: #e8eef7;
+      --gold: #b45309;
+      --green: #16a34a;
+      --green-bg: #dcfce7;
+      --red: #dc2626;
+      --red-bg: #fee2e2;
+      --amber: #d97706;
+      --amber-bg: #fef3c7;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #d8dee8;
+      --radius: 10px;
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .topbar {
+      background: linear-gradient(135deg, var(--navy-dark), var(--navy));
+      color: #fff;
+      padding: 14px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 3px solid var(--gold);
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-badge {
+      width: 38px; height: 38px; border-radius: 10px;
+      background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.3);
+      display: grid; place-items: center; font-weight: 800; font-size: 16px; letter-spacing: 0.5px;
+    }
+    .brand h1 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: 0.2px; }
+    .brand small { color: rgba(255,255,255,0.82); font-size: 12px; display: block; }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .live-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(22,163,74,0.22); border: 1px solid rgba(74,222,128,0.55);
+      color: #dcfce7; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    }
+    .live-pill.offline {
+      background: rgba(220,38,38,0.24); border-color: rgba(248,113,113,0.6); color: #fee2e2;
+    }
+    .dot {
+      width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex-shrink: 0;
+    }
+    .dot-green { background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,0.28); }
+    .dot-red { background: #ef4444; box-shadow: 0 0 0 3px rgba(239,68,68,0.26); }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 235px 1fr;
+      min-height: calc(100vh - 69px);
+    }
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { border-right: none; border-bottom: 1px solid var(--border); display: flex; overflow-x: auto; gap: 6px; padding: 10px; }
+      .nav-btn { white-space: nowrap; }
+    }
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 14px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .nav-btn {
+      appearance: none; border: 1px solid transparent; background: transparent;
+      color: var(--muted); text-align: left; padding: 10px 12px; border-radius: 8px;
+      font-size: 13.5px; font-weight: 600; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .nav-btn:hover { background: var(--surface-alt); color: var(--text); }
+    .nav-btn.active {
+      background: var(--navy-soft); color: var(--navy); border-color: rgba(20,40,75,0.25); font-weight: 700;
+    }
+    .count-badge {
+      background: var(--navy); color: #fff; font-size: 11px; font-weight: 700;
+      padding: 2px 7px; border-radius: 999px;
+    }
+    .count-badge.warn { background: var(--red); }
+
+    .main { padding: 20px; max-width: 1240px; width: 100%; margin: 0 auto; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    .section-header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      margin-bottom: 16px;
+    }
+    .section-header h2 { margin: 0; font-size: 20px; font-weight: 800; color: var(--navy); }
+    .section-header p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 16px; box-shadow: var(--shadow); margin-bottom: 16px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 15.5px; color: var(--navy); }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 14px; }
+
+    .kpi {
+      background: var(--surface); border: 1px solid var(--border); border-top: 3px solid var(--navy);
+      border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow);
+    }
+    .kpi label { font-size: 12px; color: var(--muted); font-weight: 600; display: block; }
+    .kpi strong { font-size: 26px; font-weight: 800; color: var(--navy); display: block; margin-top: 4px; }
+
+    .btn {
+      appearance: none; border: 1px solid var(--navy); background: var(--navy); color: #fff;
+      padding: 9px 14px; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn:hover { background: var(--navy-dark); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-outline { background: var(--surface); color: var(--navy); border-color: var(--border); }
+    .btn-outline:hover { background: var(--surface-alt); border-color: var(--navy); }
+    .btn-success { background: var(--green); border-color: var(--green); color: #fff; }
+    .btn-success:hover { background: #15803d; }
+    .btn-danger { background: var(--red); border-color: var(--red); color: #fff; }
+    .btn-danger:hover { background: #b91c1c; }
+    .btn-amber { background: var(--amber); border-color: var(--amber); color: #fff; }
+    .btn-sm { padding: 6px 10px; font-size: 12px; }
+
+    input[type="text"], input[type="url"], input[type="email"], input[type="number"], textarea, select {
+      width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px;
+      font-size: 13.5px; color: var(--text); background: #fff; font-family: inherit;
+    }
+    input:focus, textarea:focus, select:focus { outline: 2px solid rgba(20,40,75,0.22); border-color: var(--navy); }
+    .field { margin-bottom: 11px; }
+    .field label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; text-transform: uppercase;
+    }
+    .pill-green { background: var(--green-bg); color: #166534; }
+    .pill-red { background: var(--red-bg); color: #991b1b; }
+    .pill-amber { background: var(--amber-bg); color: #92400e; }
+    .pill-navy { background: var(--navy-soft); color: var(--navy); }
+
+    .model-card {
+      background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius);
+      padding: 15px; transition: opacity 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+    .model-card.disabled {
+      background: #f1f5f9; border-color: rgba(220,38,38,0.45);
+    }
+    .model-card.disabled .model-editable-body {
+      opacity: 0.55;
+    }
+    .switch-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .switch {
+      position: relative; display: inline-block; width: 46px; height: 25px; flex-shrink: 0;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; inset: 0; background: #cbd5e1; border-radius: 999px; cursor: pointer; transition: 0.2s;
+    }
+    .slider:before {
+      content: ""; position: absolute; width: 19px; height: 19px; left: 3px; bottom: 3px;
+      background: #fff; border-radius: 50%; transition: 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+    }
+    .switch input:checked + .slider { background: var(--green); }
+    .switch input:checked + .slider:before { transform: translateX(21px); }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); background: var(--surface-alt); }
+    .table-wrap { overflow-x: auto; }
+
+    .row-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .toast {
+      position: fixed; right: 20px; bottom: 20px; z-index: 90;
+      background: var(--navy-dark); color: #fff; padding: 12px 16px; border-radius: 10px;
+      font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.22);
+      display: none; max-width: 420px;
+    }
+    .toast.show { display: block; }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(12,27,51,0.68); z-index: 80;
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: #fff; border-radius: 12px; max-width: 520px; width: 100%;
+      padding: 20px; box-shadow: 0 16px 40px rgba(0,0,0,0.28); max-height: 92vh; overflow-y: auto;
+    }
+    .auth-gate {
+      max-width: 520px; margin: 48px auto; background: #fff; border: 1px solid var(--border);
+      border-top: 4px solid var(--navy); border-radius: 12px; padding: 26px; box-shadow: var(--shadow);
+      text-align: center;
+    }
+    .muted { color: var(--muted); font-size: 12.5px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    .multi-pick-box {
+      max-height: 190px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px; background: var(--surface-alt); display: grid; gap: 6px;
+    }
+    .multi-pick-item {
+      display: flex; align-items: center; gap: 8px; font-size: 13px;
+      background: #fff; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border);
+    }
+    .payout-box {
+      background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; margin: 8px 0; font-size: 12.5px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">M</div>
+      <div>
+        <h1>Minesaf AI • Master Admin Panel</h1>
+        <small>com.minesaf.in • Single-File Live Firebase Console (v2.1.0)</small>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span id="liveStatusPill" class="live-pill offline">
+        <span id="liveStatusDot" class="dot dot-red"></span>
+        <span id="liveStatusText">Not Connected</span>
+      </span>
+      <span id="adminEmailBadge" class="muted" style="color:rgba(255,255,255,0.88);"></span>
+      <button id="openConfigBtn" class="btn btn-outline btn-sm" type="button">Firebase Setup</button>
+      <button id="signOutBtn" class="btn btn-danger btn-sm" type="button" style="display:none;">Sign Out</button>
+    </div>
+  </header>
+
+  <div id="authGateView" class="auth-gate">
+    <h2 style="margin:0 0 8px;color:var(--navy);">Minesaf Admin Sign-In</h2>
+    <p class="muted" style="margin-bottom:18px;">
+      Connect directly to your live Firebase project (<strong>gen-lang-client-0736506839</strong>) and sign in with your verified Admin Google account.
+    </p>
+    <div id="gateConfigNotice" class="payout-box" style="text-align:left;margin-bottom:14px;"></div>
+    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+      <button id="googleSignInBtn" class="btn" type="button">Sign in with Google</button>
+      <button id="gateConfigureBtn" class="btn btn-outline" type="button">Configure Firebase Web App</button>
+    </div>
+    <p id="authErrorMsg" style="color:var(--red);font-size:13px;margin-top:12px;"></p>
+  </div>
+
+  <div id="adminShell" class="layout" style="display:none;">
+    <aside class="sidebar">
+      <button class="nav-btn active" data-tab="overview">Dashboard Overview</button>
+      <button class="nav-btn" data-tab="users">Users &amp; Access <span class="count-badge" id="navUsersCount">0</span></button>
+      <button class="nav-btn" data-tab="notifications">Send Notifications</button>
+      <button class="nav-btn" data-tab="models">MSR AI Models <span class="count-badge" id="navModelsCount">4/4</span></button>
+      <button class="nav-btn" data-tab="plans">Plans (+ GST) &amp; Razorpay</button>
+      <button class="nav-btn" data-tab="reports">Pending Subscriptions <span class="count-badge warn" id="navReportsCount">0</span></button>
+      <button class="nav-btn" data-tab="referral">Referral Settings</button>
+      <button class="nav-btn" data-tab="withdrawals">Referral Withdrawals <span class="count-badge warn" id="navWithdrawCount">0</span></button>
+      <button class="nav-btn" data-tab="support">Help Link, Support &amp; Unbind <span class="count-badge" id="navUnbindCount">0</span></button>
+    </aside>
+
+    <main class="main">
+      <!-- 1. DASHBOARD OVERVIEW -->
+      <section id="tab-overview" class="tab-pane active">
+        <div class="section-header">
+          <div>
+            <h2>Live Dashboard Overview</h2>
+            <p>Real-time synchronized snapshot across all Minesaf AI Android clients.</p>
+          </div>
+        </div>
+        <div class="grid-4">
+          <div class="kpi"><label>Total Creators</label><strong id="kpiUsers">0</strong></div>
+          <div class="kpi"><label>Active Paid Plans</label><strong id="kpiPaidUsers">0</strong></div>
+          <div class="kpi"><label>Pending Sub Reports</label><strong id="kpiPendingReports">0</strong></div>
+          <div class="kpi"><label>Pending Withdrawals</label><strong id="kpiPendingWithdrawals">0</strong></div>
+          <div class="kpi"><label>Active MSR Models</label><strong id="kpiModels">4 / 4</strong></div>
+          <div class="kpi"><label>Global Referral Program</label><strong id="kpiReferralGlobal">ON</strong></div>
+          <div class="kpi"><label>Blocked Accounts</label><strong id="kpiBlockedUsers">0</strong></div>
+          <div class="kpi"><label>Pending Device Unbinds</label><strong id="kpiPendingUnbinds">0</strong></div>
+        </div>
+        <div class="card">
+          <h3>Real-Time Sync Status</h3>
+          <p class="muted" style="margin:0;">
+            Every change made here (models, plans, GST, Razorpay Key ID, referral bonuses, global/per-user referral block, Help link, Download link, notifications, pending subscription approvals, and withdrawal Gift Voucher Codes / UTR numbers) writes directly to Firestore and updates active Android devices instantaneously.
+          </p>
+        </div>
+      </section>
+
+      <!-- 2. USERS & ACCESS -->
+      <section id="tab-users" class="tab-pane">
+        <div class="section-header">
+          <div>
+            <h2>Users &amp; Account Controls</h2>
+            <p>Block/unblock accounts, block/unblock Referral per user, inspect queued plans, or select multiple users to notify.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="selectAllFilteredBtn" class="btn btn-outline btn-sm" type="button">Select All Filtered</button>
+            <button id="clearSelectedUsersBtn" class="btn btn-outline btn-sm" type="button">Clear Selection</button>
+            <button id="notifySelectedJumpBtn" class="btn btn-sm" type="button">Notify Selected (<span id="selectedUsersCount">0</span>)</button>
+          </div>
+        </div>
+        <div class="card">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+            <input id="userSearchInput" type="text" placeholder="Search by name, email, referral code, plan, or device..." style="max-width:400px;" />
+            <select id="userFilterSelect" style="max-width:200px;">
+              <option value="all">All Users</option>
+              <option value="paid">Active Paid Plan</option>
+              <option value="blocked">Account Blocked</option>
+              <option value="ref_blocked">Referral Blocked</option>
+            </select>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:36px;">Sel</th>
+                  <th>Creator</th>
+                  <th>Plan &amp; Queue</th>
+                  <th>Referral</th>
+                  <th>Status &amp; Device</th>
+                  <th>Live Actions</th>
+                </tr>
+              </thead>
+              <tbody id="usersTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. NOTIFICATIONS -->
+      <section id="tab-notifications" class="tab-pane">
+        <div class="section-header">
+          <div>
+            <h2>Live Notifications Center</h2>
+            <p>Deliver real-time alerts to a single user, multiple selected users, or all users.</p>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Compose Live Notification</h3>
+            <div class="field">
+              <label>Target Audience</label>
+              <select id="notifAudience">
+                <option value="all">All Users (Global Broadcast)</option>
+                <option value="single">Single User</option>
+                <option value="multiple">Multiple Selected Users</option>
+              </select>
+            </div>
+            <div id="notifSingleWrap" class="field" style="display:none;">
+              <label>Choose User</label>
+              <select id="notifSingleUserSelect"></select>
+            </div>
+            <div id="notifMultiWrap" class="field" style="display:none;">
+              <label>Select Multiple Users (<span id="notifMultiCount">0</span> selected)</label>
+              <div id="notifMultiList" class="multi-pick-box"></div>
+            </div>
+            <div class="field">
+              <label>Category</label>
+              <select id="notifCategory">
+                <option value="general">General Announcement</option>
+                <option value="subscription">Subscription Update</option>
+                <option value="referral">Referral Update</option>
+                <option value="withdrawal">Withdrawal / Payout</option>
+                <option value="alert">Important Alert</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Notification Title *</label>
+              <input id="notifTitle" type="text" placeholder="e.g., New Creator Plan Offer Live!" maxlength="120" />
+            </div>
+            <div class="field">
+              <label>Message *</label>
+              <textarea id="notifMessage" rows="4" placeholder="Write the notification message shown inside the app..." maxlength="600"></textarea>
+            </div>
+            <div class="field">
+              <label>Optional Action Link (https://...)</label>
+              <input id="notifActionUrl" type="url" placeholder="https://minesaf.in/..." />
+            </div>
+            <button id="sendNotificationBtn" class="btn" type="button">Send Notification Live</button>
+          </div>
+
+          <div class="card">
+            <h3>Recent Broadcasts (All Users)</h3>
+            <div id="broadcastHistoryList" class="muted">No broadcasts sent yet.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. MSR AI MODELS -->
+      <section id="tab-models" class="tab-pane">
+        <div class="section-header">
+          <div>
+            <h2>MSR AI Models (Live Control)</h2>
+            <p>Programmatic 4-model configuration with live status dots, toggle switches, credit cost, and custom disabled notices.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="enableAllModelsBtn" class="btn btn-success btn-sm" type="button">Enable All</button>
+            <button id="disableAllModelsBtn" class="btn btn-danger btn-sm" type="button">Disable All</button>
+            <button id="saveModelsBtn" class="btn btn-sm" type="button">Save All Model Details</button>
+          </div>
+        </div>
+        <div id="modelsGrid" class="grid-2"></div>
+      </section>
+
+      <!-- 5. SUBSCRIPTION PLANS (+ GST) & RAZORPAY -->
+      <section id="tab-plans" class="tab-pane">
+        <div class="section-header">
+          <div>
+            <h2>Subscription Plans (+ GST) &amp; Razorpay</h2>
+            <p>Edit live prices, durations, daily credits, GST %, and public Razorpay Key ID. Supports smart plan queueing.</p>
+          </div>
+          <button id="savePlansBtn" class="btn" type="button">Save Plans &amp; GST Live</button>
+        </div>
+        <div class="card">
+          <div class="grid-2">
+            <div class="field">
+              <label>Razorpay Public Key ID (rzp_live_... or rzp_test_...)</label>
+              <input id="planRazorpayKeyId" type="text" placeholder="rzp_live_XXXXXXXXXXXXXX" />
+              <span class="muted">Never enter Razorpay Key Secret here. Client checkout only uses the public Key ID.</span>
+            </div>
+            <div class="field">
+              <label>GST Percentage (%)</label>
+              <input id="planGstPercent" type="number" min="0" max="50" value="18" />
+            </div>
+          </div>
+        </div>
+        <div id="plansEditorGrid" class="grid-2"></div>
+      </section>
+
+      <!-- 6. PENDING SUBSCRIPTION REPORTS -->
+      <section id="tab-reports" class="tab-pane">
+        <div class="section-header">
+          <div>
+            <h2>Pending Subscription Reports</h2>
+            <p>Review user-submitted pending/unactivated Razorpay payments and approve to activate or auto-queue their plan.</p>
+          </div>
+          <select id="reportsStatusFilter" style="max-width:190px;">
+            <option value="all">All Reports</option>
+            <option value="pending" selected>Pending Only</option>
+            <option value="approved">Approved</option>
+            <option value="resolved">Resolved</option>
+            <option value="rejected">Rejected</option>
+          </select>
+        </div>
+        <div id="reportsList"></div>
+      </section>
+
+      <!-- 7. REFERRAL SETTINGS -->
+      <section id="tab-referral" class="tab-pane">
+        <div class="section-header">
+          <div>
+            <h2>Referral Program Settings (Live)</h2>
+            <p>Toggle Referral section globally, update Download Page Link, and edit live bonus amounts &amp; withdrawal thresholds.</p>
+          </div>
+          <button id="saveReferralConfigBtn" class="btn" type="button">Save Referral Settings Live</button>
+        </div>
+        <div class="card">
+          <div class="switch-row" style="margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--border);">
+            <div>
+              <h3 style="margin:0;">Global Referral Section Access</h3>
+              <p class="muted" style="margin:2px 0 0;">Turn OFF to block/hide the Referral section for all users instantly.</p>
+            </div>
+            <label class="switch">
+              <input id="refGlobalEnabled" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="field">
+            <label>App Download Page Link (used by 'Copy Link' button)</label>
+            <input id="refDownloadUrl" type="url" placeholder="https://minesaf.in/download" />
+          </div>
+          <div class="grid-4">
+            <div class="field">
+              <label>1-Month Plan Bonus (₹)</label>
+              <input id="refBonus1m" type="number" min="0" value="29" />
+            </div>
+            <div class="field">
+              <label>3-Month Plan Bonus (₹)</label>
+              <input id="refBonus3m" type="number" min="0" value="99" />
+            </div>
+            <div class="field">
+              <label>1-Year Plan Bonus (₹)</label>
+              <input id="refBonus1y" type="number" min="0" value="189" />
+            </div>
+            <div class="field">
+              <label>15-Day Plan Bonus (₹)</label>
+              <input id="refBonus15d" type="number" min="0" value="0" />
+            </div>
+          </div>
+          <div class="grid-4">
+            <div class="field">
+              <label>Reward Hold Period (Days)</label>
+              <input id="refHoldDays" type="number" min="1" max="180" value="30" />
+            </div>
+            <div class="field">
+              <label>Min Gift Voucher (₹)</label>
+              <input id="refMinVoucher" type="number" min="50" value="200" />
+            </div>
+            <div class="field">
+              <label>Min UPI / Bank Unlock (₹)</label>
+              <input id="refMinBankUpi" type="number" min="100" value="1000" />
+            </div>
+            <div class="field">
+              <label>Max UPI / Bank per Txn (₹)</label>
+              <input id="refMaxBankUpi" type="number" min="1000" value="50000" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. REFERRAL WITHDRAWALS -->
+      <section id="tab-withdrawals" class="tab-pane">
+        <div class="section-header">
+          <div>
+            <h2>Referral Withdrawals Processing</h2>
+            <p>Accept requests, verify UPI / Bank + IFSC details, and enter Gift Voucher Codes or UTR Numbers to mark successful.</p>
+          </div>
+          <select id="withdrawStatusFilter" style="max-width:200px;">
+            <option value="all">All Requests</option>
+            <option value="pending" selected>Pending</option>
+            <option value="processing">Processing</option>
+            <option value="successful">Successful</option>
+            <option value="rejected">Rejected</option>
+          </select>
+        </div>
+        <div id="withdrawalsList"></div>
+      </section>
+
+      <!-- 9. HELP LINK, SUPPORT, PROMO & UNBIND -->
+      <section id="tab-support" class="tab-pane">
+        <div class="section-header">
+          <div>
+            <h2>Help Link, Support, Promo &amp; Device Unbind</h2>
+            <p>Update the app's live Help Section link, Support Center, App-Open Promo Banner, and Device Unbind requests.</p>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Live Help Section &amp; Support Links</h3>
+            <div class="field">
+              <label>Help Section Link URL (Shown in Profile &gt; Help)</label>
+              <input id="supHelpUrl" type="url" placeholder="https://minesaf.in/help" />
+            </div>
+            <div class="field">
+              <label>Help Button Label</label>
+              <input id="supHelpLabel" type="text" placeholder="Open Help Center" />
+            </div>
+            <div class="field">
+              <label>Support Center URL (Device Lock &amp; Legal Sheet)</label>
+              <input id="supSupportUrl" type="url" placeholder="https://minesaf.in/support" />
+            </div>
+            <div class="field">
+              <label>Support Button Label</label>
+              <input id="supSupportLabel" type="text" placeholder="Contact Support" />
+            </div>
+            <div class="field">
+              <label>Support Email</label>
+              <input id="supSupportEmail" type="email" placeholder="support@minesaf.in" />
+            </div>
+            <button id="saveSupportBtn" class="btn" type="button">Save Help &amp; Support Live</button>
+          </div>
+
+          <div class="card">
+            <h3>App-Open Promo Popup Banner</h3>
+            <div class="switch-row" style="margin-bottom:10px;">
+              <label style="font-weight:700;font-size:13px;">Enable Promo Popup</label>
+              <label class="switch">
+                <input id="promoEnabled" type="checkbox" />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="field"><label>Title</label><input id="promoTitle" type="text" /></div>
+            <div class="field"><label>Subtitle</label><textarea id="promoSubtitle" rows="2"></textarea></div>
+            <div class="field"><label>Action Button Label</label><input id="promoActionLabel" type="text" placeholder="Learn More" /></div>
+            <div class="field"><label>Redirect URL (https://...)</label><input id="promoRedirectUrl" type="url" /></div>
+            <div class="field"><label>Banner Image URL (Optional)</label><input id="promoImageUrl" type="url" /></div>
+            <button id="savePromoBtn" class="btn" type="button">Save Promo Banner Live</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Device Unbind Requests</h3>
+          <div id="unbindList"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Firebase Setup Modal -->
+  <div id="configModal" class="modal-backdrop">
+    <div class="modal">
+      <h3 style="margin:0 0 6px;color:var(--navy);">Connect Live Firebase Web Config</h3>
+      <p class="muted" style="margin:0 0 14px;">
+        Enter your Firebase Web App credentials from Firebase Console &gt; Project Settings. Stored strictly in this browser's <code>localStorage</code> (never hardcoded).
+      </p>
+      <div class="field">
+        <label>Firebase Web API Key *</label>
+        <input id="cfgApiKey" type="text" placeholder="AIzaSy..." />
+      </div>
+      <div class="field">
+        <label>Auth Domain *</label>
+        <input id="cfgAuthDomain" type="text" placeholder="gen-lang-client-0736506839.firebaseapp.com" />
+      </div>
+      <div class="field">
+        <label>Project ID *</label>
+        <input id="cfgProjectId" type="text" value="gen-lang-client-0736506839" />
+      </div>
+      <div class="field">
+        <label>Firestore Named Database ID *</label>
+        <input id="cfgDatabaseId" type="text" value="ai-studio-android-minesafa-85ea945e-56c9-46a3-bfd1-309b1f02e108" />
+      </div>
+      <div class="field">
+        <label>Messaging Sender ID</label>
+        <input id="cfgMessagingSenderId" type="text" value="103621529529" />
+      </div>
+      <div class="field">
+        <label>Web App ID *</label>
+        <input id="cfgAppId" type="text" placeholder="1:103621529529:web:..." />
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button id="closeConfigBtn" class="btn btn-outline" type="button">Cancel</button>
+        <button id="saveConfigBtn" class="btn" type="button">Save &amp; Connect</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script type="module">
+    import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import {
+      getFirestore, collection, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc,
+      onSnapshot, query, orderBy, limit, serverTimestamp, Timestamp
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+    const STORAGE_KEY = "minesaf_admin_firebase_cfg_v2";
+    const BOOTSTRAP_ADMIN_EMAIL = "sakibreza9873@gmail.com";
+    const DEFAULT_CFG = {
+      apiKey: "",
+      authDomain: "gen-lang-client-0736506839.firebaseapp.com",
+      projectId: "gen-lang-client-0736506839",
+      databaseId: "ai-studio-android-minesafa-85ea945e-56c9-46a3-bfd1-309b1f02e108",
+      messagingSenderId: "103621529529",
+      appId: ""
+    };
+
+    const CANONICAL_MODELS = [
+      { id: "msr_seo", displayName: "MSR SEO", badge: "SEO", description: "Search-ranked titles, structured descriptions & long-tail tags", textModelId: "local-msr-seo", creditCost: 1, enabled: true, disabledReason: "" },
+      { id: "msr_hook", displayName: "MSR HOOK", badge: "Hook", description: "Value-first curiosity hooks & high-retention structure", textModelId: "local-msr-hook", creditCost: 2, enabled: true, disabledReason: "" },
+      { id: "msr_shorts", displayName: "MSR Shorts", badge: "Shorts", description: "Punchy vertical Reels, Shorts & fast-paced SEO packs", textModelId: "local-msr-shorts", creditCost: 1, enabled: true, disabledReason: "" },
+      { id: "msr_verify", displayName: "MSR Verify", badge: "Verify", description: "Script-grounded, clean policy-safe metadata alignment", textModelId: "local-msr-verify", creditCost: 2, enabled: true, disabledReason: "" }
+    ];
+
+    const DEFAULT_PLANS = [
+      { id: "plan_15d", name: "15-Day Starter", durationDays: 15, priceInr: 99, dailyCredits: 20, badge: "Starter", tagline: "20 daily SEO credits • All 4 MSR models • 15 days validity", enabled: true },
+      { id: "plan_1m", name: "1-Month Creator", durationDays: 30, priceInr: 149, dailyCredits: 40, badge: "Popular", tagline: "40 daily SEO credits • Priority tools • 1 month validity", enabled: true },
+      { id: "plan_3m", name: "3-Month Pro", durationDays: 90, priceInr: 299, dailyCredits: 80, badge: "Best Value", tagline: "80 daily SEO credits • Best value quarterly pack • 90 days", enabled: true },
+      { id: "plan_1y", name: "1-Year Studio", durationDays: 365, priceInr: 899, dailyCredits: 200, badge: "Yearly", tagline: "200 daily SEO credits • Full year creator access • 365 days", enabled: true }
+    ];
+
+    let app = null;
+    let auth = null;
+    let db = null;
+    let currentAdminUser = null;
+    let unsubscribers = [];
+
+    const state = {
+      users: [],
+      selectedUids: new Set(),
+      models: structuredClone(CANONICAL_MODELS),
+      plansConfig: { razorpayKeyId: "", gstPercent: 18, plans: structuredClone(DEFAULT_PLANS) },
+      referralConfig: {
+        globalEnabled: true, downloadPageUrl: "https://minesaf.in/download",
+        bonus15DayInr: 0, bonus1MonthInr: 29, bonus3MonthInr: 99, bonus1YearInr: 189,
+        holdDays: 30, minVoucherInr: 200, minBankUpiInr: 1000, maxBankUpiInr: 50000
+      },
+      supportConfig: {
+        helpUrl: "https://minesaf.in/help", helpLabel: "Open Help Center",
+        supportUrl: "https://minesaf.in/support", supportLabel: "Contact Support", supportEmail: "support@minesaf.in"
+      },
+      promoConfig: {
+        enabled: false, title: "Minesaf AI v2.1", subtitle: "", actionLabel: "Learn More", redirectUrl: "https://minesaf.in", imageUrl: ""
+      },
+      reports: [],
+      withdrawals: [],
+      unbindRequests: [],
+      broadcasts: []
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function escapeHtml(val) {
+      return String(val ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function safeHref(url) {
+      const s = String(url ?? "").trim();
+      return /^https?:\/\//i.test(s) ? s : "";
+    }
+
+    function fmtTime(ts) {
+      if (!ts) return "—";
+      try {
+        const d = typeof ts.toDate === "function" ? ts.toDate() : new Date(ts);
+        return isNaN(d.getTime()) ? "—" : d.toLocaleString();
+      } catch { return "—"; }
+    }
+
+    function toast(msg, isError = false) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.style.background = isError ? "#991b1b" : "#0c1b33";
+      el.classList.add("show");
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.remove("show"), 3600);
+    }
+
+    function loadSavedConfig() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return { ...DEFAULT_CFG };
+        return { ...DEFAULT_CFG, ...JSON.parse(raw) };
+      } catch {
+        return { ...DEFAULT_CFG };
+      }
+    }
+
+    function isConfigReady(cfg) {
+      return Boolean(cfg.apiKey && cfg.projectId && cfg.databaseId && cfg.appId);
+    }
+
+    function setLiveBadge(connected, label) {
+      const pill = $("liveStatusPill");
+      const dot = $("liveStatusDot");
+      $("liveStatusText").textContent = label;
+      pill.classList.toggle("offline", !connected);
+      dot.classList.toggle("dot-green", connected);
+      dot.classList.toggle("dot-red", !connected);
+    }
+
+    function stopListeners() {
+      unsubscribers.forEach((u) => { try { u(); } catch {} });
+      unsubscribers = [];
+    }
+
+    async function initFirebaseFromConfig() {
+      stopListeners();
+      const cfg = loadSavedConfig();
+      $("gateConfigNotice").innerHTML = isConfigReady(cfg)
+        ? `<strong>Project:</strong> ${escapeHtml(cfg.projectId)}<br><strong>Database:</strong> <span class="mono">${escapeHtml(cfg.databaseId)}</span><br><span style="color:var(--green);font-weight:700;">Web config ready — click Sign in with Google.</span>`
+        : `<span style="color:var(--red);font-weight:700;">Setup Required:</span> Click <strong>Configure Firebase Web App</strong> and paste your Firebase Web API Key &amp; Web App ID from Firebase Console.`;
+
+      if (!isConfigReady(cfg)) {
+        setLiveBadge(false, "Setup Needed");
+        return;
+      }
+
+      for (const existing of getApps()) {
+        await deleteApp(existing);
+      }
+      app = initializeApp({
+        apiKey: cfg.apiKey,
+        authDomain: cfg.authDomain || `${cfg.projectId}.firebaseapp.com`,
+        projectId: cfg.projectId,
+        messagingSenderId: cfg.messagingSenderId || "",
+        appId: cfg.appId
+      });
+      auth = getAuth(app);
+      db = getFirestore(app, cfg.databaseId);
+
+      onAuthStateChanged(auth, async (user) => {
+        if (!user) {
+          currentAdminUser = null;
+          stopListeners();
+          $("authGateView").style.display = "block";
+          $("adminShell").style.display = "none";
+          $("signOutBtn").style.display = "none";
+          $("adminEmailBadge").textContent = "";
+          setLiveBadge(false, "Signed Out");
+          return;
+        }
+        const allowed = await verifyAdminAccess(user);
+        if (!allowed) {
+          $("authErrorMsg").textContent = `Access denied for ${user.email}. Only verified Minesaf Admins may enter.`;
+          await signOut(auth);
+          return;
+        }
+        currentAdminUser = user;
+        $("authErrorMsg").textContent = "";
+        $("authGateView").style.display = "none";
+        $("adminShell").style.display = "grid";
+        $("signOutBtn").style.display = "inline-flex";
+        $("adminEmailBadge").textContent = user.email || "";
+        setLiveBadge(true, "Live Sync Active");
+        startRealtimeSync();
+      });
+    }
+
+    async function verifyAdminAccess(user) {
+      if (user.emailVerified && (user.email || "").toLowerCase() === BOOTSTRAP_ADMIN_EMAIL) return true;
+      try {
+        const snap = await getDoc(doc(db, "admins", user.uid));
+        return snap.exists();
+      } catch {
+        return false;
+      }
+    }
+
+    function startRealtimeSync() {
+      stopListeners();
+      const onErr = (label) => (err) => {
+        console.error(label, err);
+        toast(`Sync error (${label}): ${err.message}`, true);
+      };
+
+      // 1. Users
+      unsubscribers.push(onSnapshot(collection(db, "users"), (snap) => {
+        state.users = snap.docs.map((d) => ({ uid: d.id, ...d.data() }))
+          .sort((a, b) => (a.email || "").localeCompare(b.email || ""));
+        renderUsers();
+        renderNotificationTargets();
+        renderOverviewKpis();
+      }, onErr("users")));
+
+      // 2. MSR Models
+      unsubscribers.push(onSnapshot(doc(db, "app_config", "ai_engines"), (snap) => {
+        const rawList = snap.exists() && Array.isArray(snap.data().engines) ? snap.data().engines : [];
+        const byId = new Map(rawList.map((e) => [String(e.id || "").toLowerCase(), e]));
+        state.models = CANONICAL_MODELS.map((def) => {
+          const m = byId.get(def.id);
+          return m ? {
+            ...def,
+            creditCost: Math.max(1, Math.min(20, Number(m.creditCost ?? def.creditCost))),
+            enabled: m.enabled !== false,
+            disabledReason: String(m.disabledReason || "")
+          } : { ...def };
+        });
+        renderModelsGrid();
+        renderOverviewKpis();
+      }, onErr("ai_engines")));
+
+      // 3. Plans + GST
+      unsubscribers.push(onSnapshot(doc(db, "app_config", "plans"), (snap) => {
+        const d = snap.exists() ? snap.data() : {};
+        const gst = Number(d.gstPercent ?? 18);
+        const rawPlans = Array.isArray(d.plans) && d.plans.length ? d.plans : DEFAULT_PLANS;
+        const map = new Map(rawPlans.map((p) => [p.id, p]));
+        state.plansConfig = {
+          razorpayKeyId: String(d.razorpayKeyId || ""),
+          gstPercent: Number.isFinite(gst) ? gst : 18,
+          plans: DEFAULT_PLANS.map((def) => {
+            const p = map.get(def.id);
+            return p ? {
+              id: def.id,
+              name: String(p.name || def.name),
+              durationDays: Number(p.durationDays ?? def.durationDays),
+              priceInr: Number(p.priceInr ?? def.priceInr),
+              dailyCredits: Number(p.dailyCredits ?? def.dailyCredits),
+              badge: String(p.badge ?? def.badge),
+              tagline: String(p.tagline ?? def.tagline),
+              enabled: p.enabled !== false
+            } : { ...def };
+          })
+        };
+        renderPlansEditor();
+      }, onErr("plans")));
+
+      // 4. Referral Config
+      unsubscribers.push(onSnapshot(doc(db, "app_config", "referral"), (snap) => {
+        const d = snap.exists() ? snap.data() : {};
+        state.referralConfig = {
+          globalEnabled: d.globalEnabled !== false,
+          downloadPageUrl: String(d.downloadPageUrl || "https://minesaf.in/download"),
+          bonus15DayInr: Number(d.bonus15DayInr ?? 0),
+          bonus1MonthInr: Number(d.bonus1MonthInr ?? 29),
+          bonus3MonthInr: Number(d.bonus3MonthInr ?? 99),
+          bonus1YearInr: Number(d.bonus1YearInr ?? 189),
+          holdDays: Number(d.holdDays ?? 30),
+          minVoucherInr: Number(d.minVoucherInr ?? 200),
+          minBankUpiInr: Number(d.minBankUpiInr ?? 1000),
+          maxBankUpiInr: Number(d.maxBankUpiInr ?? 50000)
+        };
+        renderReferralConfig();
+        renderOverviewKpis();
+      }, onErr("referral")));
+
+      // 5. Pending Subscription Reports
+      unsubscribers.push(onSnapshot(
+        query(collection(db, "pending_subscription_reports"), orderBy("createdAt", "desc"), limit(120)),
+        (snap) => {
+          state.reports = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          renderReports();
+          renderOverviewKpis();
+        },
+        onErr("pending_subscription_reports")
+      ));
+
+      // 6. Withdrawals
+      unsubscribers.push(onSnapshot(
+        query(collection(db, "withdrawal_requests"), orderBy("createdAt", "desc"), limit(150)),
+        (snap) => {
+          state.withdrawals = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          renderWithdrawals();
+          renderOverviewKpis();
+        },
+        onErr("withdrawal_requests")
+      ));
+
+      // 7. Support + Promo + Unbinds + Broadcasts
+      unsubscribers.push(onSnapshot(doc(db, "app_config", "support"), (snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          state.supportConfig = {
+            helpUrl: String(d.helpUrl || d.supportUrl || "https://minesaf.in/help"),
+            helpLabel: String(d.helpLabel || "Open Help Center"),
+            supportUrl: String(d.supportUrl || "https://minesaf.in/support"),
+            supportLabel: String(d.supportLabel || "Contact Support"),
+            supportEmail: String(d.supportEmail || "support@minesaf.in")
+          };
+        }
+        renderSupportAndPromo();
+      }, onErr("support")));
+
+      unsubscribers.push(onSnapshot(doc(db, "app_config", "promo"), (snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          state.promoConfig = {
+            enabled: Boolean(d.enabled),
+            title: String(d.title || ""),
+            subtitle: String(d.subtitle || ""),
+            actionLabel: String(d.actionLabel || "Learn More"),
+            redirectUrl: String(d.redirectUrl || ""),
+            imageUrl: String(d.imageUrl || "")
+          };
+        }
+        renderSupportAndPromo();
+      }, onErr("promo")));
+
+      unsubscribers.push(onSnapshot(
+        query(collection(db, "unbind_requests"), orderBy("createdAt", "desc"), limit(80)),
+        (snap) => {
+          state.unbindRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          renderUnbinds();
+          renderOverviewKpis();
+        },
+        onErr("unbind_requests")
+      ));
+
+      unsubscribers.push(onSnapshot(
+        query(collection(db, "broadcast_notifications"), orderBy("createdAt", "desc"), limit(20)),
+        (snap) => {
+          state.broadcasts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          renderBroadcastHistory();
+        },
+        onErr("broadcast_notifications")
+      ));
+    }
+
+    function hasActivePaid(u) {
+      if (!u.planId || u.planId === "free" || !u.planExpiresAt) return false;
+      const ms = typeof u.planExpiresAt.toMillis === "function" ? u.planExpiresAt.toMillis() : 0;
+      return ms > Date.now();
+    }
+
+    function renderOverviewKpis() {
+      const paidCount = state.users.filter(hasActivePaid).length;
+      const blockedCount = state.users.filter((u) => u.blocked).length;
+      const pendingReports = state.reports.filter((r) => (r.status || "pending") === "pending").length;
+      const pendingWithdraws = state.withdrawals.filter((w) => ["pending", "processing"].includes(w.status || "pending")).length;
+      const pendingUnbinds = state.unbindRequests.filter((u) => (u.status || "pending") === "pending").length;
+      const activeModels = state.models.filter((m) => m.enabled).length;
+
+      $("kpiUsers").textContent = state.users.length;
+      $("kpiPaidUsers").textContent = paidCount;
+      $("kpiPendingReports").textContent = pendingReports;
+      $("kpiPendingWithdrawals").textContent = pendingWithdraws;
+      $("kpiModels").textContent = `${activeModels} / 4`;
+      $("kpiReferralGlobal").textContent = state.referralConfig.globalEnabled ? "ON" : "BLOCKED";
+      $("kpiBlockedUsers").textContent = blockedCount;
+      $("kpiPendingUnbinds").textContent = pendingUnbinds;
+
+      $("navUsersCount").textContent = state.users.length;
+      $("navModelsCount").textContent = `${activeModels}/4`;
+      $("navReportsCount").textContent = pendingReports;
+      $("navWithdrawCount").textContent = pendingWithdraws;
+      $("navUnbindCount").textContent = pendingUnbinds;
+    }
+
+    function getFilteredUsers() {
+      const q = ($("userSearchInput").value || "").trim().toLowerCase();
+      const filter = $("userFilterSelect").value;
+      return state.users.filter((u) => {
+        if (filter === "paid" && !hasActivePaid(u)) return false;
+        if (filter === "blocked" && !u.blocked) return false;
+        if (filter === "ref_blocked" && !u.referralBlocked) return false;
+        if (!q) return true;
+        const hay = `${u.firstName || ""} ${u.lastName || ""} ${u.email || ""} ${u.uniqueUserId || ""} ${u.referralCode || ""} ${u.planName || ""} ${u.boundDeviceName || ""}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+
+    function renderUsers() {
+      const rows = getFilteredUsers();
+      $("selectedUsersCount").textContent = state.selectedUids.size;
+      const tbody = $("usersTableBody");
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="muted">No matching users found.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map((u) => {
+        const name = `${u.firstName || ""} ${u.lastName || ""}`.trim() || "Creator";
+        const queuedCount = Array.isArray(u.queuedPlans) ? u.queuedPlans.length : 0;
+        const paid = hasActivePaid(u);
+        const checked = state.selectedUids.has(u.uid) ? "checked" : "";
+        return `
+          <tr>
+            <td><input type="checkbox" data-sel-uid="${escapeHtml(u.uid)}" ${checked} /></td>
+            <td>
+              <strong>${escapeHtml(name)}</strong><br/>
+              <span class="muted">${escapeHtml(u.email || "")}</span><br/>
+              <span class="mono">${escapeHtml(u.uniqueUserId || u.uid.slice(0, 10))}</span>
+            </td>
+            <td>
+              <span class="pill ${paid ? "pill-green" : "pill-navy"}">${escapeHtml(u.planName || "Free Plan")}</span>
+              ${queuedCount ? `<span class="pill pill-amber">+${queuedCount} Queued</span>` : ""}
+              <div class="muted" style="margin-top:4px;">Credits: ${Number(u.dailyFreeCredits ?? 0)} / ${Number(u.dailyPlanQuota ?? 3)}</div>
+              ${paid ? `<div class="muted">Exp: ${escapeHtml(fmtTime(u.planExpiresAt))}</div>` : ""}
+            </td>
+            <td>
+              <div class="mono"><strong>${escapeHtml(u.referralCode || "—")}</strong></div>
+              ${u.referredByCode ? `<div class="muted">By: ${escapeHtml(u.referredByCode)}</div>` : ""}
+              <span class="pill ${u.referralBlocked ? "pill-red" : "pill-green"}">${u.referralBlocked ? "Ref Blocked" : "Ref Active"}</span>
+            </td>
+            <td>
+              <span class="pill ${u.blocked ? "pill-red" : "pill-green"}">${u.blocked ? "Blocked" : "Active"}</span>
+              <div class="muted" style="margin-top:4px;">${escapeHtml(u.boundDeviceName || "Unbound")}</div>
+            </td>
+            <td>
+              <div class="row-actions">
+                <button class="btn btn-sm ${u.blocked ? "btn-success" : "btn-danger"}" data-act="toggleBlock" data-uid="${escapeHtml(u.uid)}">${u.blocked ? "Unblock Acct" : "Block Acct"}</button>
+                <button class="btn btn-sm btn-outline" data-act="toggleRefBlock" data-uid="${escapeHtml(u.uid)}">${u.referralBlocked ? "Unblock Refer" : "Block Refer"}</button>
+                ${u.activeDeviceId ? `<button class="btn btn-sm btn-outline" data-act="unbind" data-uid="${escapeHtml(u.uid)}">Unbind Device</button>` : ""}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderNotificationTargets() {
+      const singleSel = $("notifSingleUserSelect");
+      const prevSingle = singleSel.value;
+      singleSel.innerHTML = state.users.map((u) => {
+        const name = `${u.firstName || ""} ${u.lastName || ""}`.trim() || "Creator";
+        return `<option value="${escapeHtml(u.uid)}">${escapeHtml(name)} (${escapeHtml(u.email || "")})</option>`;
+      }).join("");
+      if (prevSingle) singleSel.value = prevSingle;
+
+      $("notifMultiCount").textContent = state.selectedUids.size;
+      $("notifMultiList").innerHTML = state.users.map((u) => {
+        const name = `${u.firstName || ""} ${u.lastName || ""}`.trim() || "Creator";
+        const checked = state.selectedUids.has(u.uid) ? "checked" : "";
+        return `
+          <label class="multi-pick-item">
+            <input type="checkbox" data-notif-uid="${escapeHtml(u.uid)}" ${checked} />
+            <span><strong>${escapeHtml(name)}</strong> <span class="muted">(${escapeHtml(u.email || "")})</span></span>
+          </label>
+        `;
+      }).join("");
+    }
+
+    function renderBroadcastHistory() {
+      const el = $("broadcastHistoryList");
+      if (!state.broadcasts.length) {
+        el.innerHTML = `<p class="muted">No broadcast notifications sent yet.</p>`;
+        return;
+      }
+      el.innerHTML = state.broadcasts.map((b) => `
+        <div class="payout-box">
+          <div style="display:flex;justify-content:space-between;gap:8px;">
+            <strong>${escapeHtml(b.title || "Update")}</strong>
+            <span class="pill pill-navy">${escapeHtml(b.category || "general")}</span>
+          </div>
+          <div style="margin:4px 0;">${escapeHtml(b.message || "")}</div>
+          <div class="muted">${escapeHtml(fmtTime(b.createdAt))}</div>
+        </div>
+      `).join("");
+    }
+
+    function renderModelsGrid() {
+      const grid = $("modelsGrid");
+      grid.innerHTML = state.models.map((m) => `
+        <div class="model-card ${m.enabled ? "" : "disabled"}" data-model-card="${escapeHtml(m.id)}">
+          <div class="switch-row" style="margin-bottom:10px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="dot ${m.enabled ? "dot-green" : "dot-red"}" title="${m.enabled ? "Active" : "Disabled"}"></span>
+              <strong style="font-size:16px;color:var(--navy);">${escapeHtml(m.displayName)}</strong>
+              <span class="pill pill-navy">${escapeHtml(m.badge)}</span>
+              <span class="pill ${m.enabled ? "pill-green" : "pill-red"}">${m.enabled ? "ACTIVE" : "DISABLED"}</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" data-model-toggle="${escapeHtml(m.id)}" ${m.enabled ? "checked" : ""} />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <p class="muted" style="margin:0 0 10px;">${escapeHtml(m.description)} • On-device (${escapeHtml(m.textModelId)})</p>
+          <div class="model-editable-body">
+            <div class="field">
+              <label>Credits per Run (1–20)</label>
+              <input type="number" min="1" max="20" data-model-cost="${escapeHtml(m.id)}" value="${Number(m.creditCost)}" ${m.enabled ? "" : "disabled"} />
+            </div>
+          </div>
+          <div class="field" style="margin-bottom:0;">
+            <label>Custom Disabled Message (shown in app when OFF)</label>
+            <input type="text" maxlength="120" data-model-reason="${escapeHtml(m.id)}" value="${escapeHtml(m.disabledReason)}" placeholder="e.g., Maintenance in progress • Try MSR SEO" />
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function renderPlansEditor() {
+      $("planRazorpayKeyId").value = state.plansConfig.razorpayKeyId || "";
+      $("planGstPercent").value = state.plansConfig.gstPercent ?? 18;
+      const gst = Number(state.plansConfig.gstPercent ?? 18);
+
+      $("plansEditorGrid").innerHTML = state.plansConfig.plans.map((p) => {
+        const gstAmt = Math.round((p.priceInr * gst) / 100);
+        const total = p.priceInr + gstAmt;
+        return `
+          <div class="card" data-plan-card="${escapeHtml(p.id)}">
+            <div class="switch-row" style="margin-bottom:10px;">
+              <div>
+                <strong style="color:var(--navy);">${escapeHtml(p.id)}</strong>
+                <span class="pill pill-navy">Base ₹${p.priceInr} + ${gst}% GST = ₹${total}</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" data-plan-enabled="${escapeHtml(p.id)}" ${p.enabled ? "checked" : ""} />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="grid-2" style="gap:8px;">
+              <div class="field"><label>Plan Name</label><input type="text" data-plan-name="${escapeHtml(p.id)}" value="${escapeHtml(p.name)}" /></div>
+              <div class="field"><label>Badge</label><input type="text" data-plan-badge="${escapeHtml(p.id)}" value="${escapeHtml(p.badge)}" /></div>
+              <div class="field"><label>Base Price (₹)</label><input type="number" min="1" data-plan-price="${escapeHtml(p.id)}" value="${Number(p.priceInr)}" /></div>
+              <div class="field"><label>Duration (Days)</label><input type="number" min="1" data-plan-days="${escapeHtml(p.id)}" value="${Number(p.durationDays)}" /></div>
+              <div class="field"><label>Daily Credits</label><input type="number" min="1" data-plan-credits="${escapeHtml(p.id)}" value="${Number(p.dailyCredits)}" /></div>
+            </div>
+            <div class="field" style="margin-bottom:0;"><label>Tagline</label><input type="text" data-plan-tagline="${escapeHtml(p.id)}" value="${escapeHtml(p.tagline)}" /></div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderReports() {
+      const filter = $("reportsStatusFilter").value;
+      const list = state.reports.filter((r) => filter === "all" || (r.status || "pending") === filter);
+      const container = $("reportsList");
+      if (!list.length) {
+        container.innerHTML = `<div class="card muted">No pending subscription reports in this filter.</div>`;
+        return;
+      }
+      container.innerHTML = list.map((r) => {
+        const st = (r.status || "pending").toLowerCase();
+        const pillCls = st === "approved" || st === "resolved" ? "pill-green" : st === "rejected" ? "pill-red" : "pill-amber";
+        return `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div>
+                <strong>${escapeHtml(r.userName || "Creator")}</strong>
+                <span class="muted">(${escapeHtml(r.userEmail || "")})</span>
+                <span class="pill pill-navy">${escapeHtml(r.planName || r.planId)} • ₹${Number(r.amountPaidInr || 0)}</span>
+              </div>
+              <span class="pill ${pillCls}">${escapeHtml(st)}</span>
+            </div>
+            <div class="payout-box">
+              <div><strong>Payment Reference:</strong> <span class="mono">${escapeHtml(r.paymentReference || "")}</span></div>
+              ${r.issueNote ? `<div style="margin-top:4px;"><strong>User Note:</strong> ${escapeHtml(r.issueNote)}</div>` : ""}
+              <div class="muted" style="margin-top:4px;">Submitted: ${escapeHtml(fmtTime(r.createdAt))}</div>
+            </div>
+            <div class="field">
+              <label>Admin Note</label>
+              <input type="text" id="repNote_${escapeHtml(r.id)}" value="${escapeHtml(r.adminNote || "")}" placeholder="Verification note for user..." />
+            </div>
+            ${st === "pending" ? `
+              <div class="row-actions">
+                <button class="btn btn-success btn-sm" data-rep-act="approve" data-rep-id="${escapeHtml(r.id)}">Approve &amp; Activate / Queue Plan</button>
+                <button class="btn btn-outline btn-sm" data-rep-act="resolve" data-rep-id="${escapeHtml(r.id)}">Mark Resolved Only</button>
+                <button class="btn btn-danger btn-sm" data-rep-act="reject" data-rep-id="${escapeHtml(r.id)}">Reject</button>
+              </div>
+            ` : ""}
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderReferralConfig() {
+      const c = state.referralConfig;
+      $("refGlobalEnabled").checked = c.globalEnabled !== false;
+      $("refDownloadUrl").value = c.downloadPageUrl;
+      $("refBonus1m").value = c.bonus1MonthInr;
+      $("refBonus3m").value = c.bonus3MonthInr;
+      $("refBonus1y").value = c.bonus1YearInr;
+      $("refBonus15d").value = c.bonus15DayInr;
+      $("refHoldDays").value = c.holdDays;
+      $("refMinVoucher").value = c.minVoucherInr;
+      $("refMinBankUpi").value = c.minBankUpiInr;
+      $("refMaxBankUpi").value = c.maxBankUpiInr;
+    }
+
+    function renderWithdrawals() {
+      const filter = $("withdrawStatusFilter").value;
+      const list = state.withdrawals.filter((w) => filter === "all" || (w.status || "pending") === filter);
+      const container = $("withdrawalsList");
+      if (!list.length) {
+        container.innerHTML = `<div class="card muted">No withdrawal requests in this filter.</div>`;
+        return;
+      }
+      container.innerHTML = list.map((w) => {
+        const st = (w.status || "pending").toLowerCase();
+        const type = (w.type || "voucher").toLowerCase();
+        const pillCls = st === "successful" ? "pill-green" : st === "rejected" ? "pill-red" : st === "processing" ? "pill-navy" : "pill-amber";
+        const detailsHtml = type === "voucher"
+          ? `<strong>Gift Voucher Brand:</strong> ${escapeHtml(w.voucherBrand || "Gift Card")} (Min ₹${state.referralConfig.minVoucherInr})`
+          : type === "upi"
+            ? `<strong>Verified UPI ID:</strong> <span class="mono">${escapeHtml(w.upiId || "")}</span>`
+            : `<strong>Account Holder:</strong> ${escapeHtml(w.accountHolderName || "")}<br/><strong>Bank Account:</strong> <span class="mono">${escapeHtml(w.bankAccountNumber || "")}</span><br/><strong>IFSC Code:</strong> <span class="mono">${escapeHtml(w.ifscCode || "")}</span>`;
+
+        const fulfillmentField = type === "voucher"
+          ? `<div class="field"><label>Gift Voucher Code (Required to mark Successful)</label><input type="text" id="wdVoucher_${escapeHtml(w.id)}" value="${escapeHtml(w.voucherCode || "")}" placeholder="Enter Gift Card Voucher Code / PIN..." /></div>`
+          : `<div class="field"><label>UTR Number (Required to mark Successful)</label><input type="text" id="wdUtr_${escapeHtml(w.id)}" value="${escapeHtml(w.utrNumber || "")}" placeholder="Enter Bank / UPI UTR Reference Number..." /></div>`;
+
+        return `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div>
+                <strong>${escapeHtml(w.userName || "Creator")}</strong>
+                <span class="muted">(${escapeHtml(w.userEmail || "")})</span>
+                <span class="pill pill-navy">${escapeHtml(type.toUpperCase())} • ₹${Number(w.amountInr || 0)}</span>
+              </div>
+              <span class="pill ${pillCls}">${escapeHtml(st)}</span>
+            </div>
+            <div class="payout-box">
+              ${detailsHtml}
+              <div class="muted" style="margin-top:4px;">Referral Code: ${escapeHtml(w.referralCode || "—")} • Requested: ${escapeHtml(fmtTime(w.createdAt))}</div>
+            </div>
+            ${fulfillmentField}
+            <div class="field">
+              <label>Admin Note (Optional)</label>
+              <input type="text" id="wdNote_${escapeHtml(w.id)}" value="${escapeHtml(w.adminNote || "")}" placeholder="Optional payout note..." />
+            </div>
+            ${st !== "successful" && st !== "rejected" ? `
+              <div class="row-actions">
+                ${st === "pending" ? `<button class="btn btn-amber btn-sm" data-wd-act="processing" data-wd-id="${escapeHtml(w.id)}">Accept / Mark Processing</button>` : ""}
+                <button class="btn btn-success btn-sm" data-wd-act="successful" data-wd-id="${escapeHtml(w.id)}">Save ${type === "voucher" ? "Voucher Code" : "UTR"} &amp; Mark Successful</button>
+                <button class="btn btn-danger btn-sm" data-wd-act="rejected" data-wd-id="${escapeHtml(w.id)}">Reject Request</button>
+              </div>
+            ` : `
+              <div class="muted">
+                ${w.voucherCode ? `Saved Voucher Code: <strong class="mono">${escapeHtml(w.voucherCode)}</strong>` : ""}
+                ${w.utrNumber ? `Saved UTR Number: <strong class="mono">${escapeHtml(w.utrNumber)}</strong>` : ""}
+              </div>
+            `}
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderSupportAndPromo() {
+      $("supHelpUrl").value = state.supportConfig.helpUrl;
+      $("supHelpLabel").value = state.supportConfig.helpLabel;
+      $("supSupportUrl").value = state.supportConfig.supportUrl;
+      $("supSupportLabel").value = state.supportConfig.supportLabel;
+      $("supSupportEmail").value = state.supportConfig.supportEmail;
+
+      $("promoEnabled").checked = Boolean(state.promoConfig.enabled);
+      $("promoTitle").value = state.promoConfig.title;
+      $("promoSubtitle").value = state.promoConfig.subtitle;
+      $("promoActionLabel").value = state.promoConfig.actionLabel;
+      $("promoRedirectUrl").value = state.promoConfig.redirectUrl;
+      $("promoImageUrl").value = state.promoConfig.imageUrl;
+    }
+
+    function renderUnbinds() {
+      const container = $("unbindList");
+      if (!state.unbindRequests.length) {
+        container.innerHTML = `<p class="muted">No device unbind requests submitted.</p>`;
+        return;
+      }
+      container.innerHTML = state.unbindRequests.map((u) => {
+        const st = (u.status || "pending").toLowerCase();
+        return `
+          <div class="payout-box">
+            <div style="display:flex;justify-content:space-between;gap:8px;">
+              <strong>${escapeHtml(u.deviceName || "Android Device")} — ${escapeHtml(u.attemptedEmail || "")}</strong>
+              <span class="pill ${st === "approved" ? "pill-green" : st === "rejected" ? "pill-red" : "pill-amber"}">${escapeHtml(st)}</span>
+            </div>
+            <div class="muted">Device ID: <span class="mono">${escapeHtml(u.deviceId || "")}</span> • ${escapeHtml(fmtTime(u.createdAt))}</div>
+            <div style="margin:6px 0;">${escapeHtml(u.problemDescription || "")}</div>
+            ${st === "pending" ? `
+              <div class="row-actions">
+                <button class="btn btn-success btn-sm" data-unbind-act="approved" data-unbind-id="${escapeHtml(u.id)}">Approve Unbind</button>
+                <button class="btn btn-danger btn-sm" data-unbind-act="rejected" data-unbind-id="${escapeHtml(u.id)}">Reject</button>
+              </div>
+            ` : ""}
+          </div>
+        `;
+      }).join("");
+    }
+
+    // --- Actions ---
+    async function saveModelsToFirestore(modelsList) {
+      await setDoc(doc(db, "app_config", "ai_engines"), {
+        engines: modelsList.map((m) => ({
+          id: m.id,
+          displayName: m.displayName,
+          badge: m.badge,
+          description: m.description,
+          textModelId: m.textModelId,
+          creditCost: Math.max(1, Math.min(20, Number(m.creditCost || 1))),
+          enabled: Boolean(m.enabled),
+          disabledReason: String(m.disabledReason || "").trim().slice(0, 120)
+        })),
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+    }
+
+    async function sendUserNotification(uid, title, message, category, actionUrl = "") {
+      await addDoc(collection(db, "users", uid, "notifications"), {
+        title: String(title).trim().slice(0, 120),
+        message: String(message).trim().slice(0, 600),
+        category: category || "general",
+        actionUrl: safeHref(actionUrl),
+        read: false,
+        sentBy: currentAdminUser?.email || "admin",
+        createdAt: serverTimestamp()
+      });
+    }
+
+    async function approvePendingReportAndActivate(report) {
+      const userSnap = await getDoc(doc(db, "users", report.userId));
+      if (!userSnap.exists()) throw new Error("User document not found.");
+      const u = userSnap.data();
+      const plan = state.plansConfig.plans.find((p) => p.id === report.planId) || {
+        id: report.planId || "plan_1m",
+        name: report.planName || "1-Month Creator",
+        durationDays: 30,
+        dailyCredits: 40,
+        priceInr: Number(report.amountPaidInr || 149)
+      };
+
+      const now = Date.now();
+      const expMs = u.planExpiresAt && typeof u.planExpiresAt.toMillis === "function" ? u.planExpiresAt.toMillis() : 0;
+      const activePaid = u.planId && u.planId !== "free" && expMs > now;
+      const adminNote = ($(`repNote_${report.id}`)?.value || "").trim() || "Verified & activated by Admin.";
+
+      if (activePaid) {
+        const existingQueue = Array.isArray(u.queuedPlans) ? u.queuedPlans : [];
+        const updatedQueue = [...existingQueue, {
+          planId: plan.id,
+          planName: plan.name,
+          durationDays: plan.durationDays,
+          dailyCredits: plan.dailyCredits,
+          paymentId: report.paymentReference || report.id,
+          amountInr: Number(report.amountPaidInr || plan.priceInr),
+          queuedAtMillis: now
+        }];
+        await updateDoc(doc(db, "users", report.userId), {
+          queuedPlans: updatedQueue,
+          lastPaymentId: report.paymentReference || report.id,
+          updatedAt: serverTimestamp()
+        });
+        await addDoc(collection(db, "users", report.userId, "credit_logs"), {
+          userId: report.userId,
+          type: "plan_queued",
+          delta: 0,
+          title: `Queued (Admin Approved): ${plan.name}`,
+          modelUsed: plan.name,
+          amountInr: Number(report.amountPaidInr || 0),
+          paymentId: report.paymentReference || report.id,
+          expiresAtMillis: now + 30 * 86400000,
+          createdAt: serverTimestamp()
+        });
+        await sendUserNotification(
+          report.userId,
+          "Pending Plan Queued",
+          `${plan.name} has been verified by Admin and queued to start automatically when your active plan ends.`,
+          "subscription"
+        );
+      } else {
+        const newExpiry = Timestamp.fromMillis(now + plan.durationDays * 86400000);
+        await updateDoc(doc(db, "users", report.userId), {
+          planId: plan.id,
+          planName: plan.name,
+          dailyPlanQuota: plan.dailyCredits,
+          dailyFreeCredits: Math.max(Number(u.dailyFreeCredits || 0), plan.dailyCredits),
+          planExpiresAt: newExpiry,
+          lastPaymentId: report.paymentReference || report.id,
+          updatedAt: serverTimestamp()
+        });
+        await addDoc(collection(db, "users", report.userId, "credit_logs"), {
+          userId: report.userId,
+          type: "plan_upgrade",
+          delta: plan.dailyCredits,
+          title: `Activated (Admin Approved): ${plan.name}`,
+          modelUsed: plan.name,
+          amountInr: Number(report.amountPaidInr || 0),
+          paymentId: report.paymentReference || report.id,
+          expiresAtMillis: now + 30 * 86400000,
+          createdAt: serverTimestamp()
+        });
+        await sendUserNotification(
+          report.userId,
+          "Subscription Activated!",
+          `${plan.name} (${plan.dailyCredits} daily credits for ${plan.durationDays} days) is now active on your account.`,
+          "subscription"
+        );
+      }
+
+      // Create qualifying referral reward (30-day hold) if user was referred
+      if (u.referredByUid && u.referredByUid !== report.userId) {
+        const bonus = plan.id === "plan_1y" ? state.referralConfig.bonus1YearInr
+          : plan.id === "plan_3m" ? state.referralConfig.bonus3MonthInr
+          : plan.id === "plan_1m" ? state.referralConfig.bonus1MonthInr
+          : state.referralConfig.bonus15DayInr;
+        if (bonus > 0) {
+          const holdMs = Math.max(1, state.referralConfig.holdDays || 30) * 86400000;
+          await addDoc(collection(db, "referral_rewards"), {
+            referrerUid: u.referredByUid,
+            referrerCode: u.referredByCode || "",
+            refereeUid: report.userId,
+            refereeName: `${u.firstName || ""} ${u.lastName || ""}`.trim() || "Creator",
+            planId: plan.id,
+            planName: plan.name,
+            paymentId: report.paymentReference || report.id,
+            bonusInr: bonus,
+            status: "pending_hold",
+            unlocksAtMillis: now + holdMs,
+            createdAt: serverTimestamp()
+          });
+        }
+      }
+
+      await updateDoc(doc(db, "pending_subscription_reports", report.id), {
+        status: "approved",
+        adminNote,
+        updatedAt: serverTimestamp()
+      });
+    }
+
+    // --- Event Listeners ---
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".tab-pane").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        $(`tab-${btn.dataset.tab}`).classList.add("active");
+      });
+    });
+
+    function openConfigModal() {
+      const cfg = loadSavedConfig();
+      $("cfgApiKey").value = cfg.apiKey || "";
+      $("cfgAuthDomain").value = cfg.authDomain || DEFAULT_CFG.authDomain;
+      $("cfgProjectId").value = cfg.projectId || DEFAULT_CFG.projectId;
+      $("cfgDatabaseId").value = cfg.databaseId || DEFAULT_CFG.databaseId;
+      $("cfgMessagingSenderId").value = cfg.messagingSenderId || DEFAULT_CFG.messagingSenderId;
+      $("cfgAppId").value = cfg.appId || "";
+      $("configModal").classList.add("open");
+    }
+
+    $("openConfigBtn").addEventListener("click", openConfigModal);
+    $("gateConfigureBtn").addEventListener("click", openConfigModal);
+    $("closeConfigBtn").addEventListener("click", () => $("configModal").classList.remove("open"));
+    $("saveConfigBtn").addEventListener("click", async () => {
+      const cfg = {
+        apiKey: $("cfgApiKey").value.trim(),
+        authDomain: $("cfgAuthDomain").value.trim(),
+        projectId: $("cfgProjectId").value.trim(),
+        databaseId: $("cfgDatabaseId").value.trim(),
+        messagingSenderId: $("cfgMessagingSenderId").value.trim(),
+        appId: $("cfgAppId").value.trim()
+      };
+      if (!isConfigReady(cfg)) {
+        toast("Please fill API Key, Project ID, Database ID, and Web App ID.", true);
+        return;
+      }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+      $("configModal").classList.remove("open");
+      toast("Firebase configuration saved!");
+      await initFirebaseFromConfig();
+    });
+
+    $("googleSignInBtn").addEventListener("click", async () => {
+      if (!auth) { openConfigModal(); return; }
+      try {
+        await signInWithPopup(auth, new GoogleAuthProvider());
+      } catch (err) {
+        $("authErrorMsg").textContent = err.message;
+      }
+    });
+
+    $("signOutBtn").addEventListener("click", async () => {
+      if (auth) await signOut(auth);
+    });
+
+    // Users Search, Selection & Actions
+    $("userSearchInput").addEventListener("input", renderUsers);
+    $("userFilterSelect").addEventListener("change", renderUsers);
+    $("selectAllFilteredBtn").addEventListener("click", () => {
+      getFilteredUsers().forEach((u) => state.selectedUids.add(u.uid));
+      renderUsers();
+      renderNotificationTargets();
+    });
+    $("clearSelectedUsersBtn").addEventListener("click", () => {
+      state.selectedUids.clear();
+      renderUsers();
+      renderNotificationTargets();
+    });
+    $("notifySelectedJumpBtn").addEventListener("click", () => {
+      document.querySelector('[data-tab="notifications"]').click();
+      $("notifAudience").value = "multiple";
+      $("notifAudience").dispatchEvent(new Event("change"));
+    });
+
+    $("usersTableBody").addEventListener("change", (e) => {
+      const uid = e.target.dataset.selUid;
+      if (!uid) return;
+      if (e.target.checked) state.selectedUids.add(uid);
+      else state.selectedUids.delete(uid);
+      $("selectedUsersCount").textContent = state.selectedUids.size;
+      renderNotificationTargets();
+    });
+
+    $("usersTableBody").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-act]");
+      if (!btn) return;
+      const uid = btn.dataset.uid;
+      const u = state.users.find((x) => x.uid === uid);
+      if (!u) return;
+      try {
+        if (btn.dataset.act === "toggleBlock") {
+          const next = !u.blocked;
+          await updateDoc(doc(db, "users", uid), { blocked: next, updatedAt: serverTimestamp() });
+          toast(next ? `Blocked account ${u.email}` : `Unblocked account ${u.email}`);
+        } else if (btn.dataset.act === "toggleRefBlock") {
+          const next = !u.referralBlocked;
+          await updateDoc(doc(db, "users", uid), { referralBlocked: next, updatedAt: serverTimestamp() });
+          toast(next ? `Referral section blocked for ${u.email}` : `Referral section restored for ${u.email}`);
+        } else if (btn.dataset.act === "unbind") {
+          if (u.activeDeviceId) await deleteDoc(doc(db, "device_bindings", u.activeDeviceId));
+          await updateDoc(doc(db, "users", uid), { activeDeviceId: "", boundDeviceName: "", updatedAt: serverTimestamp() });
+          toast(`Device unbound for ${u.email}`);
+        }
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    // Notifications
+    $("notifAudience").addEventListener("change", () => {
+      const val = $("notifAudience").value;
+      $("notifSingleWrap").style.display = val === "single" ? "block" : "none";
+      $("notifMultiWrap").style.display = val === "multiple" ? "block" : "none";
+    });
+    $("notifMultiList").addEventListener("change", (e) => {
+      const uid = e.target.dataset.notifUid;
+      if (!uid) return;
+      if (e.target.checked) state.selectedUids.add(uid);
+      else state.selectedUids.delete(uid);
+      $("notifMultiCount").textContent = state.selectedUids.size;
+      $("selectedUsersCount").textContent = state.selectedUids.size;
+    });
+    $("sendNotificationBtn").addEventListener("click", async () => {
+      const audience = $("notifAudience").value;
+      const title = $("notifTitle").value.trim();
+      const message = $("notifMessage").value.trim();
+      const category = $("notifCategory").value;
+      const actionUrl = $("notifActionUrl").value.trim();
+      if (!title || !message) {
+        toast("Please enter both Notification Title and Message.", true);
+        return;
+      }
+      try {
+        if (audience === "all") {
+          await addDoc(collection(db, "broadcast_notifications"), {
+            title, message, category, actionUrl: safeHref(actionUrl),
+            sentBy: currentAdminUser?.email || "admin",
+            createdAt: serverTimestamp()
+          });
+          toast("Broadcast notification sent live to ALL users!");
+        } else if (audience === "single") {
+          const uid = $("notifSingleUserSelect").value;
+          if (!uid) { toast("Choose a target user.", true); return; }
+          await sendUserNotification(uid, title, message, category, actionUrl);
+          toast("Notification sent live to selected user!");
+        } else {
+          const targets = Array.from(state.selectedUids);
+          if (!targets.length) { toast("Select at least one user.", true); return; }
+          await Promise.all(targets.map((uid) => sendUserNotification(uid, title, message, category, actionUrl)));
+          toast(`Notification sent live to ${targets.length} selected users!`);
+        }
+        $("notifTitle").value = "";
+        $("notifMessage").value = "";
+        $("notifActionUrl").value = "";
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    // MSR Models
+    function collectModelsFromDom() {
+      return state.models.map((m) => {
+        const toggle = document.querySelector(`[data-model-toggle="${m.id}"]`);
+        const cost = document.querySelector(`[data-model-cost="${m.id}"]`);
+        const reason = document.querySelector(`[data-model-reason="${m.id}"]`);
+        return {
+          ...m,
+          enabled: toggle ? toggle.checked : m.enabled,
+          creditCost: cost ? Math.max(1, Math.min(20, Number(cost.value || m.creditCost))) : m.creditCost,
+          disabledReason: reason ? reason.value.trim() : m.disabledReason
+        };
+      });
+    }
+
+    $("modelsGrid").addEventListener("change", async (e) => {
+      const id = e.target.dataset.modelToggle;
+      if (!id) return;
+      try {
+        const updated = collectModelsFromDom();
+        await saveModelsToFirestore(updated);
+        toast(`Updated ${id.toUpperCase()} live!`);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+    $("enableAllModelsBtn").addEventListener("click", async () => {
+      try {
+        const updated = collectModelsFromDom().map((m) => ({ ...m, enabled: true }));
+        await saveModelsToFirestore(updated);
+        toast("All 4 MSR models enabled live!");
+      } catch (err) { toast(err.message, true); }
+    });
+    $("disableAllModelsBtn").addEventListener("click", async () => {
+      try {
+        const updated = collectModelsFromDom().map((m) => ({ ...m, enabled: false }));
+        await saveModelsToFirestore(updated);
+        toast("All 4 MSR models disabled live.");
+      } catch (err) { toast(err.message, true); }
+    });
+    $("saveModelsBtn").addEventListener("click", async () => {
+      try {
+        await saveModelsToFirestore(collectModelsFromDom());
+        toast("MSR Models saved live!");
+      } catch (err) { toast(err.message, true); }
+    });
+
+    // Plans (+ GST) & Razorpay
+    $("savePlansBtn").addEventListener("click", async () => {
+      const gstPercent = Math.max(0, Math.min(50, Number($("planGstPercent").value || 18)));
+      const razorpayKeyId = $("planRazorpayKeyId").value.trim();
+      const plans = state.plansConfig.plans.map((p) => ({
+        id: p.id,
+        name: document.querySelector(`[data-plan-name="${p.id}"]`)?.value.trim() || p.name,
+        badge: document.querySelector(`[data-plan-badge="${p.id}"]`)?.value.trim() || "",
+        priceInr: Math.max(1, Number(document.querySelector(`[data-plan-price="${p.id}"]`)?.value || p.priceInr)),
+        durationDays: Math.max(1, Number(document.querySelector(`[data-plan-days="${p.id}"]`)?.value || p.durationDays)),
+        dailyCredits: Math.max(1, Number(document.querySelector(`[data-plan-credits="${p.id}"]`)?.value || p.dailyCredits)),
+        tagline: document.querySelector(`[data-plan-tagline="${p.id}"]`)?.value.trim() || "",
+        enabled: Boolean(document.querySelector(`[data-plan-enabled="${p.id}"]`)?.checked)
+      }));
+      try {
+        await setDoc(doc(db, "app_config", "plans"), {
+          razorpayKeyId, gstPercent, plans, updatedAt: serverTimestamp()
+        }, { merge: true });
+        toast("Subscription Plans (+ GST) & Razorpay Key ID synced live!");
+      } catch (err) { toast(err.message, true); }
+    });
+
+    // Pending Reports
+    $("reportsStatusFilter").addEventListener("change", renderReports);
+    $("reportsList").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-rep-act]");
+      if (!btn) return;
+      const rep = state.reports.find((r) => r.id === btn.dataset.repId);
+      if (!rep) return;
+      const act = btn.dataset.repAct;
+      const adminNote = ($(`repNote_${rep.id}`)?.value || "").trim();
+      try {
+        if (act === "approve") {
+          await approvePendingReportAndActivate(rep);
+          toast(`Approved & activated/queued ${rep.planName} for ${rep.userEmail}!`);
+        } else if (act === "resolve") {
+          await updateDoc(doc(db, "pending_subscription_reports", rep.id), {
+            status: "resolved", adminNote: adminNote || "Resolved by Admin.", updatedAt: serverTimestamp()
+          });
+          await sendUserNotification(rep.userId, "Subscription Report Resolved", adminNote || "Your pending subscription report has been marked resolved.", "subscription");
+          toast("Report marked resolved.");
+        } else if (act === "reject") {
+          await updateDoc(doc(db, "pending_subscription_reports", rep.id), {
+            status: "rejected", adminNote: adminNote || "Payment reference could not be verified.", updatedAt: serverTimestamp()
+          });
+          await sendUserNotification(rep.userId, "Subscription Report Update", adminNote || "Your pending subscription report could not be verified. Contact Help Desk.", "subscription");
+          toast("Report rejected.");
+        }
+      } catch (err) { toast(err.message, true); }
+    });
+
+    // Referral Config
+    $("saveReferralConfigBtn").addEventListener("click", async () => {
+      try {
+        await setDoc(doc(db, "app_config", "referral"), {
+          globalEnabled: $("refGlobalEnabled").checked,
+          downloadPageUrl: $("refDownloadUrl").value.trim() || "https://minesaf.in/download",
+          bonus1MonthInr: Math.max(0, Number($("refBonus1m").value || 0)),
+          bonus3MonthInr: Math.max(0, Number($("refBonus3m").value || 0)),
+          bonus1YearInr: Math.max(0, Number($("refBonus1y").value || 0)),
+          bonus15DayInr: Math.max(0, Number($("refBonus15d").value || 0)),
+          holdDays: Math.max(1, Number($("refHoldDays").value || 30)),
+          minVoucherInr: Math.max(50, Number($("refMinVoucher").value || 200)),
+          minBankUpiInr: Math.max(100, Number($("refMinBankUpi").value || 1000)),
+          maxBankUpiInr: Math.max(1000, Number($("refMaxBankUpi").value || 50000)),
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+        toast("Referral settings & Download link synced live!");
+      } catch (err) { toast(err.message, true); }
+    });
+
+    // Withdrawals Processing
+    $("withdrawStatusFilter").addEventListener("change", renderWithdrawals);
+    $("withdrawalsList").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-wd-act]");
+      if (!btn) return;
+      const w = state.withdrawals.find((x) => x.id === btn.dataset.wdId);
+      if (!w) return;
+      const act = btn.dataset.wdAct;
+      const type = (w.type || "voucher").toLowerCase();
+      const adminNote = ($(`wdNote_${w.id}`)?.value || "").trim();
+      const voucherCode = ($(`wdVoucher_${w.id}`)?.value || "").trim();
+      const utrNumber = ($(`wdUtr_${w.id}`)?.value || "").trim();
+
+      if (act === "successful") {
+        if (type === "voucher" && voucherCode.length < 4) {
+          toast("Enter the Gift Voucher Code before marking successful.", true);
+          return;
+        }
+        if (type !== "voucher" && utrNumber.length < 6) {
+          toast("Enter the verified UTR Number before marking successful.", true);
+          return;
+        }
+      }
+
+      try {
+        await updateDoc(doc(db, "withdrawal_requests", w.id), {
+          status: act,
+          voucherCode: type === "voucher" ? voucherCode : (w.voucherCode || ""),
+          utrNumber: type !== "voucher" ? utrNumber : (w.utrNumber || ""),
+          adminNote,
+          updatedAt: serverTimestamp()
+        });
+        const notifBody = act === "successful"
+          ? (type === "voucher"
+              ? `Your ₹${w.amountInr} ${w.voucherBrand} Gift Voucher is ready! Voucher Code: ${voucherCode}`
+              : `Your ₹${w.amountInr} ${type.toUpperCase()} payout is successful! UTR Number: ${utrNumber}`)
+          : act === "processing"
+            ? `Your ₹${w.amountInr} withdrawal request has been accepted and is now processing.`
+            : `Your ₹${w.amountInr} withdrawal request was rejected. ${adminNote || "Balance restored to wallet."}`;
+        await sendUserNotification(w.userId, `Withdrawal ${act.toUpperCase()}`, notifBody, "withdrawal");
+        toast(`Withdrawal marked ${act.toUpperCase()} & user notified!`);
+      } catch (err) { toast(err.message, true); }
+    });
+
+    // Support, Promo & Unbind
+    $("saveSupportBtn").addEventListener("click", async () => {
+      try {
+        await setDoc(doc(db, "app_config", "support"), {
+          helpUrl: $("supHelpUrl").value.trim() || "https://minesaf.in/help",
+          helpLabel: $("supHelpLabel").value.trim() || "Open Help Center",
+          supportUrl: $("supSupportUrl").value.trim() || "https://minesaf.in/support",
+          supportLabel: $("supSupportLabel").value.trim() || "Contact Support",
+          supportEmail: $("supSupportEmail").value.trim() || "support@minesaf.in",
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+        toast("Help Link & Support settings synced live!");
+      } catch (err) { toast(err.message, true); }
+    });
+
+    $("savePromoBtn").addEventListener("click", async () => {
+      try {
+        await setDoc(doc(db, "app_config", "promo"), {
+          enabled: $("promoEnabled").checked,
+          title: $("promoTitle").value.trim(),
+          subtitle: $("promoSubtitle").value.trim(),
+          actionLabel: $("promoActionLabel").value.trim() || "Learn More",
+          redirectUrl: $("promoRedirectUrl").value.trim(),
+          imageUrl: $("promoImageUrl").value.trim(),
+          audience: "all",
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+        toast("Promo Popup Banner synced live!");
+      } catch (err) { toast(err.message, true); }
+    });
+
+    $("unbindList").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-unbind-act]");
+      if (!btn) return;
+      const req = state.unbindRequests.find((x) => x.id === btn.dataset.unbindId);
+      if (!req) return;
+      const act = btn.dataset.unbindAct;
+      try {
+        if (act === "approved" && req.deviceId) {
+          const bindSnap = await getDoc(doc(db, "device_bindings", req.deviceId));
+          const boundUid = bindSnap.exists() ? bindSnap.data().boundUid : "";
+          await deleteDoc(doc(db, "device_bindings", req.deviceId));
+          if (boundUid) {
+            await updateDoc(doc(db, "users", boundUid), { activeDeviceId: "", boundDeviceName: "", updatedAt: serverTimestamp() });
+          }
+        }
+        await updateDoc(doc(db, "unbind_requests", req.id), { status: act, updatedAt: serverTimestamp() });
+        toast(`Device unbind request ${act}.`);
+      } catch (err) { toast(err.message, true); }
+    });
+
+    initFirebaseFromConfig();
+  </script>
+</body>
+</html>

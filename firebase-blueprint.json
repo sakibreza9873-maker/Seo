@@ -1,0 +1,322 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Creator account profile, active & queued subscription plans, daily resetting credits, midnight reset date, referral profile, and single-device session guard.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "firstName": { "type": "string", "description": "Creator first name." },
+        "lastName": { "type": "string", "description": "Creator last name." },
+        "age": { "type": "integer", "description": "Creator age." },
+        "uniqueUserId": { "type": "string", "description": "Unique creator handle or User ID." },
+        "youtubeHandle": { "type": "string", "description": "Optional YouTube channel handle." },
+        "email": { "type": "string", "format": "email", "description": "Verified Google account email." },
+        "planId": {
+          "type": "string",
+          "enum": [
+            "free",
+            "plan_15d",
+            "plan_1m",
+            "plan_3m",
+            "plan_1y",
+            "starter_monthly",
+            "creator_monthly",
+            "quarterly_lite",
+            "quarterly_pro",
+            "pro_yearly",
+            "multi_max",
+            "pro_monthly",
+            "pro_quarterly",
+            "pro_half_yearly"
+          ],
+          "description": "Current active plan identifier."
+        },
+        "planName": { "type": "string", "description": "Display label of active plan." },
+        "dailyPlanQuota": { "type": "integer", "description": "Daily resetting credit quota for active plan." },
+        "dailyFreeCredits": { "type": "integer", "description": "Remaining daily resetting credits today (resets at 12:00 AM)." },
+        "paidCredits": { "type": "integer", "description": "Remaining extra credit balance." },
+        "lastResetDate": { "type": "string", "description": "Calendar date YYYY-MM-DD of last midnight credit reset." },
+        "planExpiresAt": { "type": "string", "format": "date-time", "description": "Optional expiration timestamp of active paid subscription plan." },
+        "paidCreditsExpiresAt": { "type": "string", "format": "date-time", "description": "Optional expiration timestamp for extra credits." },
+        "queuedPlans": {
+          "type": "array",
+          "description": "Upcoming subscription plans queued to auto-activate sequentially when the active plan expires."
+        },
+        "lastPaymentId": { "type": "string", "description": "Most recent Razorpay payment ID applied to this account." },
+        "referralCode": { "type": "string", "description": "Unique auto-generated short referral code (msr + 4 digits, e.g. msr9826)." },
+        "referredByCode": { "type": "string", "description": "Referral code entered at sign-up or manually before first claim." },
+        "referredByUid": { "type": "string", "description": "UID of the referrer whose code was claimed." },
+        "referralBlocked": { "type": "boolean", "description": "Admin per-user block flag for the Referral section." },
+        "teamOwnerUid": { "type": "string" },
+        "teamOwnerInitials": { "type": "string" },
+        "teamOwnerName": { "type": "string" },
+        "teamOwnerEmail": { "type": "string" },
+        "teamMembershipId": { "type": "string" },
+        "teamCreditLimit": { "type": "integer" },
+        "teamCreditsUsed": { "type": "integer" },
+        "teamAccessActive": { "type": "boolean" },
+        "teamAccessId": { "type": "string" },
+        "teamSecretCode": { "type": "string" },
+        "activeDeviceId": { "type": "string", "description": "Currently active single-session device identifier." },
+        "boundDeviceName": { "type": "string", "description": "Human-readable bound device model name." },
+        "blocked": { "type": "boolean", "description": "Admin moderation block flag." },
+        "syncEnabled": { "type": "boolean", "description": "Whether cloud project backup sync is enabled." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "firstName", "lastName", "age", "uniqueUserId", "email", "planId", "planName", "dailyFreeCredits", "paidCredits", "lastResetDate", "activeDeviceId", "boundDeviceName", "blocked", "syncEnabled", "createdAt", "updatedAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Targeted notification sent by Admin to a single user or selected users.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "category": { "type": "string", "enum": ["general", "subscription", "referral", "withdrawal", "alert"] },
+        "actionUrl": { "type": "string" },
+        "read": { "type": "boolean" },
+        "sentBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "category", "read", "sentBy", "createdAt"]
+    },
+    "BroadcastNotification": {
+      "title": "BroadcastNotification",
+      "description": "Global announcement broadcast by Admin to all users.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "category": { "type": "string", "enum": ["general", "subscription", "referral", "withdrawal", "alert"] },
+        "actionUrl": { "type": "string" },
+        "sentBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "category", "sentBy", "createdAt"]
+    },
+    "ReferralCodeLookup": {
+      "title": "ReferralCodeLookup",
+      "description": "Maps short msrXXXX referral codes to owner UID without exposing full user profile PII.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "ownerDisplayName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "ownerUid", "ownerDisplayName", "createdAt"]
+    },
+    "ReferralReward": {
+      "title": "ReferralReward",
+      "description": "Referral bonus record credited to referrer on referee's qualifying plan purchase, held for 30 days before unlock.",
+      "type": "object",
+      "properties": {
+        "referrerUid": { "type": "string" },
+        "referrerCode": { "type": "string" },
+        "refereeUid": { "type": "string" },
+        "refereeName": { "type": "string" },
+        "planId": { "type": "string" },
+        "planName": { "type": "string" },
+        "paymentId": { "type": "string" },
+        "bonusInr": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending_hold", "unlocked", "cancelled"] },
+        "unlocksAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referrerUid", "referrerCode", "refereeUid", "refereeName", "planId", "planName", "paymentId", "bonusInr", "status", "unlocksAtMillis", "createdAt"]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "User referral withdrawal request for Gift Card Vouchers (min ₹200) or UPI / Bank Transfer (₹1,000 - ₹50,000), fulfilled by Admin with Gift Voucher Code or UTR Number.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string", "format": "email" },
+        "userName": { "type": "string" },
+        "referralCode": { "type": "string" },
+        "type": { "type": "string", "enum": ["voucher", "upi", "bank"] },
+        "amountInr": { "type": "integer" },
+        "voucherBrand": { "type": "string" },
+        "upiId": { "type": "string" },
+        "bankAccountNumber": { "type": "string" },
+        "ifscCode": { "type": "string" },
+        "accountHolderName": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "processing", "successful", "rejected"] },
+        "voucherCode": { "type": "string" },
+        "utrNumber": { "type": "string" },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "userName", "referralCode", "type", "amountInr", "voucherBrand", "upiId", "bankAccountNumber", "ifscCode", "accountHolderName", "status", "voucherCode", "utrNumber", "adminNote", "createdAt", "updatedAt"]
+    },
+    "PendingSubscriptionReport": {
+      "title": "PendingSubscriptionReport",
+      "description": "User-submitted report when a Razorpay subscription purchase is pending or not yet activated.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string", "format": "email" },
+        "userName": { "type": "string" },
+        "planId": { "type": "string" },
+        "planName": { "type": "string" },
+        "amountPaidInr": { "type": "integer" },
+        "paymentReference": { "type": "string" },
+        "issueNote": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "resolved", "rejected"] },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "userName", "planId", "planName", "amountPaidInr", "paymentReference", "issueNote", "status", "adminNote", "createdAt", "updatedAt"]
+    },
+    "CreditLog": {
+      "title": "CreditLog",
+      "description": "30-day auto-expiring credit deduction and Razorpay subscription log.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["usage", "team_usage", "reset", "topup", "plan_upgrade", "plan_queued", "admin_adjust"] },
+        "delta": { "type": "integer" },
+        "title": { "type": "string" },
+        "modelUsed": { "type": "string" },
+        "amountInr": { "type": "integer" },
+        "paymentId": { "type": "string" },
+        "expiresAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "delta", "title", "modelUsed", "amountInr", "paymentId", "expiresAtMillis", "createdAt"]
+    },
+    "ProjectBackup": {
+      "title": "ProjectBackup",
+      "description": "Cloud backup mirror of local SEO projects for restore on reinstall.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "platform": { "type": "string" },
+        "inputLanguage": { "type": "string" },
+        "outputLanguage": { "type": "string" },
+        "aiEngine": { "type": "string" },
+        "scriptText": { "type": "string" },
+        "titles": { "type": "array" },
+        "description": { "type": "string" },
+        "hashtags": { "type": "array" },
+        "keywords": { "type": "array" },
+        "qualityNote": { "type": "string" },
+        "aspectRatio": { "type": "string" },
+        "favorite": { "type": "boolean" },
+        "versionNumber": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "platform", "inputLanguage", "outputLanguage", "aiEngine", "scriptText", "titles", "description", "hashtags", "keywords", "qualityNote", "aspectRatio", "favorite", "versionNumber", "createdAt", "updatedAt"]
+    },
+    "DeviceBinding": {
+      "title": "DeviceBinding",
+      "description": "Enforces 1 Device = 1 Bound Email with masked email hint.",
+      "type": "object",
+      "properties": {
+        "boundUid": { "type": "string" },
+        "maskedEmail": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "boundAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["boundUid", "maskedEmail", "deviceName", "boundAt"]
+    },
+    "UnbindRequest": {
+      "title": "UnbindRequest",
+      "description": "User-submitted device lock unbind request reviewed in Admin Panel.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "attemptedEmail": { "type": "string", "format": "email" },
+        "problemDescription": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "deviceId", "deviceName", "attemptedEmail", "problemDescription", "status", "createdAt", "updatedAt"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Admin-managed live configuration documents (models, plans, promo, support, cms, api_providers, referral).",
+      "type": "object",
+      "properties": {
+        "configType": { "type": "string", "enum": ["models", "plans", "promo", "support", "cms", "api_providers", "referral"] },
+        "payload": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configType", "payload", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Verified administrator UID registry.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["super_admin", "moderator"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private creator profiles, active & queued subscription plans, referral codes, and device guard."
+    },
+    "/users/{userId}/credit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/CreditLog" },
+      "description": "30-day rolling credit usage and Razorpay plan logs."
+    },
+    "/users/{userId}/project_backups/{projectId}": {
+      "schema": { "$ref": "#/entities/ProjectBackup" },
+      "description": "Cloud backup mirrors of local SEO projects."
+    },
+    "/users/{userId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Per-user notifications delivered in real time from Admin Panel."
+    },
+    "/broadcast_notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/BroadcastNotification" },
+      "description": "Global all-user notifications broadcast live from Admin Panel."
+    },
+    "/referral_codes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeLookup" },
+      "description": "Unique msrXXXX short referral code lookup index."
+    },
+    "/referral_rewards/{rewardId}": {
+      "schema": { "$ref": "#/entities/ReferralReward" },
+      "description": "Referral bonus ledger with 30-day hold before withdrawal unlock."
+    },
+    "/withdrawal_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/WithdrawalRequest" },
+      "description": "Gift Voucher (₹200+) and UPI/Bank (₹1,000–₹50,000) withdrawal queue managed by Admin."
+    },
+    "/pending_subscription_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/PendingSubscriptionReport" },
+      "description": "User reports for pending or unactivated Razorpay subscriptions."
+    },
+    "/device_bindings/{deviceId}": {
+      "schema": { "$ref": "#/entities/DeviceBinding" },
+      "description": "Enforces 1 Device = 1 Bound Email."
+    },
+    "/unbind_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/UnbindRequest" },
+      "description": "Device unbind support tickets."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Live real-time config for MSR models, plans (+ GST & Razorpay key), referral bonuses/download link, help link, promo, and CMS."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Role-based admin authorization lookup collection."
+    }
+  }
+}

@@ -1,0 +1,1240 @@
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require("@firebase/rules-unit-testing");
+const { test, before, after, beforeEach } = require("node:test");
+const fs = require("node:fs");
+const crypto = require("node:crypto");
+
+let testEnv;
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const ALICE_UID = "alice_creator_01";
+const BOB_UID = "bob_creator_02";
+const OWNER_UID = "owner_multimax_01";
+const ADMIN_UID = "admin_user_01";
+const ADMIN_EMAIL = "sakibreza9873@gmail.com";
+
+const [emulatorHost, emulatorPortStr] = (
+  process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
+).split(":");
+const emulatorPort = parseInt(emulatorPortStr, 10);
+
+function sha256(str) {
+  return crypto.createHash("sha256").update(str).digest("hex");
+}
+
+function validUserPayload(uid, email, deviceId, overrides = {}) {
+  const now = new Date(Date.now() - 2000);
+  return {
+    userId: uid,
+    firstName: "Aarav",
+    lastName: "Sharma",
+    age: 22,
+    uniqueUserId: "@aaravcreates",
+    youtubeHandle: "@aaravcreates",
+    email,
+    planId: "free",
+    planName: "Free + Ads",
+    dailyPlanQuota: 3,
+    dailyFreeCredits: 3,
+    paidCredits: 0,
+    lastResetDate: "2026-11-19",
+    activeDeviceId: deviceId,
+    boundDeviceName: "Google Pixel 9",
+    blocked: false,
+    syncEnabled: true,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+before(async () => {
+  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules,
+      host: emulatorHost,
+      port: emulatorPort,
+    },
+  });
+});
+
+after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+beforeEach(async () => {
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
+});
+
+test("Unauthenticated users are blocked from all collections", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  await assertFails(unauth.collection("users").doc(ALICE_UID).get());
+  await assertFails(unauth.collection("device_bindings").doc("dev_123").get());
+  await assertFails(unauth.collection("app_config").doc("models").get());
+  await assertFails(unauth.collection("unbind_requests").get());
+  await assertFails(unauth.collection("team_memberships").doc("inv_1").get());
+});
+
+test("Creator can register free account, edit profile, deduct credits, and is blocked from unverified plan escalation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@gmail.com",
+    email_verified: true,
+  }).firestore();
+
+  const payload = validUserPayload(ALICE_UID, "alice@gmail.com", "dev_alice_01");
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set(payload));
+
+  // Profile Edit Action
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      firstName: "Aarav",
+      lastName: "Verma",
+      age: 23,
+      uniqueUserId: "@aarav_pro",
+      youtubeHandle: "@aarav_pro",
+      syncEnabled: true,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Credit Deduction Action (3 -> 2)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      dailyFreeCredits: 2,
+      paidCredits: 0,
+      lastResetDate: "2026-11-19",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject stacking free credits above 3
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      dailyFreeCredits: 4,
+      paidCredits: 0,
+      lastResetDate: "2026-11-20",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject immutable createdAt mutation & shadow ghost field
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      createdAt: new Date(Date.now() - 100),
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      isAdmin: true,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+
+  // Reject unverified client-side paid plan or paidCredits escalation
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      planId: "creator_monthly",
+      planName: "Creator Plan",
+      dailyFreeCredits: 20,
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      dailyFreeCredits: 2,
+      paidCredits: 200,
+      lastResetDate: "2026-11-19",
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+});
+
+test("Paid creator daily reset caps cleanly per plan and allows expiry downgrade to free", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("users").doc(ALICE_UID).set(
+      validUserPayload(ALICE_UID, "alice@gmail.com", "dev_alice_01", {
+        planId: "creator_monthly",
+        planName: "Creator Plan",
+        dailyPlanQuota: 20,
+        dailyFreeCredits: 4,
+        paidCredits: 10,
+      })
+    );
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@gmail.com",
+    email_verified: true,
+  }).firestore();
+
+  // Midnight reset up to Creator quota (20) — NOT 23
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      dailyFreeCredits: 20,
+      paidCredits: 10,
+      lastResetDate: "2026-11-20",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject stacking +3 free credits onto Creator Plan (23 > 20)
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      dailyFreeCredits: 23,
+      paidCredits: 10,
+      lastResetDate: "2026-11-20",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Expired plan downgrade back to free succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      planId: "free",
+      planName: "Free + Ads",
+      dailyPlanQuota: 3,
+      dailyFreeCredits: 3,
+      paidCredits: 0,
+      lastResetDate: "2026-12-30",
+      planExpiresAt: null,
+      paidCreditsExpiresAt: null,
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+});
+
+test("Multi-Max Team: owner invites up to limit, member activates, logs usage within cap, owner toggles/limits, member detaches", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(OWNER_UID).set(
+      validUserPayload(OWNER_UID, "owner@studio.in", "dev_owner_01", {
+        firstName: "Rohan",
+        lastName: "Verma",
+        planId: "multi_max",
+        planName: "Multi-Max Team",
+        dailyPlanQuota: 1200,
+        dailyFreeCredits: 1200,
+      })
+    );
+    await db.collection("users").doc(BOB_UID).set(
+      validUserPayload(BOB_UID, "bob@gmail.com", "dev_bob_01", {
+        firstName: "Bob",
+      })
+    );
+  });
+
+  const ownerDb = testEnv.authenticatedContext(OWNER_UID, {
+    email: "owner@studio.in",
+    email_verified: true,
+  }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob@gmail.com",
+    email_verified: true,
+  }).firestore();
+
+  const passcodeHash = sha256("teamPass#99");
+  const membershipId = "inv_" + sha256("bob@gmail.com:" + passcodeHash).slice(0, 28);
+  const now = new Date(Date.now() - 2000);
+
+  // Non-Multi-Max user (Bob) CANNOT create a team invite
+  await assertFails(
+    bobDb.collection("team_memberships").doc("inv_fake").set({
+      ownerUid: BOB_UID,
+      ownerName: "Bob",
+      ownerEmail: "bob@gmail.com",
+      ownerInitials: "BO",
+      memberEmail: "alice@gmail.com",
+      memberUid: "",
+      memberName: "Alice",
+      passcodeHash,
+      creditLimit: 50,
+      creditsUsed: 0,
+      active: true,
+      status: "invited",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Multi-Max owner creates invite cleanly
+  await assertSucceeds(
+    ownerDb.collection("team_memberships").doc(membershipId).set({
+      ownerUid: OWNER_UID,
+      ownerName: "Rohan Verma",
+      ownerEmail: "owner@studio.in",
+      ownerInitials: "RV",
+      memberEmail: "bob@gmail.com",
+      memberUid: "",
+      memberName: "Bob",
+      passcodeHash,
+      creditLimit: 25,
+      creditsUsed: 0,
+      active: true,
+      status: "invited",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Member (Bob) activates invite and links his profile
+  await assertSucceeds(
+    bobDb.collection("team_memberships").doc(membershipId).update({
+      memberUid: BOB_UID,
+      memberName: "Bob Creator",
+      status: "active",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).update({
+      teamOwnerUid: OWNER_UID,
+      teamOwnerInitials: "RV",
+      teamOwnerName: "Rohan Verma",
+      teamOwnerEmail: "owner@studio.in",
+      teamMembershipId: membershipId,
+      teamCreditLimit: 25,
+      teamCreditsUsed: 0,
+      teamAccessActive: true,
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+
+  // Active member uses 10 credits within 25 cap
+  await assertSucceeds(
+    bobDb.collection("team_memberships").doc(membershipId).update({
+      creditsUsed: 10,
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).collection("credit_logs").doc("tlog_1").set({
+      userId: BOB_UID,
+      type: "team_usage",
+      delta: -10,
+      title: "Team Studio Generation (RV)",
+      modelUsed: "MSR Pro",
+      amountInr: 0,
+      paymentId: "",
+      expiresAtMillis: Date.now() + 30 * 86400000,
+      createdAt: new Date(Date.now() - 750),
+    })
+  );
+
+  // Member CANNOT exceed creditLimit or tamper creditLimit
+  await assertFails(
+    bobDb.collection("team_memberships").doc(membershipId).update({
+      creditsUsed: 26,
+      updatedAt: new Date(Date.now() - 700),
+    })
+  );
+  await assertFails(
+    bobDb.collection("team_memberships").doc(membershipId).update({
+      creditLimit: 500,
+      updatedAt: new Date(Date.now() - 700),
+    })
+  );
+
+  // Owner updates custom credit limit and pauses/reactivates member
+  await assertSucceeds(
+    ownerDb.collection("team_memberships").doc(membershipId).update({
+      creditLimit: 40,
+      active: false,
+      status: "deactivated",
+      updatedAt: new Date(Date.now() - 600),
+    })
+  );
+
+  // While deactivated, member CANNOT spend credits
+  await assertFails(
+    bobDb.collection("team_memberships").doc(membershipId).update({
+      creditsUsed: 12,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Member self-detaches cleanly to buy own plan
+  await assertSucceeds(
+    bobDb.collection("team_memberships").doc(membershipId).update({
+      active: false,
+      status: "detached",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).update({
+      teamOwnerUid: "",
+      teamOwnerInitials: "",
+      teamOwnerName: "",
+      teamOwnerEmail: "",
+      teamMembershipId: "",
+      teamCreditLimit: 0,
+      teamCreditsUsed: 0,
+      teamAccessActive: false,
+      updatedAt: new Date(Date.now() - 350),
+    })
+  );
+});
+
+test("Cross-user isolation: Bob cannot read or mutate Alice's profile or subcollections", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID, "alice@gmail.com", "dev_alice_01"));
+    await db.collection("users").doc(ALICE_UID).collection("credit_logs").doc("log_1").set({
+      userId: ALICE_UID,
+      type: "usage",
+      delta: -1,
+      title: "Studio Generation",
+      modelUsed: "MSR Flash",
+      amountInr: 0,
+      paymentId: "",
+      expiresAtMillis: Date.now() + 30 * 86400000,
+      createdAt: new Date(Date.now() - 2000),
+    });
+  });
+
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob@gmail.com",
+    email_verified: true,
+  }).firestore();
+
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(bobDb.collection("users").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).update({
+    firstName: "Hacked",
+    updatedAt: new Date(Date.now() - 1000),
+  }));
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("credit_logs").get());
+});
+
+test("Owner can write/list/delete 30-day credit_logs and project_backups subcollections, but cannot forge topup logs", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("credit_logs").doc("log_a").set({
+      userId: ALICE_UID,
+      type: "usage",
+      delta: -1,
+      title: "Generated SEO Pack",
+      modelUsed: "MSR Flash",
+      amountInr: 0,
+      paymentId: "",
+      expiresAtMillis: Date.now() + 30 * 86400000,
+      createdAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("credit_logs").doc("log_forged").set({
+      userId: ALICE_UID,
+      type: "topup",
+      delta: 500,
+      title: "Fake Topup",
+      modelUsed: "Razorpay",
+      amountInr: 0,
+      paymentId: "pay_fake",
+      expiresAtMillis: Date.now() + 30 * 86400000,
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("credit_logs").get()
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("project_backups").doc("proj_1").set({
+      userId: ALICE_UID,
+      title: "How to Edit Reels Fast",
+      platform: "Instagram Reels",
+      inputLanguage: "Auto-Detect",
+      outputLanguage: "English",
+      aiEngine: "MSR Flash",
+      scriptText: "Quick 3-step Reels editing tutorial...",
+      titles: ["Edit Reels 2x Faster"],
+      description: "Clean workflow for mobile creators.",
+      hashtags: ["#reels", "#videoediting"],
+      keywords: ["reels editing", "mobile video"],
+      qualityNote: "High script alignment.",
+      aspectRatio: "9:16",
+      favorite: true,
+      versionNumber: 1,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("project_backups").get()
+  );
+});
+
+test("Device bindings & unbind requests enforce 1-device ownership and admin resolution", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    aliceDb.collection("device_bindings").doc("dev_shared_phone").set({
+      boundUid: ALICE_UID,
+      maskedEmail: "al***@gmail.com",
+      deviceName: "Samsung Galaxy S25",
+      boundAt: now,
+    })
+  );
+
+  await assertSucceeds(bobDb.collection("device_bindings").doc("dev_shared_phone").get());
+  await assertFails(
+    bobDb.collection("device_bindings").doc("dev_shared_phone").update({
+      boundUid: BOB_UID,
+      maskedEmail: "bo***@gmail.com",
+      deviceName: "Samsung Galaxy S25",
+    })
+  );
+  await assertFails(bobDb.collection("device_bindings").doc("dev_shared_phone").delete());
+
+  await assertSucceeds(
+    bobDb.collection("unbind_requests").doc("req_01").set({
+      userId: BOB_UID,
+      deviceId: "dev_shared_phone",
+      deviceName: "Samsung Galaxy S25",
+      attemptedEmail: "bob@gmail.com",
+      problemDescription: "Bought this used phone, please unbind.",
+      status: "pending",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("unbind_requests").where("userId", "==", BOB_UID).get()
+  );
+  await assertFails(bobDb.collection("unbind_requests").get());
+
+  const spoofedAdminDb = testEnv.authenticatedContext("spoof_uid", {
+    email: ADMIN_EMAIL,
+    email_verified: false,
+  }).firestore();
+  await assertFails(spoofedAdminDb.collection("users").get());
+  await assertFails(spoofedAdminDb.collection("device_bindings").doc("dev_shared_phone").delete());
+
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  await assertSucceeds(adminDb.collection("unbind_requests").get());
+  await assertSucceeds(
+    adminDb.collection("unbind_requests").doc("req_01").update({
+      status: "approved",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(adminDb.collection("device_bindings").doc("dev_shared_phone").delete());
+  await assertSucceeds(
+    adminDb.collection("app_config").doc("support").set({
+      configType: "support",
+      payload: { supportUrl: "https://minesaf.in/support", supportEmail: "support@minesaf.in" },
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  await assertSucceeds(aliceDb.collection("app_config").doc("support").get());
+  await assertFails(
+    aliceDb.collection("app_config").doc("support").update({
+      payload: { supportUrl: "https://evil.example" },
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+});
+
+test("Razorpay secrets are admin-only, audit logs are immutable, and payment_records block client forgery", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    adminDb.collection("admin_secrets").doc("razorpay").set({
+      secretType: "razorpay",
+      mode: "test",
+      keyId: "rzp_test_1234567890",
+      keySecret: "super_secret_razorpay_key",
+      webhookSecret: "whsec_minesaf_verify_01",
+      updatedBy: ADMIN_EMAIL,
+      updatedAt: now,
+    })
+  );
+
+  await assertFails(aliceDb.collection("admin_secrets").doc("razorpay").get());
+  await assertFails(aliceDb.collection("admin_secrets").get());
+  await assertFails(
+    aliceDb.collection("admin_secrets").doc("razorpay").update({
+      keySecret: "stolen",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("admin_audit_logs").doc("audit_01").set({
+      action: "update_razorpay_settings",
+      adminUid: ADMIN_UID,
+      adminEmail: ADMIN_EMAIL,
+      mode: "test",
+      keyIdMasked: "rzp_test_***7890",
+      hasKeySecret: true,
+      hasWebhookSecret: true,
+      summary: "Updated Razorpay Test Mode settings and plans",
+      createdAt: now,
+    })
+  );
+  await assertFails(aliceDb.collection("admin_audit_logs").get());
+  await assertFails(
+    adminDb.collection("admin_audit_logs").doc("audit_01").update({
+      summary: "tampered",
+    })
+  );
+  await assertFails(adminDb.collection("admin_audit_logs").doc("audit_01").delete());
+
+  // Regular client CANNOT forge verified payment_records
+  await assertFails(
+    aliceDb.collection("payment_records").doc("pay_rzp_forged").set({
+      paymentId: "pay_rzp_forged",
+      orderId: "order_rzp_forged",
+      userId: ALICE_UID,
+      planId: "creator_monthly",
+      planName: "Creator Plan",
+      amountInr: 199,
+      creditsGranted: 20,
+      mode: "test",
+      verificationMethod: "server_hmac",
+      createdAt: now,
+    })
+  );
+
+  // Admin/Server creates verified payment_record once; update/delete denied (idempotent)
+  await assertSucceeds(
+    adminDb.collection("payment_records").doc("pay_rzp_001").set({
+      paymentId: "pay_rzp_001",
+      orderId: "order_rzp_001",
+      userId: ALICE_UID,
+      planId: "creator_monthly",
+      planName: "Creator Plan",
+      amountInr: 199,
+      creditsGranted: 20,
+      mode: "test",
+      verificationMethod: "server_hmac",
+      createdAt: now,
+    })
+  );
+  await assertFails(
+    adminDb.collection("payment_records").doc("pay_rzp_001").update({
+      creditsGranted: 9999,
+    })
+  );
+  await assertFails(adminDb.collection("payment_records").doc("pay_rzp_001").delete());
+});
+
+test("AI provider API key vault is admin-only, app_config/api_providers is readable by signed-in users, and project_backups accepts lightweight Drive refs", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  // Admin stores Text/SEO, Thumbnail, and Extraction API keys in admin-only vault
+  await assertSucceeds(
+    adminDb.collection("admin_secrets").doc("ai_providers").set({
+      secretType: "ai_providers",
+      textProvider: "gemini",
+      textApiKey: "AIzaSyExampleServerTextKey",
+      thumbnailProvider: "gemini",
+      thumbnailApiKey: "AIzaSyExampleServerThumbKey",
+      extractionProvider: "gemini",
+      extractionEndpoint: "https://extract.minesaf.in/v1/transcribe",
+      extractionApiKey: "extract_secret_token_01",
+      updatedBy: ADMIN_EMAIL,
+      updatedAt: now,
+    })
+  );
+
+  // Regular creators NEVER read or mutate admin_secrets/ai_providers
+  await assertFails(aliceDb.collection("admin_secrets").doc("ai_providers").get());
+  await assertFails(
+    aliceDb.collection("admin_secrets").doc("ai_providers").update({
+      textApiKey: "stolen",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Admin publishes public non-secret routing config to app_config/api_providers
+  await assertSucceeds(
+    adminDb.collection("app_config").doc("api_providers").set({
+      configType: "api_providers",
+      payload: {
+        backendBaseUrl: "https://api.minesaf.in",
+        useServerTextApi: true,
+        useServerThumbnailApi: true,
+        useServerExtractionApi: true,
+        googleDriveSyncEnabled: true,
+      },
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("app_config").doc("api_providers").get());
+  await assertFails(
+    aliceDb.collection("app_config").doc("api_providers").update({
+      payload: { backendBaseUrl: "https://evil.example" },
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Creator stores lightweight Google Drive file reference in project_backups (no binary media)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("project_backups").doc("proj_drive_1").set({
+      userId: ALICE_UID,
+      title: "YouTube SEO Checklist",
+      platform: "YouTube Long",
+      inputLanguage: "Auto-Detect",
+      outputLanguage: "English",
+      aiEngine: "MSR Pro",
+      scriptText: "How to optimize titles and thumbnails cleanly...",
+      titles: ["YouTube SEO Checklist 2026"],
+      description: "Clean workflow.",
+      hashtags: ["#youtube"],
+      keywords: ["youtube seo"],
+      qualityNote: "Strong alignment",
+      aspectRatio: "16:9",
+      driveFileId: "1A2B3C4D5E6F_drive_file_id",
+      driveWebViewLink: "https://drive.google.com/file/d/1A2B3C4D5E6F_drive_file_id/view",
+      favorite: false,
+      versionNumber: 1,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});
+
+test("Multi-Max Access ID & Secret Code: locked to Multi-Max owners, verifies hash on join, blocks deactivated self-reactivation", async () => {
+  const now = new Date(Date.now() - 2000);
+  const accessId = "MM-STUDIO1";
+  const secretCodeHash = "b".repeat(64);
+  const wrongHash = "c".repeat(64);
+  const membershipId = `tm_${ALICE_UID}_${BOB_UID}`;
+
+  // Seed Alice (Multi-Max owner), Bob (Free user)
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      ...validUserPayload(ALICE_UID, "alice@gmail.com", "dev_alice_mm"),
+      planId: "multi_max",
+      planName: "Multi-Max Team",
+      dailyPlanQuota: 1200,
+      dailyFreeCredits: 1200,
+    });
+    await db.collection("users").doc(BOB_UID).set(validUserPayload(BOB_UID, "bob@gmail.com", "dev_bob_mm"));
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@gmail.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@gmail.com", email_verified: true }).firestore();
+
+  // Free user Bob CANNOT create a team_access_codes entry or set teamAccessId on his profile
+  await assertFails(
+    bobDb.collection("team_access_codes").doc("MM-FAKE01").set({
+      accessId: "MM-FAKE01",
+      ownerUid: BOB_UID,
+      ownerName: "Bob",
+      ownerEmail: "bob@gmail.com",
+      ownerInitials: "BO",
+      secretCodeHash,
+      defaultMemberLimit: 100,
+      maxMembers: 20,
+      memberCount: 0,
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).update({
+      teamAccessId: "MM-FAKE01",
+      teamSecretCode: "secret123",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Multi-Max owner Alice creates team_access_codes doc and saves her own private teamAccessId/teamSecretCode
+  await assertSucceeds(
+    aliceDb.collection("team_access_codes").doc(accessId).set({
+      accessId,
+      ownerUid: ALICE_UID,
+      ownerName: "Alice Creator",
+      ownerEmail: "alice@gmail.com",
+      ownerInitials: "AC",
+      secretCodeHash,
+      defaultMemberLimit: 100,
+      maxMembers: 20,
+      memberCount: 0,
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      teamAccessId: accessId,
+      teamSecretCode: "MySecret99",
+      updatedAt: new Date(Date.now() - 1500),
+    })
+  );
+
+  // Bob CANNOT join with wrong secretCodeHash or forged creditLimit
+  await assertFails(
+    bobDb.collection("team_memberships").doc(membershipId).set({
+      ownerUid: ALICE_UID,
+      ownerName: "Alice Creator",
+      ownerEmail: "alice@gmail.com",
+      ownerInitials: "AC",
+      accessId,
+      memberEmail: "bob@gmail.com",
+      memberUid: BOB_UID,
+      memberName: "Bob",
+      passcodeHash: wrongHash,
+      creditLimit: 100,
+      creditsUsed: 0,
+      active: true,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("team_memberships").doc(membershipId).set({
+      ownerUid: ALICE_UID,
+      ownerName: "Alice Creator",
+      ownerEmail: "alice@gmail.com",
+      ownerInitials: "AC",
+      accessId,
+      memberEmail: "bob@gmail.com",
+      memberUid: BOB_UID,
+      memberName: "Bob",
+      passcodeHash: secretCodeHash,
+      creditLimit: 9999,
+      creditsUsed: 0,
+      active: true,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Bob joins with matching Access ID + Secret Code hash and default limit (100)
+  await assertSucceeds(
+    bobDb.collection("team_memberships").doc(membershipId).set({
+      ownerUid: ALICE_UID,
+      ownerName: "Alice Creator",
+      ownerEmail: "alice@gmail.com",
+      ownerInitials: "AC",
+      accessId,
+      memberEmail: "bob@gmail.com",
+      memberUid: BOB_UID,
+      memberName: "Bob",
+      passcodeHash: secretCodeHash,
+      creditLimit: 100,
+      creditsUsed: 0,
+      active: true,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("team_access_codes").doc(accessId).update({
+      memberCount: 1,
+      updatedAt: new Date(Date.now() - 1200),
+    })
+  );
+
+  // Bob detaches / leaves team cleanly and decrements memberCount
+  await assertSucceeds(
+    bobDb.collection("team_memberships").doc(membershipId).update({
+      active: false,
+      status: "detached",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("team_access_codes").doc(accessId).update({
+      memberCount: 0,
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+
+  // Detached Bob CAN re-join with valid Access ID + matching hash
+  await assertSucceeds(
+    bobDb.collection("team_memberships").doc(membershipId).update({
+      accessId,
+      passcodeHash: secretCodeHash,
+      memberName: "Bob",
+      active: true,
+      status: "active",
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+
+  // Owner Alice deactivates Bob
+  await assertSucceeds(
+    aliceDb.collection("team_memberships").doc(membershipId).update({
+      active: false,
+      status: "deactivated",
+      updatedAt: new Date(Date.now() - 700),
+    })
+  );
+
+  // Owner-deactivated Bob CANNOT self-reactivate even with valid code hash
+  await assertFails(
+    bobDb.collection("team_memberships").doc(membershipId).update({
+      accessId,
+      passcodeHash: secretCodeHash,
+      memberName: "Bob",
+      active: true,
+      status: "active",
+      updatedAt: new Date(Date.now() - 600),
+    })
+  );
+});
+
+test("v2.1.0 Subscriptions, Plan Queueing, Referral Codes, 30-day Rewards, Withdrawals, Pending Reports & Notifications", async () => {
+  const now = new Date(Date.now() - 2000);
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@gmail.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@gmail.com", email_verified: true }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+
+  // Alice and Bob create accounts with auto-generated msrXXXX referral codes
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(
+      validUserPayload(ALICE_UID, "alice@gmail.com", "dev_alice_ref", {
+        referralCode: "msr9826",
+        referredByCode: "",
+        referredByUid: "",
+        referralBlocked: false,
+        queuedPlans: [],
+      })
+    )
+  );
+  await assertSucceeds(
+    aliceDb.collection("referral_codes").doc("msr9826").set({
+      code: "msr9826",
+      ownerUid: ALICE_UID,
+      ownerDisplayName: "Aarav Sharma",
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).set(
+      validUserPayload(BOB_UID, "bob@gmail.com", "dev_bob_ref", {
+        referralCode: "msr4102",
+        referredByCode: "",
+        referredByUid: "",
+        referralBlocked: false,
+        queuedPlans: [],
+      })
+    )
+  );
+
+  // Bob claims Alice's referral code manually once
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).update({
+      referredByCode: "msr9826",
+      referredByUid: ALICE_UID,
+      updatedAt: new Date(Date.now() - 1500),
+    })
+  );
+
+  // Bob cannot self-refer or overwrite claimed referral code
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).update({
+      referredByCode: "msr4102",
+      referredByUid: BOB_UID,
+      updatedAt: new Date(Date.now() - 1400),
+    })
+  );
+
+  // Bob activates 15-day plan with verified Razorpay payment ID, then queues 1-month plan
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).update({
+      planId: "plan_15d",
+      planName: "15-Day Starter",
+      dailyPlanQuota: 20,
+      dailyFreeCredits: 20,
+      planExpiresAt: new Date(Date.now() + 15 * 86400000),
+      queuedPlans: [],
+      lastPaymentId: "pay_RzpStarter001",
+      lastResetDate: "2026-11-28",
+      updatedAt: new Date(Date.now() - 1300),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).update({
+      planId: "plan_15d",
+      planName: "15-Day Starter",
+      dailyPlanQuota: 20,
+      dailyFreeCredits: 20,
+      planExpiresAt: new Date(Date.now() + 15 * 86400000),
+      queuedPlans: [
+        {
+          planId: "plan_1m",
+          planName: "1-Month Creator",
+          durationDays: 30,
+          dailyCredits: 40,
+          paymentId: "pay_RzpMonthly002",
+          amountInr: 176,
+          queuedAtMillis: Date.now() - 1250,
+        },
+      ],
+      lastPaymentId: "pay_RzpMonthly002",
+      lastResetDate: "2026-11-28",
+      updatedAt: new Date(Date.now() - 1200),
+    })
+  );
+
+  // Referral reward created in 30-day hold status for Alice when Bob buys 1-month plan
+  await assertSucceeds(
+    bobDb.collection("referral_rewards").doc("rew_001").set({
+      referrerUid: ALICE_UID,
+      referrerCode: "msr9826",
+      refereeUid: BOB_UID,
+      refereeName: "Bob Creator",
+      planId: "plan_1m",
+      planName: "1-Month Creator",
+      paymentId: "pay_RzpMonthly002",
+      bonusInr: 29,
+      status: "pending_hold",
+      unlocksAtMillis: Date.now() + 30 * 86400000,
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("referral_rewards").where("referrerUid", "==", ALICE_UID).get());
+
+  // Withdrawal validation: voucher below ₹200 fails, ₹250 Flipkart succeeds; UPI below ₹1000 fails, ₹1500 succeeds
+  await assertFails(
+    aliceDb.collection("withdrawal_requests").doc("wd_low_voucher").set({
+      userId: ALICE_UID,
+      userEmail: "alice@gmail.com",
+      userName: "Aarav Sharma",
+      referralCode: "msr9826",
+      type: "voucher",
+      amountInr: 150,
+      voucherBrand: "Flipkart",
+      upiId: "",
+      bankAccountNumber: "",
+      ifscCode: "",
+      accountHolderName: "",
+      status: "pending",
+      voucherCode: "",
+      utrNumber: "",
+      adminNote: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("withdrawal_requests").doc("wd_voucher_ok").set({
+      userId: ALICE_UID,
+      userEmail: "alice@gmail.com",
+      userName: "Aarav Sharma",
+      referralCode: "msr9826",
+      type: "voucher",
+      amountInr: 250,
+      voucherBrand: "Amazon",
+      upiId: "",
+      bankAccountNumber: "",
+      ifscCode: "",
+      accountHolderName: "",
+      status: "pending",
+      voucherCode: "",
+      utrNumber: "",
+      adminNote: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("withdrawal_requests").doc("wd_low_upi").set({
+      userId: ALICE_UID,
+      userEmail: "alice@gmail.com",
+      userName: "Aarav Sharma",
+      referralCode: "msr9826",
+      type: "upi",
+      amountInr: 500,
+      voucherBrand: "",
+      upiId: "alice@okaxis",
+      bankAccountNumber: "",
+      ifscCode: "",
+      accountHolderName: "",
+      status: "pending",
+      voucherCode: "",
+      utrNumber: "",
+      adminNote: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("withdrawal_requests").doc("wd_upi_ok").set({
+      userId: ALICE_UID,
+      userEmail: "alice@gmail.com",
+      userName: "Aarav Sharma",
+      referralCode: "msr9826",
+      type: "upi",
+      amountInr: 1500,
+      voucherBrand: "",
+      upiId: "alice@okaxis",
+      bankAccountNumber: "",
+      ifscCode: "",
+      accountHolderName: "",
+      status: "pending",
+      voucherCode: "",
+      utrNumber: "",
+      adminNote: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Alice CANNOT self-approve her withdrawal; Admin CAN mark successful with Voucher Code / UTR
+  await assertFails(
+    aliceDb.collection("withdrawal_requests").doc("wd_voucher_ok").update({
+      status: "successful",
+      voucherCode: "FAKE-CODE",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("withdrawal_requests").doc("wd_voucher_ok").update({
+      status: "successful",
+      voucherCode: "AMZN-9921-ABCD",
+      adminNote: "Voucher issued",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("withdrawal_requests").doc("wd_upi_ok").update({
+      status: "successful",
+      utrNumber: "UTR419283746501",
+      adminNote: "Paid via UPI",
+      updatedAt: new Date(Date.now() - 350),
+    })
+  );
+
+  // Pending subscription report: Bob submits, Admin resolves
+  await assertSucceeds(
+    bobDb.collection("pending_subscription_reports").doc("rep_001").set({
+      userId: BOB_UID,
+      userEmail: "bob@gmail.com",
+      userName: "Bob Creator",
+      planId: "plan_3m",
+      planName: "3-Month Pro",
+      amountPaidInr: 353,
+      paymentReference: "pay_PendingRef123",
+      issueNote: "Amount debited via UPI but plan not activated yet.",
+      status: "pending",
+      adminNote: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("pending_subscription_reports").doc("rep_001").update({
+      status: "resolved",
+      adminNote: "Verified and activated 3-Month plan.",
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+
+  // Notifications: Admin sends targeted + broadcast; Alice reads & marks read; Alice cannot send broadcast
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).collection("notifications").doc("notif_1").set({
+      title: "Withdrawal Completed",
+      message: "Your Amazon voucher code is ready.",
+      category: "withdrawal",
+      actionUrl: "",
+      read: false,
+      sentBy: ADMIN_EMAIL,
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("notifications").doc("notif_1").update({
+      read: true,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("broadcast_notifications").doc("bcast_1").set({
+      title: "Minesaf AI v2.1 Live",
+      message: "Plan queueing and Referral rewards are now active!",
+      category: "general",
+      actionUrl: "https://minesaf.in/help",
+      sentBy: ADMIN_EMAIL,
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("broadcast_notifications").get());
+  await assertFails(
+    aliceDb.collection("broadcast_notifications").doc("bcast_fake").set({
+      title: "Fake",
+      message: "Spoof",
+      category: "alert",
+      sentBy: "alice@gmail.com",
+      createdAt: now,
+    })
+  );
+
+  // Referral config readable by users, writable only by Admin
+  await assertSucceeds(
+    adminDb.collection("app_config").doc("referral").set({
+      configType: "referral",
+      payload: {
+        globalEnabled: true,
+        downloadPageUrl: "https://minesaf.in/download",
+        bonus1MonthInr: 29,
+        bonus3MonthInr: 99,
+        bonus1YearInr: 189,
+      },
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("app_config").doc("referral").get());
+  await assertFails(
+    aliceDb.collection("app_config").doc("referral").update({
+      payload: { globalEnabled: false },
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
+});
+
+
+

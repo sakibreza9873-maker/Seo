@@ -1,0 +1,1072 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Security Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAccessId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 32 && id.matches('^[A-Z0-9_\\-]+$');
+    }
+
+    function isValidReferralCode(code) {
+      return code is string && code.matches('^msr[0-9]{4,6}$');
+    }
+
+    function isValidRazorpayPaymentId(payId) {
+      return payId is string && payId.size() >= 6 && payId.size() <= 100 && payId.matches('^pay_[a-zA-Z0-9]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'sakibreza9873@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    function maxDailyQuotaForPlan(planId) {
+      return planId == 'multi_max' ? 1200
+        : (planId == 'plan_1y' ? 500
+        : (planId == 'plan_3m' ? 200
+        : (planId == 'plan_1m' ? 100
+        : (planId == 'plan_15d' ? 60
+        : (planId == 'pro_yearly' ? 160
+        : (planId == 'quarterly_pro' ? 51
+        : (planId == 'quarterly_lite' ? 25
+        : (planId == 'creator_monthly' ? 20
+        : (planId == 'starter_monthly' ? 13 : 3)))))))));
+    }
+
+    function isUserActiveAndNotReferralBlocked(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid)) &&
+             get(/databases/$(database)/documents/users/$(uid)).data.blocked == false &&
+             (!('referralBlocked' in get(/databases/$(database)/documents/users/$(uid)).data) ||
+              get(/databases/$(database)/documents/users/$(uid)).data.referralBlocked == false);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 60 &&
+             data.lastName is string && data.lastName.size() <= 60 &&
+             data.age is int && data.age >= 13 && data.age <= 120 &&
+             data.uniqueUserId is string && data.uniqueUserId.size() >= 2 && data.uniqueUserId.size() <= 50 &&
+             (!('youtubeHandle' in data) || data.youtubeHandle == null || (data.youtubeHandle is string && data.youtubeHandle.size() <= 60)) &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+             data.planId in [
+               'free', 'plan_15d', 'plan_1m', 'plan_3m', 'plan_1y',
+               'starter_monthly', 'creator_monthly', 'quarterly_lite',
+               'quarterly_pro', 'pro_yearly', 'multi_max',
+               'pro_monthly', 'pro_quarterly', 'pro_half_yearly'
+             ] &&
+             data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
+             (!('dailyPlanQuota' in data) || (data.dailyPlanQuota is int && data.dailyPlanQuota >= 3 && data.dailyPlanQuota <= 2000)) &&
+             data.dailyFreeCredits is int && data.dailyFreeCredits >= 0 && data.dailyFreeCredits <= 2000 &&
+             data.paidCredits is int && data.paidCredits >= 0 && data.paidCredits <= 100000 &&
+             data.lastResetDate is string && data.lastResetDate.size() == 10 &&
+             (!('planExpiresAt' in data) || data.planExpiresAt == null || data.planExpiresAt is timestamp) &&
+             (!('paidCreditsExpiresAt' in data) || data.paidCreditsExpiresAt == null || data.paidCreditsExpiresAt is timestamp) &&
+             (!('queuedPlans' in data) || (data.queuedPlans is list && data.queuedPlans.size() <= 10)) &&
+             (!('lastPaymentId' in data) || (data.lastPaymentId is string && data.lastPaymentId.size() <= 128)) &&
+             (!('referralCode' in data) || data.referralCode == '' || isValidReferralCode(data.referralCode)) &&
+             (!('referredByCode' in data) || data.referredByCode == '' || isValidReferralCode(data.referredByCode)) &&
+             (!('referredByUid' in data) || (data.referredByUid is string && data.referredByUid.size() <= 128)) &&
+             (!('referralBlocked' in data) || data.referralBlocked is bool) &&
+             (!('teamOwnerUid' in data) || (data.teamOwnerUid is string && data.teamOwnerUid.size() <= 128)) &&
+             (!('teamOwnerInitials' in data) || (data.teamOwnerInitials is string && data.teamOwnerInitials.size() <= 4)) &&
+             (!('teamOwnerName' in data) || (data.teamOwnerName is string && data.teamOwnerName.size() <= 80)) &&
+             (!('teamOwnerEmail' in data) || (data.teamOwnerEmail is string && data.teamOwnerEmail.size() <= 120)) &&
+             (!('teamMembershipId' in data) || (data.teamMembershipId is string && data.teamMembershipId.size() <= 128)) &&
+             (!('teamCreditLimit' in data) || (data.teamCreditLimit is int && data.teamCreditLimit >= 0 && data.teamCreditLimit <= 100000)) &&
+             (!('teamCreditsUsed' in data) || (data.teamCreditsUsed is int && data.teamCreditsUsed >= 0 && data.teamCreditsUsed <= 100000)) &&
+             (!('teamAccessActive' in data) || data.teamAccessActive is bool) &&
+             (!('teamAccessId' in data) || (data.teamAccessId is string && data.teamAccessId.size() <= 32)) &&
+             (!('teamSecretCode' in data) || (data.teamSecretCode is string && data.teamSecretCode.size() <= 40)) &&
+             data.activeDeviceId is string && data.activeDeviceId.size() >= 1 && data.activeDeviceId.size() <= 128 &&
+             data.boundDeviceName is string && data.boundDeviceName.size() >= 1 && data.boundDeviceName.size() <= 120 &&
+             data.blocked is bool &&
+             data.syncEnabled is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTeamMembership(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+             data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 120 &&
+             data.ownerInitials is string && data.ownerInitials.size() >= 1 && data.ownerInitials.size() <= 4 &&
+             (!('accessId' in data) || (data.accessId is string && data.accessId.size() <= 32)) &&
+             data.memberEmail is string && data.memberEmail.size() >= 3 && data.memberEmail.size() <= 120 &&
+             data.memberUid is string && data.memberUid.size() <= 128 &&
+             data.memberName is string && data.memberName.size() <= 80 &&
+             data.passcodeHash is string && data.passcodeHash.size() == 64 &&
+             data.creditLimit is int && data.creditLimit >= 1 && data.creditLimit <= 50000 &&
+             data.creditsUsed is int && data.creditsUsed >= 0 && data.creditsUsed <= 50000 &&
+             data.active is bool &&
+             data.status in ['invited', 'active', 'deactivated', 'detached'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTeamAccessCode(data) {
+      return isValidAccessId(data.accessId) &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+             data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 120 &&
+             data.ownerInitials is string && data.ownerInitials.size() >= 1 && data.ownerInitials.size() <= 4 &&
+             data.secretCodeHash is string && data.secretCodeHash.size() == 64 &&
+             data.defaultMemberLimit is int && data.defaultMemberLimit >= 1 && data.defaultMemberLimit <= 50000 &&
+             data.maxMembers is int && data.maxMembers >= 1 && data.maxMembers <= 20 &&
+             data.memberCount is int && data.memberCount >= 0 && data.memberCount <= 20 &&
+             data.active is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCreditLog(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.type in ['usage', 'team_usage', 'reset', 'topup', 'plan_upgrade', 'plan_queued', 'admin_adjust'] &&
+             data.delta is int && data.delta >= -2000 && data.delta <= 100000 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.modelUsed is string && data.modelUsed.size() <= 60 &&
+             data.amountInr is int && data.amountInr >= 0 && data.amountInr <= 1000000 &&
+             data.paymentId is string && data.paymentId.size() <= 100 &&
+             data.expiresAtMillis is int && data.expiresAtMillis > 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidProjectBackup(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() <= 200 &&
+             data.platform is string && data.platform.size() >= 1 && data.platform.size() <= 40 &&
+             data.inputLanguage is string && data.inputLanguage.size() >= 1 && data.inputLanguage.size() <= 40 &&
+             data.outputLanguage is string && data.outputLanguage.size() >= 1 && data.outputLanguage.size() <= 40 &&
+             data.aiEngine is string && data.aiEngine.size() >= 1 && data.aiEngine.size() <= 50 &&
+             data.scriptText is string && data.scriptText.size() <= 25000 &&
+             data.titles is list && data.titles.size() <= 10 && (data.titles.size() == 0 || data.titles[0] is string) &&
+             data.description is string && data.description.size() <= 10000 &&
+             data.hashtags is list && data.hashtags.size() <= 40 && (data.hashtags.size() == 0 || data.hashtags[0] is string) &&
+             data.keywords is list && data.keywords.size() <= 60 && (data.keywords.size() == 0 || data.keywords[0] is string) &&
+             data.qualityNote is string && data.qualityNote.size() <= 1200 &&
+             data.aspectRatio is string && data.aspectRatio.size() <= 20 &&
+             (!('driveFileId' in data) || (data.driveFileId is string && data.driveFileId.size() <= 160)) &&
+             (!('driveWebViewLink' in data) || (data.driveWebViewLink is string && data.driveWebViewLink.size() <= 360)) &&
+             data.favorite is bool &&
+             data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 1000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNotification(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+             data.category in ['general', 'subscription', 'referral', 'withdrawal', 'alert'] &&
+             (!('actionUrl' in data) || (data.actionUrl is string && data.actionUrl.size() <= 300)) &&
+             data.sentBy is string && data.sentBy.size() >= 1 && data.sentBy.size() <= 120 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidReferralCodeDoc(data, code) {
+      return isValidReferralCode(code) &&
+             data.code == code &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.ownerDisplayName is string && data.ownerDisplayName.size() >= 1 && data.ownerDisplayName.size() <= 80 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidReferralReward(data) {
+      return data.referrerUid is string && data.referrerUid.size() >= 1 && data.referrerUid.size() <= 128 &&
+             isValidReferralCode(data.referrerCode) &&
+             data.refereeUid is string && data.refereeUid.size() >= 1 && data.refereeUid.size() <= 128 &&
+             data.referrerUid != data.refereeUid &&
+             data.refereeName is string && data.refereeName.size() >= 1 && data.refereeName.size() <= 80 &&
+             data.planId in ['plan_15d', 'plan_1m', 'plan_3m', 'plan_1y'] &&
+             data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
+             data.paymentId is string && data.paymentId.size() >= 4 && data.paymentId.size() <= 128 &&
+             data.bonusInr is int && data.bonusInr >= 1 && data.bonusInr <= 5000 &&
+             data.status in ['pending_hold', 'unlocked', 'cancelled'] &&
+             data.unlocksAtMillis is int && data.unlocksAtMillis > 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidWithdrawalRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 120 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             data.referralCode is string && data.referralCode.size() <= 20 &&
+             data.type in ['voucher', 'upi', 'bank'] &&
+             data.amountInr is int &&
+             (
+               (data.type == 'voucher' &&
+                data.amountInr >= 200 && data.amountInr <= 50000 &&
+                data.voucherBrand in ['Flipkart', 'Amazon', 'Zomato', 'Swiggy', 'PhonePe']) ||
+               (data.type == 'upi' &&
+                data.amountInr >= 1000 && data.amountInr <= 50000 &&
+                data.upiId is string && data.upiId.size() >= 5 && data.upiId.size() <= 100) ||
+               (data.type == 'bank' &&
+                data.amountInr >= 1000 && data.amountInr <= 50000 &&
+                data.bankAccountNumber is string && data.bankAccountNumber.size() >= 6 && data.bankAccountNumber.size() <= 32 &&
+                data.ifscCode is string && data.ifscCode.size() == 11 &&
+                data.accountHolderName is string && data.accountHolderName.size() >= 2 && data.accountHolderName.size() <= 80)
+             ) &&
+             data.voucherBrand is string && data.voucherBrand.size() <= 40 &&
+             data.upiId is string && data.upiId.size() <= 100 &&
+             data.bankAccountNumber is string && data.bankAccountNumber.size() <= 32 &&
+             data.ifscCode is string && data.ifscCode.size() <= 20 &&
+             data.accountHolderName is string && data.accountHolderName.size() <= 80 &&
+             data.status in ['pending', 'processing', 'successful', 'rejected'] &&
+             data.voucherCode is string && data.voucherCode.size() <= 120 &&
+             data.utrNumber is string && data.utrNumber.size() <= 80 &&
+             data.adminNote is string && data.adminNote.size() <= 400 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPendingSubscriptionReport(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 120 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             data.planId in ['plan_15d', 'plan_1m', 'plan_3m', 'plan_1y'] &&
+             data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
+             data.amountPaidInr is int && data.amountPaidInr >= 1 && data.amountPaidInr <= 100000 &&
+             data.paymentReference is string && data.paymentReference.size() >= 3 && data.paymentReference.size() <= 120 &&
+             data.issueNote is string && data.issueNote.size() >= 3 && data.issueNote.size() <= 800 &&
+             data.status in ['pending', 'resolved', 'rejected'] &&
+             data.adminNote is string && data.adminNote.size() <= 400 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDeviceBinding(data) {
+      return data.boundUid is string && data.boundUid.size() >= 1 && data.boundUid.size() <= 128 &&
+             data.maskedEmail is string && data.maskedEmail.size() >= 3 && data.maskedEmail.size() <= 120 &&
+             data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 120 &&
+             data.boundAt is timestamp && data.boundAt <= request.time;
+    }
+
+    function isValidUnbindRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 128 &&
+             data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 120 &&
+             data.attemptedEmail is string && data.attemptedEmail.size() >= 3 && data.attemptedEmail.size() <= 120 &&
+             data.problemDescription is string && data.problemDescription.size() >= 3 && data.problemDescription.size() <= 1000 &&
+             data.status in ['pending', 'approved', 'rejected'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAppConfig(data, configId) {
+      return data.configType == configId &&
+             data.configType in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral'] &&
+             data.payload is map &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+             data.role in ['super_admin', 'moderator'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidRazorpaySecrets(data) {
+      return data.secretType == 'razorpay' &&
+             data.mode in ['test', 'live'] &&
+             data.keyId is string && data.keyId.size() >= 4 && data.keyId.size() <= 120 &&
+             data.keySecret is string && data.keySecret.size() <= 200 &&
+             data.webhookSecret is string && data.webhookSecret.size() <= 200 &&
+             data.updatedBy is string && data.updatedBy.size() <= 120 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAiProviderSecrets(data) {
+      return data.secretType == 'ai_providers' &&
+             data.textProvider is string && data.textProvider.size() <= 40 &&
+             data.textApiKey is string && data.textApiKey.size() <= 300 &&
+             data.thumbnailProvider is string && data.thumbnailProvider.size() <= 40 &&
+             data.thumbnailApiKey is string && data.thumbnailApiKey.size() <= 300 &&
+             data.extractionProvider is string && data.extractionProvider.size() <= 40 &&
+             data.extractionEndpoint is string && data.extractionEndpoint.size() <= 300 &&
+             data.extractionApiKey is string && data.extractionApiKey.size() <= 300 &&
+             data.updatedBy is string && data.updatedBy.size() <= 120 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.action is string && data.action.size() >= 3 && data.action.size() <= 80 &&
+             data.adminUid is string && data.adminUid == request.auth.uid &&
+             data.adminEmail is string && data.adminEmail.size() >= 3 && data.adminEmail.size() <= 120 &&
+             data.mode in ['test', 'live', 'n/a'] &&
+             data.keyIdMasked is string && data.keyIdMasked.size() <= 60 &&
+             data.hasKeySecret is bool &&
+             data.hasWebhookSecret is bool &&
+             data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 400 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.paymentId is string && data.paymentId.size() >= 4 && data.paymentId.size() <= 128 &&
+             data.orderId is string && data.orderId.size() <= 128 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.planId is string && data.planId.size() >= 1 && data.planId.size() <= 60 &&
+             data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
+             data.amountInr is int && data.amountInr >= 1 && data.amountInr <= 1000000 &&
+             data.creditsGranted is int && data.creditsGranted >= 1 && data.creditsGranted <= 100000 &&
+             data.mode in ['test', 'live'] &&
+             data.verificationMethod in ['server_hmac', 'webhook_hmac'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidUserCore(d) {
+      return d.userId is string && d.userId.size() >= 1 && d.userId.size() <= 128 &&
+             d.firstName is string && d.firstName.size() >= 1 && d.firstName.size() <= 60 &&
+             d.lastName is string && d.lastName.size() <= 60 &&
+             d.age is int && d.age >= 13 && d.age <= 120 &&
+             d.uniqueUserId is string && d.uniqueUserId.size() >= 2 && d.uniqueUserId.size() <= 50 &&
+             d.email is string && d.email.size() >= 3 && d.email.size() <= 120 &&
+             d.planId in ['free', 'plan_15d', 'plan_1m', 'plan_3m', 'plan_1y', 'starter_monthly', 'creator_monthly', 'quarterly_lite', 'quarterly_pro', 'pro_yearly', 'multi_max', 'pro_monthly', 'pro_quarterly', 'pro_half_yearly'] &&
+             d.planName is string && d.planName.size() >= 1 && d.planName.size() <= 80 &&
+             d.dailyFreeCredits is int && d.dailyFreeCredits >= 0 && d.dailyFreeCredits <= 2000 &&
+             d.paidCredits is int && d.paidCredits >= 0 && d.paidCredits <= 100000 &&
+             d.lastResetDate is string && d.lastResetDate.size() == 10 &&
+             d.activeDeviceId is string && d.activeDeviceId.size() >= 1 && d.activeDeviceId.size() <= 128 &&
+             d.boundDeviceName is string && d.boundDeviceName.size() >= 1 && d.boundDeviceName.size() <= 120 &&
+             d.blocked is bool && d.syncEnabled is bool &&
+             d.createdAt is timestamp && d.createdAt <= request.time &&
+             d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function canSelfUpdateUser(next, prev) {
+      let changed = next.diff(prev).affectedKeys();
+      return prev.blocked == false &&
+             next.blocked == false &&
+             (!('referralBlocked' in next) || !('referralBlocked' in prev) || next.referralBlocked == prev.referralBlocked) &&
+             (
+               changed.hasOnly(['firstName', 'lastName', 'age', 'uniqueUserId', 'youtubeHandle', 'syncEnabled', 'updatedAt']) ||
+               (
+                 changed.hasOnly(['dailyFreeCredits', 'paidCredits', 'lastResetDate', 'updatedAt']) &&
+                 next.dailyFreeCredits <= maxDailyQuotaForPlan(prev.planId) &&
+                 next.paidCredits <= prev.paidCredits
+               ) ||
+               (
+                 changed.hasOnly(['planId', 'planName', 'dailyPlanQuota', 'dailyFreeCredits', 'paidCredits', 'lastResetDate', 'planExpiresAt', 'paidCreditsExpiresAt', 'queuedPlans', 'updatedAt']) &&
+                 next.paidCredits <= prev.paidCredits &&
+                 (
+                   (next.planId == 'free' && next.dailyFreeCredits <= 3) ||
+                   ('queuedPlans' in prev && prev.queuedPlans.size() >= 1 && next.queuedPlans.size() == prev.queuedPlans.size() - 1 && next.planId == prev.queuedPlans[0].planId && next.dailyFreeCredits <= maxDailyQuotaForPlan(next.planId))
+                 )
+               ) ||
+               changed.hasOnly(['activeDeviceId', 'boundDeviceName', 'updatedAt']) ||
+               (
+                 changed.hasOnly(['teamOwnerUid', 'teamOwnerInitials', 'teamOwnerName', 'teamOwnerEmail', 'teamMembershipId', 'teamCreditLimit', 'teamCreditsUsed', 'teamAccessActive', 'updatedAt']) &&
+                 (next.teamAccessActive == false || (next.teamMembershipId is string && next.teamMembershipId.size() > 0 && get(/databases/$(database)/documents/team_memberships/$(next.teamMembershipId)).data.memberUid == request.auth.uid && get(/databases/$(database)/documents/team_memberships/$(next.teamMembershipId)).data.active == true))
+               ) ||
+               (
+                 prev.planId == 'multi_max' &&
+                 changed.hasOnly(['teamAccessId', 'teamSecretCode', 'updatedAt']) &&
+                 isValidAccessId(next.teamAccessId) && next.teamSecretCode is string && next.teamSecretCode.size() >= 4 && next.teamSecretCode.size() <= 40
+               ) ||
+               (
+                 (!('referredByCode' in prev) || prev.referredByCode == '') &&
+                 changed.hasOnly(['referredByCode', 'referredByUid', 'updatedAt']) &&
+                 isValidReferralCode(next.referredByCode) &&
+                 next.referredByUid != request.auth.uid &&
+                 get(/databases/$(database)/documents/referral_codes/$(next.referredByCode)).data.ownerUid == next.referredByUid
+               ) ||
+               (
+                 changed.hasOnly(['planId', 'planName', 'dailyPlanQuota', 'dailyFreeCredits', 'planExpiresAt', 'queuedPlans', 'lastPaymentId', 'lastResetDate', 'updatedAt']) &&
+                 'lastPaymentId' in next && isValidRazorpayPaymentId(next.lastPaymentId) &&
+                 next.planId in ['plan_15d', 'plan_1m', 'plan_3m', 'plan_1y'] &&
+                 next.dailyFreeCredits <= maxDailyQuotaForPlan(next.planId) &&
+                 (!('queuedPlans' in next) || (next.queuedPlans is list && next.queuedPlans.size() <= 10))
+               ) ||
+               (
+                 (!('referralCode' in prev) || prev.referralCode == '') &&
+                 changed.hasOnly(['referralCode', 'updatedAt']) &&
+                 isValidReferralCode(next.referralCode)
+               )
+             );
+    }
+
+    // --- Collection: users/{userId} ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'firstName', 'lastName', 'age', 'uniqueUserId',
+                         'email', 'planId', 'planName', 'dailyFreeCredits', 'paidCredits',
+                         'lastResetDate', 'activeDeviceId', 'boundDeviceName',
+                         'blocked', 'syncEnabled', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'firstName', 'lastName', 'age', 'uniqueUserId',
+                         'youtubeHandle', 'email', 'planId', 'planName', 'dailyPlanQuota',
+                         'dailyFreeCredits', 'paidCredits', 'lastResetDate', 'planExpiresAt',
+                         'paidCreditsExpiresAt', 'queuedPlans', 'lastPaymentId',
+                         'referralCode', 'referredByCode', 'referredByUid', 'referralBlocked',
+                         'teamOwnerUid', 'teamOwnerInitials',
+                         'teamOwnerName', 'teamOwnerEmail', 'teamMembershipId',
+                         'teamCreditLimit', 'teamCreditsUsed', 'teamAccessActive',
+                         'teamAccessId', 'teamSecretCode',
+                         'activeDeviceId', 'boundDeviceName', 'blocked', 'syncEnabled',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().blocked == false &&
+                       (!('referralBlocked' in incoming()) || incoming().referralBlocked == false) &&
+                       (!('queuedPlans' in incoming()) || incoming().queuedPlans.size() == 0) &&
+                       incoming().planId == 'free' &&
+                       incoming().dailyFreeCredits <= 3 &&
+                       incoming().paidCredits == 0 &&
+                       (!('teamAccessActive' in incoming()) || incoming().teamAccessActive == false) &&
+                       isValidUserCore(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidUserCore(incoming()) &&
+                       (isAdmin() || (request.auth.uid == userId && canSelfUpdateUser(incoming(), existing())));
+
+      allow delete: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+
+      // --- Subcollection: users/{userId}/credit_logs/{logId} ---
+      match /credit_logs/{logId} {
+        allow get: if isSignedIn() && isValidId(logId) && (request.auth.uid == userId || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+
+        allow create: if isSignedIn() &&
+                         isValidId(logId) &&
+                         (request.auth.uid == userId || isAdmin()) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'type', 'delta', 'title', 'modelUsed',
+                           'amountInr', 'paymentId', 'expiresAtMillis', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'type', 'delta', 'title', 'modelUsed',
+                           'amountInr', 'paymentId', 'expiresAtMillis', 'createdAt'
+                         ]) &&
+                         (
+                           isAdmin() ||
+                           incoming().type in ['usage', 'team_usage', 'reset'] ||
+                           (incoming().type in ['plan_upgrade', 'plan_queued'] && isValidRazorpayPaymentId(incoming().paymentId))
+                         ) &&
+                         isValidCreditLog(incoming());
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(logId) && (request.auth.uid == userId || isAdmin());
+      }
+
+      // --- Subcollection: users/{userId}/project_backups/{projectId} ---
+      match /project_backups/{projectId} {
+        allow get: if isSignedIn() && isValidId(projectId) && (request.auth.uid == userId || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+
+        allow create: if isSignedIn() &&
+                         isValidId(projectId) &&
+                         request.auth.uid == userId &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'platform', 'inputLanguage', 'outputLanguage',
+                           'aiEngine', 'scriptText', 'titles', 'description', 'hashtags',
+                           'keywords', 'qualityNote', 'aspectRatio', 'favorite',
+                           'versionNumber', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'platform', 'inputLanguage', 'outputLanguage',
+                           'aiEngine', 'scriptText', 'titles', 'description', 'hashtags',
+                           'keywords', 'qualityNote', 'aspectRatio', 'driveFileId', 'driveWebViewLink',
+                           'favorite', 'versionNumber', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidProjectBackup(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(projectId) &&
+                         isValidProjectBackup(incoming()) &&
+                         request.auth.uid == userId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'platform', 'inputLanguage', 'outputLanguage',
+                           'aiEngine', 'scriptText', 'titles', 'description', 'hashtags',
+                           'keywords', 'qualityNote', 'aspectRatio', 'driveFileId', 'driveWebViewLink',
+                           'favorite', 'versionNumber', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(projectId) && (request.auth.uid == userId || isAdmin());
+      }
+
+      // --- Subcollection: users/{userId}/notifications/{notifId} ---
+      match /notifications/{notifId} {
+        allow get: if isSignedIn() && isValidId(notifId) && (request.auth.uid == userId || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+
+        allow create: if isAdmin() &&
+                         isValidId(notifId) &&
+                         incoming().keys().hasAll(['title', 'message', 'category', 'read', 'sentBy', 'createdAt']) &&
+                         incoming().keys().hasOnly(['title', 'message', 'category', 'actionUrl', 'read', 'sentBy', 'createdAt']) &&
+                         incoming().read is bool &&
+                         isValidNotification(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(notifId) &&
+                         (
+                           isAdmin() ||
+                           (
+                             request.auth.uid == userId &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['read']) &&
+                             incoming().read is bool
+                           )
+                         );
+
+        allow delete: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+      }
+    }
+
+    // --- Collection: broadcast_notifications/{notifId} ---
+    match /broadcast_notifications/{notifId} {
+      allow get: if isSignedIn() && isValidId(notifId);
+      allow list: if isSignedIn();
+
+      allow create: if isAdmin() &&
+                       isValidId(notifId) &&
+                       incoming().keys().hasAll(['title', 'message', 'category', 'sentBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['title', 'message', 'category', 'actionUrl', 'sentBy', 'createdAt']) &&
+                       isValidNotification(incoming());
+
+      allow update: if isAdmin() && isValidId(notifId) && isValidNotification(incoming());
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+
+    // --- Collection: referral_codes/{code} ---
+    match /referral_codes/{code} {
+      allow get: if isSignedIn() && isValidReferralCode(code);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.ownerUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidReferralCode(code) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['code', 'ownerUid', 'ownerDisplayName', 'createdAt']) &&
+                       incoming().keys().hasOnly(['code', 'ownerUid', 'ownerDisplayName', 'createdAt']) &&
+                       isValidReferralCodeDoc(incoming(), code);
+
+      allow update: if isAdmin() && isValidReferralCode(code);
+      allow delete: if isAdmin() && isValidReferralCode(code);
+    }
+
+    // --- Collection: referral_rewards/{rewardId} ---
+    match /referral_rewards/{rewardId} {
+      allow get: if isSignedIn() && isValidId(rewardId) &&
+                    (existing().referrerUid == request.auth.uid || existing().refereeUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (isAdmin() || resource.data.referrerUid == request.auth.uid || resource.data.refereeUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(rewardId) &&
+                       incoming().keys().hasAll([
+                         'referrerUid', 'referrerCode', 'refereeUid', 'refereeName',
+                         'planId', 'planName', 'paymentId', 'bonusInr', 'status',
+                         'unlocksAtMillis', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'referrerUid', 'referrerCode', 'refereeUid', 'refereeName',
+                         'planId', 'planName', 'paymentId', 'bonusInr', 'status',
+                         'unlocksAtMillis', 'createdAt'
+                       ]) &&
+                       isValidReferralReward(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (
+                           incoming().refereeUid == request.auth.uid &&
+                           incoming().status == 'pending_hold' &&
+                           isValidRazorpayPaymentId(incoming().paymentId) &&
+                           exists(/databases/$(database)/documents/referral_codes/$(incoming().referrerCode)) &&
+                           get(/databases/$(database)/documents/referral_codes/$(incoming().referrerCode)).data.ownerUid == incoming().referrerUid
+                         )
+                       );
+
+      allow update: if isAdmin() && isValidId(rewardId) && isValidReferralReward(incoming());
+      allow delete: if isAdmin() && isValidId(rewardId);
+    }
+
+    // --- Collection: withdrawal_requests/{requestId} ---
+    match /withdrawal_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().voucherCode == '' &&
+                       incoming().utrNumber == '' &&
+                       incoming().adminNote == '' &&
+                       isUserActiveAndNotReferralBlocked(request.auth.uid) &&
+                       incoming().keys().hasAll([
+                         'userId', 'userEmail', 'userName', 'referralCode', 'type', 'amountInr',
+                         'voucherBrand', 'upiId', 'bankAccountNumber', 'ifscCode', 'accountHolderName',
+                         'status', 'voucherCode', 'utrNumber', 'adminNote', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'userEmail', 'userName', 'referralCode', 'type', 'amountInr',
+                         'voucherBrand', 'upiId', 'bankAccountNumber', 'ifscCode', 'accountHolderName',
+                         'status', 'voucherCode', 'utrNumber', 'adminNote', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidWithdrawalRequest(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(requestId) &&
+                       isValidWithdrawalRequest(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'voucherCode', 'utrNumber', 'adminNote', 'updatedAt'
+                       ]);
+
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // --- Collection: pending_subscription_reports/{reportId} ---
+    match /pending_subscription_reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().adminNote == '' &&
+                       incoming().keys().hasAll([
+                         'userId', 'userEmail', 'userName', 'planId', 'planName',
+                         'amountPaidInr', 'paymentReference', 'issueNote', 'status',
+                         'adminNote', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'userEmail', 'userName', 'planId', 'planName',
+                         'amountPaidInr', 'paymentReference', 'issueNote', 'status',
+                         'adminNote', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPendingSubscriptionReport(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(reportId) &&
+                       isValidPendingSubscriptionReport(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'adminNote', 'updatedAt'
+                       ]);
+
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    // --- Collection: team_memberships/{membershipId} ---
+    match /team_memberships/{membershipId} {
+      allow get: if isSignedIn() && isValidId(membershipId);
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.ownerUid == request.auth.uid ||
+        resource.data.memberUid == request.auth.uid ||
+        (request.auth.token.email != null && resource.data.memberEmail == request.auth.token.email.lower())
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(membershipId) &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'ownerName', 'ownerEmail', 'ownerInitials',
+                         'memberEmail', 'memberUid', 'memberName', 'passcodeHash',
+                         'creditLimit', 'creditsUsed', 'active', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'ownerName', 'ownerEmail', 'ownerInitials', 'accessId',
+                         'memberEmail', 'memberUid', 'memberName', 'passcodeHash',
+                         'creditLimit', 'creditsUsed', 'active', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTeamMembership(incoming()) &&
+                       (
+                         (
+                           incoming().ownerUid == request.auth.uid &&
+                           incoming().memberUid == '' &&
+                           incoming().creditsUsed == 0 &&
+                           incoming().active == true &&
+                           incoming().status == 'invited' &&
+                           exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.planId == 'multi_max'
+                         ) ||
+                         (
+                           incoming().memberUid == request.auth.uid &&
+                           incoming().ownerUid != request.auth.uid &&
+                           incoming().creditsUsed == 0 &&
+                           incoming().active == true &&
+                           incoming().status == 'active' &&
+                           ('accessId' in incoming()) &&
+                           isValidAccessId(incoming().accessId) &&
+                           exists(/databases/$(database)/documents/team_access_codes/$(incoming().accessId)) &&
+                           get(/databases/$(database)/documents/team_access_codes/$(incoming().accessId)).data.active == true &&
+                           get(/databases/$(database)/documents/team_access_codes/$(incoming().accessId)).data.ownerUid == incoming().ownerUid &&
+                           get(/databases/$(database)/documents/team_access_codes/$(incoming().accessId)).data.secretCodeHash == incoming().passcodeHash &&
+                           get(/databases/$(database)/documents/team_access_codes/$(incoming().accessId)).data.memberCount < get(/databases/$(database)/documents/team_access_codes/$(incoming().accessId)).data.maxMembers &&
+                           incoming().creditLimit == get(/databases/$(database)/documents/team_access_codes/$(incoming().accessId)).data.defaultMemberLimit
+                         )
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(membershipId) &&
+                       isValidTeamMembership(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           existing().ownerUid == request.auth.uid &&
+                           incoming().creditsUsed == existing().creditsUsed &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'memberName', 'passcodeHash', 'creditLimit', 'active', 'status', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           existing().memberUid == '' &&
+                           existing().active == true &&
+                           existing().status in ['invited', 'detached'] &&
+                           incoming().memberUid == request.auth.uid &&
+                           incoming().status == 'active' &&
+                           incoming().active == true &&
+                           incoming().memberEmail == existing().memberEmail &&
+                           incoming().passcodeHash == existing().passcodeHash &&
+                           incoming().creditLimit == existing().creditLimit &&
+                           incoming().creditsUsed == existing().creditsUsed &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'memberUid', 'memberName', 'status', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           existing().memberUid == request.auth.uid &&
+                           existing().status == 'detached' &&
+                           incoming().memberUid == existing().memberUid &&
+                           incoming().memberEmail == existing().memberEmail &&
+                           incoming().creditLimit == existing().creditLimit &&
+                           incoming().creditsUsed == existing().creditsUsed &&
+                           incoming().active == true &&
+                           incoming().status == 'active' &&
+                           ('accessId' in incoming()) &&
+                           isValidAccessId(incoming().accessId) &&
+                           exists(/databases/$(database)/documents/team_access_codes/$(incoming().accessId)) &&
+                           get(/databases/$(database)/documents/team_access_codes/$(incoming().accessId)).data.active == true &&
+                           get(/databases/$(database)/documents/team_access_codes/$(incoming().accessId)).data.ownerUid == existing().ownerUid &&
+                           get(/databases/$(database)/documents/team_access_codes/$(incoming().accessId)).data.secretCodeHash == incoming().passcodeHash &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'accessId', 'passcodeHash', 'memberName', 'active', 'status', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           existing().memberUid == request.auth.uid &&
+                           incoming().memberUid == existing().memberUid &&
+                           incoming().memberEmail == existing().memberEmail &&
+                           incoming().passcodeHash == existing().passcodeHash &&
+                           incoming().creditLimit == existing().creditLimit &&
+                           (
+                             (
+                               existing().active == true &&
+                               existing().status == 'active' &&
+                               incoming().active == true &&
+                               incoming().status == 'active' &&
+                               incoming().creditsUsed >= existing().creditsUsed &&
+                               incoming().creditsUsed <= existing().creditLimit &&
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'creditsUsed', 'updatedAt'
+                               ])
+                             ) ||
+                             (
+                               incoming().active == false &&
+                               incoming().status == 'detached' &&
+                               incoming().creditsUsed == existing().creditsUsed &&
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'active', 'status', 'updatedAt'
+                               ])
+                             )
+                           )
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(membershipId) && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: team_access_codes/{accessId} ---
+    match /team_access_codes/{accessId} {
+      allow get: if isSignedIn() && isValidAccessId(accessId);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.ownerUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidAccessId(accessId) &&
+                       incoming().accessId == accessId &&
+                       incoming().ownerUid == request.auth.uid &&
+                       exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.planId == 'multi_max' &&
+                       incoming().keys().hasAll([
+                         'accessId', 'ownerUid', 'ownerName', 'ownerEmail', 'ownerInitials',
+                         'secretCodeHash', 'defaultMemberLimit', 'maxMembers', 'memberCount',
+                         'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'accessId', 'ownerUid', 'ownerName', 'ownerEmail', 'ownerInitials',
+                         'secretCodeHash', 'defaultMemberLimit', 'maxMembers', 'memberCount',
+                         'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTeamAccessCode(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidAccessId(accessId) &&
+                       isValidTeamAccessCode(incoming()) &&
+                       incoming().accessId == existing().accessId &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           existing().ownerUid == request.auth.uid &&
+                           exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.planId == 'multi_max' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'ownerName', 'ownerInitials', 'secretCodeHash', 'defaultMemberLimit', 'memberCount', 'active', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           existing().ownerUid != request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt']) &&
+                           (
+                             (incoming().memberCount == existing().memberCount + 1 && incoming().memberCount <= existing().maxMembers) ||
+                             (incoming().memberCount == existing().memberCount - 1 && incoming().memberCount >= 0)
+                           )
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidAccessId(accessId) && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: device_bindings/{deviceId} ---
+    match /device_bindings/{deviceId} {
+      allow get: if isSignedIn() && isValidId(deviceId);
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(deviceId) &&
+                       incoming().boundUid == request.auth.uid &&
+                       incoming().keys().hasAll(['boundUid', 'maskedEmail', 'deviceName', 'boundAt']) &&
+                       incoming().keys().hasOnly(['boundUid', 'maskedEmail', 'deviceName', 'boundAt']) &&
+                       isValidDeviceBinding(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(deviceId) &&
+                       isValidDeviceBinding(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (
+                           existing().boundUid == request.auth.uid &&
+                           incoming().boundUid == existing().boundUid &&
+                           incoming().boundAt == existing().boundAt &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['maskedEmail', 'deviceName'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(deviceId) && (existing().boundUid == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: unbind_requests/{requestId} ---
+    match /unbind_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll([
+                         'userId', 'deviceId', 'deviceName', 'attemptedEmail',
+                         'problemDescription', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'deviceId', 'deviceName', 'attemptedEmail',
+                         'problemDescription', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUnbindRequest(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isValidUnbindRequest(incoming()) &&
+                       isAdmin() &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       existing().status == 'pending' &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // --- Collection: app_config/{configId} ---
+    match /app_config/{configId} {
+      allow get: if isSignedIn() && configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral'];
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+                       configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral'] &&
+                       incoming().keys().hasAll(['configType', 'payload', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['configType', 'payload', 'updatedAt']) &&
+                       isValidAppConfig(incoming(), configId);
+
+      allow update: if isAdmin() &&
+                       configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral'] &&
+                       isValidAppConfig(incoming(), configId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedAt']);
+
+      allow delete: if isAdmin() && configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral'];
+    }
+
+    // --- Collection: admins/{adminUid} ---
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+                       isValidId(adminUid) &&
+                       incoming().keys().hasAll(['email', 'role', 'createdAt']) &&
+                       incoming().keys().hasOnly(['email', 'role', 'createdAt']) &&
+                       isValidAdminRecord(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(adminUid) &&
+                       isValidAdminRecord(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']);
+
+      allow delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    // --- Collection: admin_secrets/{secretId} ---
+    match /admin_secrets/{secretId} {
+      allow get: if isAdmin() && secretId in ['razorpay', 'ai_providers'];
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+                       (
+                         (
+                           secretId == 'razorpay' &&
+                           incoming().keys().hasAll([
+                             'secretType', 'mode', 'keyId', 'keySecret', 'webhookSecret', 'updatedBy', 'updatedAt'
+                           ]) &&
+                           incoming().keys().hasOnly([
+                             'secretType', 'mode', 'keyId', 'keySecret', 'webhookSecret', 'updatedBy', 'updatedAt'
+                           ]) &&
+                           isValidRazorpaySecrets(incoming())
+                         ) ||
+                         (
+                           secretId == 'ai_providers' &&
+                           incoming().keys().hasAll([
+                             'secretType', 'textProvider', 'textApiKey',
+                             'thumbnailProvider', 'thumbnailApiKey',
+                             'extractionProvider', 'extractionEndpoint', 'extractionApiKey',
+                             'updatedBy', 'updatedAt'
+                           ]) &&
+                           incoming().keys().hasOnly([
+                             'secretType', 'textProvider', 'textApiKey',
+                             'thumbnailProvider', 'thumbnailApiKey',
+                             'extractionProvider', 'extractionEndpoint', 'extractionApiKey',
+                             'updatedBy', 'updatedAt'
+                           ]) &&
+                           isValidAiProviderSecrets(incoming())
+                         )
+                       );
+
+      allow update: if isAdmin() &&
+                       (
+                         (
+                           secretId == 'razorpay' &&
+                           isValidRazorpaySecrets(incoming()) &&
+                           incoming().secretType == existing().secretType &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'mode', 'keyId', 'keySecret', 'webhookSecret', 'updatedBy', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           secretId == 'ai_providers' &&
+                           isValidAiProviderSecrets(incoming()) &&
+                           incoming().secretType == existing().secretType &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'textProvider', 'textApiKey',
+                             'thumbnailProvider', 'thumbnailApiKey',
+                             'extractionProvider', 'extractionEndpoint', 'extractionApiKey',
+                             'updatedBy', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isAdmin() && secretId in ['razorpay', 'ai_providers'];
+    }
+
+    // --- Collection: admin_audit_logs/{logId} ---
+    match /admin_audit_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+                       isValidId(logId) &&
+                       incoming().keys().hasAll([
+                         'action', 'adminUid', 'adminEmail', 'mode', 'keyIdMasked',
+                         'hasKeySecret', 'hasWebhookSecret', 'summary', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'action', 'adminUid', 'adminEmail', 'mode', 'keyIdMasked',
+                         'hasKeySecret', 'hasWebhookSecret', 'summary', 'createdAt'
+                       ]) &&
+                       isValidAdminAuditLog(incoming());
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // --- Collection: payment_records/{paymentId} ---
+    match /payment_records/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (resource == null || existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+
+      allow create: if isAdmin() &&
+                       isValidId(paymentId) &&
+                       incoming().paymentId == paymentId &&
+                       incoming().keys().hasAll([
+                         'paymentId', 'orderId', 'userId', 'planId', 'planName',
+                         'amountInr', 'creditsGranted', 'mode', 'verificationMethod', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'paymentId', 'orderId', 'userId', 'planId', 'planName',
+                         'amountInr', 'creditsGranted', 'mode', 'verificationMethod', 'createdAt'
+                       ]) &&
+                       isValidPaymentRecord(incoming());
+
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

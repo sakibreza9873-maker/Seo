@@ -1,0 +1,6 @@
+{
+  "name": "Minesaf AI",
+  "description": "AI-powered Video SEO and Thumbnail Generator studio for YouTube, Instagram, and short-form video creators.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,619 @@
+package com.example.data.model
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+import kotlin.math.roundToInt
+
+enum class ThemeMode(val label: String) {
+    LIGHT("Light"),
+    DARK("Dark"),
+    SYSTEM("System")
+}
+
+enum class PlatformPreset(val label: String) {
+    YOUTUBE_LONG("YouTube Long"),
+    YOUTUBE_SHORTS("YouTube Shorts"),
+    INSTAGRAM_REELS("IG Reels"),
+    GENERAL("General")
+}
+
+enum class EditTarget(val label: String) {
+    TITLE("Title"),
+    DESCRIPTION("Description"),
+    HASHTAGS("Hashtags"),
+    KEYWORDS("Keywords")
+}
+
+@Keep
+@IgnoreExtraProperties
+data class QueuedPlanEntry(
+    val planId: String = "",
+    val planName: String = "",
+    val durationDays: Long = 30L,
+    val dailyCredits: Long = 40L,
+    val paymentId: String = "",
+    val amountInr: Long = 0L,
+    val queuedAtMillis: Long = 0L
+)
+
+@Keep
+@IgnoreExtraProperties
+data class UserProfile(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val firstName: String = "",
+    val lastName: String = "",
+    val age: Long = 18L,
+    val uniqueUserId: String = "",
+    val youtubeHandle: String = "",
+    val email: String = "",
+    val planId: String = "free",
+    val planName: String = "Free Plan",
+    val dailyPlanQuota: Long = 3L,
+    val dailyFreeCredits: Long = 3L,
+    val paidCredits: Long = 0L,
+    val lastResetDate: String = "",
+    val planExpiresAt: Timestamp? = null,
+    val paidCreditsExpiresAt: Timestamp? = null,
+    val queuedPlans: List<QueuedPlanEntry> = emptyList(),
+    val lastPaymentId: String = "",
+    val referralCode: String = "",
+    val referredByCode: String = "",
+    val referredByUid: String = "",
+    val referralBlocked: Boolean = false,
+    val teamOwnerUid: String = "",
+    val teamOwnerInitials: String = "",
+    val teamOwnerName: String = "",
+    val teamOwnerEmail: String = "",
+    val teamMembershipId: String = "",
+    val teamCreditLimit: Long = 0L,
+    val teamCreditsUsed: Long = 0L,
+    val teamAccessActive: Boolean = false,
+    val teamAccessId: String = "",
+    val teamSecretCode: String = "",
+    val activeDeviceId: String = "",
+    val boundDeviceName: String = "",
+    val blocked: Boolean = false,
+    val syncEnabled: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val totalCredits: Int
+        get() = (dailyFreeCredits + paidCredits).toInt().coerceAtLeast(0)
+
+    val fullName: String
+        get() = listOf(firstName, lastName).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Creator" }
+
+    // Future ad-readiness flag; currently always false so zero active ads are rendered.
+    val isAdsEnabled: Boolean
+        get() = false
+
+    fun hasActivePaidPlan(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (planId == "free" || planId.isBlank()) return false
+        val expiresMs = planExpiresAt?.toDate()?.time ?: return false
+        return expiresMs > nowMillis
+    }
+
+    fun activePlanDaysRemaining(nowMillis: Long = System.currentTimeMillis()): Int {
+        val expiresMs = planExpiresAt?.toDate()?.time ?: return 0
+        val diff = expiresMs - nowMillis
+        if (diff <= 0L) return 0
+        return ((diff + 86_399_999L) / 86_400_000L).toInt().coerceAtLeast(1)
+    }
+}
+
+data class SubscriptionPlanConfig(
+    val id: String,
+    val name: String,
+    val durationDays: Int,
+    val priceInr: Int,
+    val gstPercent: Int = 18,
+    val dailyCredits: Int = 40,
+    val tagline: String = "",
+    val badge: String = "",
+    val enabled: Boolean = true
+) {
+    val gstAmountInr: Int
+        get() = ((priceInr * gstPercent) / 100.0).roundToInt()
+
+    val totalPayableInr: Int
+        get() = priceInr + gstAmountInr
+
+    fun gstAmountInr(gstOverride: Int): Int = ((priceInr * gstOverride.coerceIn(0, 50)) / 100.0).roundToInt()
+
+    fun totalWithGstInr(gstOverride: Int): Int = priceInr + gstAmountInr(gstOverride)
+
+    val durationLabel: String
+        get() = when {
+            durationDays >= 360 -> "1 Year ($durationDays days)"
+            durationDays >= 85 -> "3 Months ($durationDays days)"
+            durationDays >= 28 -> "1 Month ($durationDays days)"
+            else -> "$durationDays Days"
+        }
+}
+
+data class PlansConfig(
+    val razorpayKeyId: String = "",
+    val gstPercent: Int = 18,
+    val plans: List<SubscriptionPlanConfig> = defaultSubscriptionPlans()
+)
+
+fun defaultSubscriptionPlans(gstPercent: Int = 18): List<SubscriptionPlanConfig> = listOf(
+    SubscriptionPlanConfig(
+        id = "plan_15d",
+        name = "15-Day Starter",
+        durationDays = 15,
+        priceInr = 99,
+        gstPercent = gstPercent,
+        dailyCredits = 20,
+        tagline = "20 daily SEO credits • All 4 MSR models • 15 days validity",
+        badge = "Starter",
+        enabled = true
+    ),
+    SubscriptionPlanConfig(
+        id = "plan_1m",
+        name = "1-Month Creator",
+        durationDays = 30,
+        priceInr = 149,
+        gstPercent = gstPercent,
+        dailyCredits = 40,
+        tagline = "40 daily SEO credits • Priority tools • 1 month validity",
+        badge = "Popular",
+        enabled = true
+    ),
+    SubscriptionPlanConfig(
+        id = "plan_3m",
+        name = "3-Month Pro",
+        durationDays = 90,
+        priceInr = 299,
+        gstPercent = gstPercent,
+        dailyCredits = 80,
+        tagline = "80 daily SEO credits • Best value quarterly pack • 90 days",
+        badge = "Best Value",
+        enabled = true
+    ),
+    SubscriptionPlanConfig(
+        id = "plan_1y",
+        name = "1-Year Studio",
+        durationDays = 365,
+        priceInr = 899,
+        gstPercent = gstPercent,
+        dailyCredits = 200,
+        tagline = "200 daily SEO credits • Full year creator access • 365 days",
+        badge = "Yearly",
+        enabled = true
+    )
+)
+
+data class ReferralConfig(
+    val globalEnabled: Boolean = true,
+    val downloadPageUrl: String = "https://minesaf.in/download",
+    val bonus15DayInr: Int = 0,
+    val bonus1MonthInr: Int = 29,
+    val bonus3MonthInr: Int = 99,
+    val bonus1YearInr: Int = 189,
+    val holdDays: Int = 30,
+    val minVoucherInr: Int = 200,
+    val minBankUpiInr: Int = 1000,
+    val maxBankUpiInr: Int = 50000
+) {
+    fun bonusForPlan(planId: String): Int = when (planId) {
+        "plan_15d" -> bonus15DayInr.coerceAtLeast(0)
+        "plan_1m" -> bonus1MonthInr.coerceAtLeast(0)
+        "plan_3m" -> bonus3MonthInr.coerceAtLeast(0)
+        "plan_1y" -> bonus1YearInr.coerceAtLeast(0)
+        else -> 0
+    }
+
+    fun buildShareLink(code: String): String {
+        val base = downloadPageUrl.trim().ifBlank { "https://minesaf.in/download" }
+        val sep = if (base.contains("?")) "&" else "?"
+        return "$base${sep}ref=$code"
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ReferralReward(
+    @DocumentId val id: String = "",
+    val referrerUid: String = "",
+    val referrerCode: String = "",
+    val refereeUid: String = "",
+    val refereeName: String = "",
+    val planId: String = "",
+    val planName: String = "",
+    val paymentId: String = "",
+    val bonusInr: Long = 0L,
+    val status: String = "pending_hold", // pending_hold, unlocked, cancelled
+    val unlocksAtMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null
+) {
+    fun isUnlockedNow(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (status == "cancelled") return false
+        return status == "unlocked" || (unlocksAtMillis > 0L && nowMillis >= unlocksAtMillis)
+    }
+
+    fun daysRemainingToUnlock(nowMillis: Long = System.currentTimeMillis()): Int {
+        if (isUnlockedNow(nowMillis)) return 0
+        val diff = unlocksAtMillis - nowMillis
+        return ((diff + 86_399_999L) / 86_400_000L).toInt().coerceAtLeast(1)
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class WithdrawalRequest(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val userEmail: String = "",
+    val userName: String = "",
+    val referralCode: String = "",
+    val type: String = "voucher", // voucher, upi, bank
+    val amountInr: Long = 0L,
+    val voucherBrand: String = "",
+    val upiId: String = "",
+    val bankAccountNumber: String = "",
+    val ifscCode: String = "",
+    val accountHolderName: String = "",
+    val status: String = "pending", // pending, processing, successful, rejected
+    val voucherCode: String = "",
+    val utrNumber: String = "",
+    val adminNote: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+val VOUCHER_BRANDS = listOf("Flipkart", "Amazon", "Zomato", "Swiggy", "PhonePe")
+
+@Keep
+@IgnoreExtraProperties
+data class PendingSubscriptionReport(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val userEmail: String = "",
+    val userName: String = "",
+    val planId: String = "plan_1m",
+    val planName: String = "",
+    val amountPaidInr: Long = 0L,
+    val paymentReference: String = "",
+    val issueNote: String = "",
+    val status: String = "pending", // pending, resolved, rejected
+    val adminNote: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class UserNotification(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val message: String = "",
+    val category: String = "general", // general, subscription, referral, withdrawal, alert
+    val actionUrl: String = "",
+    val read: Boolean = false,
+    val isBroadcast: Boolean = false,
+    val sentBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CreditLog(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val type: String = "usage", // usage, reset, plan_upgrade, plan_queued, admin_adjust
+    val delta: Long = 0L,
+    val title: String = "",
+    val modelUsed: String = "",
+    val amountInr: Long = 0L,
+    val paymentId: String = "",
+    val expiresAtMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class DeviceBinding(
+    @DocumentId val id: String = "",
+    val boundUid: String = "",
+    val maskedEmail: String = "",
+    val deviceName: String = "",
+    @ServerTimestamp val boundAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class UnbindRequest(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val deviceId: String = "",
+    val deviceName: String = "",
+    val attemptedEmail: String = "",
+    val problemDescription: String = "",
+    val status: String = "pending", // pending, approved, rejected
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ProjectBackup(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "",
+    val platform: String = PlatformPreset.YOUTUBE_LONG.label,
+    val inputLanguage: String = "Auto-Detect",
+    val outputLanguage: String = "English",
+    val aiEngine: String = "MSR SEO",
+    val scriptText: String = "",
+    val titles: List<String> = emptyList(),
+    val description: String = "",
+    val hashtags: List<String> = emptyList(),
+    val keywords: List<String> = emptyList(),
+    val qualityNote: String = "",
+    val aspectRatio: String = "SEO",
+    val favorite: Boolean = false,
+    val versionNumber: Long = 1L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+data class AiEngineConfig(
+    val id: String,
+    val displayName: String,
+    val badge: String,
+    val description: String,
+    val textModelId: String,
+    val creditCost: Int = 1,
+    val enabled: Boolean = true,
+    val disabledReason: String = ""
+) {
+    val effectiveDisabledReason: String
+        get() = disabledReason.trim().ifBlank { "Disabled by Admin • Select an enabled model" }
+}
+
+data class ApiProvidersConfig(
+    val backendBaseUrl: String = "",
+    val textProvider: String = "gemini",
+    val textModel: String = "gemini-2.5-flash",
+    val useServerTextApi: Boolean = false,
+    val extractionProvider: String = "gemini",
+    val extractionEndpoint: String = "",
+    val useServerExtractionApi: Boolean = false,
+    val pasteLinkEnabled: Boolean = true,
+    val pasteLinkLockMessage: String = ""
+) {
+    val hasValidHttpsBackend: Boolean
+        get() = backendBaseUrl.trim().startsWith("https://")
+
+    val hasCustomExtractionEndpoint: Boolean
+        get() = extractionEndpoint.trim().startsWith("https://")
+
+    val effectivePasteLinkLockMessage: String
+        get() = pasteLinkLockMessage.trim().ifBlank {
+            "Paste Link script extraction is currently locked by Admin. Use Write / Paste Script or Upload Video below to continue."
+        }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class AiProviderAdminSecrets(
+    val secretType: String = "ai_providers",
+    val textProvider: String = "gemini",
+    val textApiKey: String = "",
+    val thumbnailProvider: String = "",
+    val thumbnailApiKey: String = "",
+    val extractionProvider: String = "gemini",
+    val extractionEndpoint: String = "",
+    val extractionApiKey: String = "",
+    val updatedBy: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AdminAuditLog(
+    @DocumentId val id: String = "",
+    val action: String = "",
+    val adminUid: String = "",
+    val adminEmail: String = "",
+    val mode: String = "test",
+    val keyIdMasked: String = "",
+    val hasKeySecret: Boolean = false,
+    val hasWebhookSecret: Boolean = false,
+    val summary: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+data class PromoConfig(
+    val enabled: Boolean = false,
+    val title: String = "Minesaf AI v2.1",
+    val subtitle: String = "Local Script-to-SEO engines, GST-transparent subscription queueing, and Referral Rewards.",
+    val imageUrl: String = "",
+    val actionLabel: String = "Learn More",
+    val redirectUrl: String = "https://minesaf.in",
+    val audience: String = "all"
+)
+
+data class SupportConfig(
+    val helpUrl: String = "https://minesaf.in/help",
+    val helpLabel: String = "Open Help Center",
+    val supportUrl: String = "https://minesaf.in/support",
+    val supportEmail: String = "support@minesaf.in",
+    val supportLabel: String = "Contact Support"
+) {
+    val effectiveHelpUrl: String
+        get() = helpUrl.trim().ifBlank { supportUrl.trim().ifBlank { "https://minesaf.in/help" } }
+}
+
+data class CmsConfig(
+    val aboutUs: String = defaultAboutUs(),
+    val terms: String = defaultTerms(),
+    val privacy: String = defaultPrivacy(),
+    val disclaimer: String = defaultDisclaimer(),
+    val contactUs: String = defaultContactUs(),
+    val faq: String = defaultFaq()
+)
+
+data class StudioGenerationResult(
+    val projectId: String = "",
+    val titles: List<String> = emptyList(),
+    val favoriteTitleIndex: Int = -1,
+    val description: String = "",
+    val hashtags: List<String> = emptyList(),
+    val keywords: List<String> = emptyList(),
+    val qualityAlignmentScore: Int = 0,
+    val seoSyncNote: String = "",
+    val outputLanguage: String = "English",
+    val aiEngineName: String = "MSR SEO",
+    val versionNumber: Int = 1
+)
+
+data class ScriptAnalysisResult(
+    val hookStrengthScore: Int,
+    val clarityScore: Int,
+    val estimatedRuntimeSeconds: Int,
+    val searchIntent: String,
+    val keyTopics: List<String>,
+    val suggestions: List<String>
+)
+
+data class ChatEditMessage(
+    val id: String,
+    val fromUser: Boolean,
+    val target: EditTarget,
+    val text: String,
+    val timestampMillis: Long = System.currentTimeMillis()
+)
+
+data class DeviceLockInfo(
+    val deviceId: String,
+    val deviceName: String,
+    val maskedBoundEmail: String,
+    val attemptedEmail: String
+)
+
+fun defaultAiEngines(): List<AiEngineConfig> = listOf(
+    AiEngineConfig(
+        id = "msr_seo",
+        displayName = "MSR SEO",
+        badge = "SEO",
+        description = "Search-ranked titles, structured descriptions & long-tail tags",
+        textModelId = "local-msr-seo",
+        creditCost = 1,
+        enabled = true
+    ),
+    AiEngineConfig(
+        id = "msr_hook",
+        displayName = "MSR HOOK",
+        badge = "Hook",
+        description = "Value-first curiosity hooks & high-retention structure",
+        textModelId = "local-msr-hook",
+        creditCost = 2,
+        enabled = true
+    ),
+    AiEngineConfig(
+        id = "msr_shorts",
+        displayName = "MSR Shorts",
+        badge = "Shorts",
+        description = "Punchy vertical Reels, Shorts & fast-paced SEO packs",
+        textModelId = "local-msr-shorts",
+        creditCost = 1,
+        enabled = true
+    ),
+    AiEngineConfig(
+        id = "msr_verify",
+        displayName = "MSR Verify",
+        badge = "Verify",
+        description = "Script-grounded, clean policy-safe metadata alignment",
+        textModelId = "local-msr-verify",
+        creditCost = 2,
+        enabled = true
+    )
+)
+
+fun normalizeAiEngines(raw: List<AiEngineConfig>): List<AiEngineConfig> {
+    val defaults = defaultAiEngines()
+    if (raw.isEmpty()) return defaults
+
+    val legacyIdMap = mapOf(
+        "msr_flash" to "msr_seo",
+        "msr_pro" to "msr_hook",
+        "msr_smart" to "msr_shorts",
+        "msr_vip" to "msr_verify"
+    )
+    val byCanonicalId = linkedMapOf<String, AiEngineConfig>()
+
+    for (entry in raw) {
+        val canonicalId = legacyIdMap[entry.id.lowercase()] ?: entry.id.lowercase()
+        val defaultMatch = defaults.firstOrNull { it.id == canonicalId } ?: continue
+        val isLegacyId = entry.id.lowercase() in legacyIdMap
+        byCanonicalId[canonicalId] = defaultMatch.copy(
+            displayName = defaultMatch.displayName,
+            badge = if (isLegacyId || entry.badge.isBlank()) defaultMatch.badge else entry.badge,
+            description = if (isLegacyId || entry.description.isBlank()) defaultMatch.description else entry.description,
+            textModelId = defaultMatch.textModelId,
+            creditCost = entry.creditCost.coerceIn(1, 20),
+            enabled = entry.enabled,
+            disabledReason = entry.disabledReason.trim().take(120)
+        )
+    }
+
+    return defaults.map { def -> byCanonicalId[def.id] ?: def }
+}
+
+val SUPPORTED_LANGUAGES = listOf(
+    "English", "Hindi", "Hinglish", "Bengali", "Spanish", "Arabic", "French",
+    "German", "Portuguese", "Indonesian", "Japanese", "Korean", "Tamil",
+    "Telugu", "Marathi", "Urdu", "Turkish", "Russian", "Italian", "Vietnamese"
+)
+
+fun defaultAboutUs() = """
+Minesaf AI (minesaf.in) is a creator-focused Video SEO Studio built for YouTube, Shorts, and Instagram Reels creators.
+
+Powered by on-device MSR SEO, MSR HOOK, MSR Shorts, and MSR Verify engines that transform scripts into clean titles, structured descriptions, focused hashtags, and deduplicated keywords without external text AI API keys.
+""".trimIndent()
+
+fun defaultTerms() = """
+1. Daily credits reset fresh at 12:00 AM midnight according to your active plan quota with no carryover.
+2. Paid plans (+ 18% GST via Razorpay) can be queued ahead of time; queued plans activate automatically once the active plan ends.
+3. Referral bonuses unlock after a 30-day hold period. Gift Card Vouchers require a ₹200 minimum; UPI & Bank transfers unlock at ₹1,000 wallet balance (₹1,000–₹50,000 per transaction).
+4. Each physical device binds to one account email (1 Device = 1 Account) and 1 active device session at a time.
+5. Credit usage and subscription logs are retained for 30 days.
+""".trimIndent()
+
+fun defaultPrivacy() = """
+Minesaf AI stores your SEO projects locally first and optionally syncs structured metadata to your authenticated cloud workspace when Sync is enabled.
+
+Script-to-SEO metadata generation runs 100% locally on your device. Referral payout details (UPI ID or Bank + IFSC) are stored strictly in your private withdrawal record accessible only to you and verified Minesaf Admins for payout fulfillment.
+""".trimIndent()
+
+fun defaultDisclaimer() = """
+Minesaf AI generates titles, descriptions, hashtags, and keywords directly from the script or context you supply. Creators remain responsible for reviewing all outputs against YouTube and Instagram community guidelines before publishing.
+""".trimIndent()
+
+fun defaultContactUs() = """
+Need help with a pending subscription, referral payout, or device unbinding?
+
+Website: https://minesaf.in
+Email: support@minesaf.in
+Use the Help section or 'Report Pending Subscription' inside the app for live assistance.
+""".trimIndent()
+
+fun defaultFaq() = """
+Q: Can I buy my next plan before my current plan expires?
+A: Yes! Your new plan is automatically queued and begins the moment your current active plan finishes.
+
+Q: When do Referral Rewards unlock for withdrawal?
+A: Each qualifying referral bonus unlocks 30 days after your friend's subscription purchase. Once unlocked, you can redeem Gift Card Vouchers from ₹200+ (Flipkart, Amazon, Zomato, Swiggy, PhonePe) or withdraw via UPI/Bank Transfer once your wallet reaches ₹1,000 (₹1,000–₹50,000 per request).
+
+Q: What if my Razorpay payment went through but my plan is still pending?
+A: Tap 'Report Pending Subscription' on the Plans screen or in the Help section to send your payment reference directly to Admin for quick activation.
+
+Q: Does SEO metadata generation require external text AI API keys?
+A: No. Titles, structured Descriptions, Hashtags, and Keywords run 100% locally on your device using Minesaf's N-gram SEO engine.
+""".trimIndent()
