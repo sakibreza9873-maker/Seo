@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,8 +56,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,8 +86,11 @@ import com.example.data.model.PlatformPreset
 import com.example.ui.components.MinesafCard
 import com.example.ui.components.MinesafGradientButton
 import com.example.ui.components.MinesafSectionHeader
+import com.example.ui.components.minesafGlassTextFieldColors
 import com.example.ui.theme.LocalMinesafDarkTheme
 import com.example.ui.theme.minesafBrandGradient
+import com.example.ui.theme.minesafGlassBorderBrush
+import com.example.ui.theme.minesafSpecularTopHighlight
 import com.example.viewmodel.StudioUiState
 import com.example.viewmodel.StudioWizardStep
 
@@ -99,8 +106,9 @@ fun StudioStepIndicatorBar(
     onSelectStep: (StudioWizardStep) -> Unit
 ) {
     val brandGradient = minesafBrandGradient()
+    val isDark = LocalMinesafDarkTheme.current
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = if (isDark) Color(0x990D1424) else MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
         tonalElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -198,8 +206,8 @@ fun StudioStepIndicatorBar(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(1.dp)
-                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+                    .height(0.75.dp)
+                    .background(minesafSpecularTopHighlight(isDark))
             )
         }
     }
@@ -234,12 +242,17 @@ fun ScriptStepContent(
     }
     val scriptReady = studio.scriptText.trim().length >= 10
 
-    MinesafCard(showTopAccentStrip = true) {
+    val glassInputColors = minesafGlassTextFieldColors()
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         MinesafSectionHeader(
             title = "Smart Script Intake",
             subtitle = "Paste a link, upload a clip, or write your video script",
             icon = Icons.Outlined.Description,
-            stepBadge = "Step 1 of 3",
+            stepBadge = "Step 1 of 4",
             trailing = {
                 Surface(
                     color = if (scriptReady) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
@@ -255,11 +268,11 @@ fun ScriptStepContent(
             }
         )
 
-        // Clean 3-Tab Intake Switcher [ Paste Link | Upload Video | Write Script ]
+        // Clean Borderless Translucent 3-Tab Intake Switcher [ Paste Link | Upload Video | Write Script ]
+        val isDarkIntake = LocalMinesafDarkTheme.current
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDarkIntake) 0.72f else 0.85f),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -434,6 +447,7 @@ fun ScriptStepContent(
                         },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
+                        colors = glassInputColors,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("video_link_input")
@@ -590,7 +604,7 @@ fun ScriptStepContent(
             }
         }
 
-        // Script Editor Box
+        // Translucent Frosted Script Editor
         OutlinedTextField(
             value = studio.scriptText,
             onValueChange = onScriptChange,
@@ -598,6 +612,7 @@ fun ScriptStepContent(
             minLines = 6,
             maxLines = 10,
             shape = RoundedCornerShape(16.dp),
+            colors = glassInputColors,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("script_editor_input")
@@ -665,12 +680,11 @@ fun SetupStepContent(
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Compact tappable Script Preview Pill (jump back to Step 1 anytime)
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .clickable(onClick = onEditScriptClick)
                 .testTag("wizard_edit_script_chip")
         ) {
@@ -709,12 +723,15 @@ fun SetupStepContent(
             }
         }
 
-        MinesafCard(showTopAccentStrip = true) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             MinesafSectionHeader(
                 title = "Platform, Language & Engine",
                 subtitle = "Tailor output tone, language, and MSR speed/quality",
                 icon = Icons.Outlined.Memory,
-                stepBadge = "Step 2 of 3"
+                stepBadge = "Step 2 of 4"
             )
 
             Text(
@@ -804,28 +821,29 @@ fun SetupStepContent(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         rowEngines.forEach { engine ->
+                            val isDarkCard = LocalMinesafDarkTheme.current
                             val isEnabled = engine.enabled
                             val isSelected = isEnabled && engine.id == selectedEngine.id
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 color = when {
-                                    !isEnabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                    isSelected -> MaterialTheme.colorScheme.primaryContainer
-                                    else -> MaterialTheme.colorScheme.surfaceVariant
+                                    !isEnabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f)
+                                    isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkCard) 0.85f else 0.95f)
+                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
                                 },
-                                border = BorderStroke(
-                                    width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = when {
-                                        !isEnabled -> MaterialTheme.colorScheme.error.copy(alpha = 0.42f)
-                                        isSelected -> MaterialTheme.colorScheme.primary
-                                        else -> MaterialTheme.colorScheme.outline
-                                    }
-                                ),
+                                border = if (!isEnabled) {
+                                    BorderStroke(0.65.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.38f))
+                                } else {
+                                    BorderStroke(
+                                        width = if (isSelected) 1.15.dp else 0.65.dp,
+                                        brush = minesafGlassBorderBrush(isDark = isDarkCard, highlighted = isSelected)
+                                    )
+                                },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 112.dp)
+                                    .heightIn(min = 114.dp)
                                     .alpha(if (isEnabled) 1f else 0.68f)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(14.dp))
                                     .semantics {
                                         contentDescription = if (isEnabled) {
                                             "${engine.displayName}, ${if (isSelected) "selected" else "available"}"
@@ -843,56 +861,62 @@ fun SetupStepContent(
                             ) {
                                 Column(
                                     modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    verticalArrangement = Arrangement.spacedBy(7.dp)
                                 ) {
+                                    // Full-width single-line model name row so MSR SEO / HOOK / Shorts / Verify never truncate
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(9.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (isEnabled) Color(0xFF34D399) else Color(0xFFF87171)
+                                                )
+                                        )
+                                        Text(
+                                            text = engine.displayName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = when {
+                                                !isEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+                                                else -> MaterialTheme.colorScheme.onSurface
+                                            },
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Visible,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+
+                                    // Status & Mode Badges Row
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(9.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        if (isEnabled) Color(0xFF16A34A) else Color(0xFFDC2626)
-                                                    )
-                                            )
-                                            Text(
-                                                text = engine.displayName,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = when {
-                                                    !isEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
-                                                    isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
-                                                    else -> MaterialTheme.colorScheme.onSurface
-                                                },
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Spacer(Modifier.width(4.dp))
                                         if (isEnabled) {
                                             Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
                                             ) {
                                                 Text(
                                                     text = if (isSelected) "Active" else "Ready",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    softWrap = false,
                                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                                 )
                                             }
                                         } else {
                                             Surface(
-                                                shape = RoundedCornerShape(6.dp),
+                                                shape = RoundedCornerShape(999.dp),
                                                 color = MaterialTheme.colorScheme.errorContainer
                                             ) {
                                                 Row(
@@ -911,28 +935,32 @@ fun SetupStepContent(
                                                         style = MaterialTheme.typography.labelSmall,
                                                         fontWeight = FontWeight.Bold,
                                                         color = MaterialTheme.colorScheme.onErrorContainer,
-                                                        maxLines = 1
+                                                        maxLines = 1,
+                                                        softWrap = false
                                                     )
                                                 }
                                             }
                                         }
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = when {
-                                            !isEnabled -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
-                                            isSelected -> MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)
-                                            else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = when {
+                                                !isEnabled -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                                                isSelected -> MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+                                                else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                            }
+                                        ) {
+                                            Text(
+                                                text = if (isEnabled) engine.badge else "Offline",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onErrorContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
                                         }
-                                    ) {
-                                        Text(
-                                            text = if (isEnabled) engine.badge else "Unavailable",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onErrorContainer,
-                                            maxLines = 1,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
                                     }
+
                                     Text(
                                         text = if (isEnabled) engine.description else engine.effectiveDisabledReason,
                                         style = MaterialTheme.typography.labelSmall,
@@ -954,7 +982,7 @@ fun SetupStepContent(
 }
 
 /**
- * Step 3: Selective SEO Output Toggles, Hashtag Count (5/10/15/20/25) & Pre-Flight Summary.
+ * Step 3: Selective SEO Output Toggles, Interactive 1-50 Hashtag Slider & Pre-Flight Summary.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -969,13 +997,19 @@ fun OutputsStepContent(
     onToggleKeywords: () -> Unit,
     onSelectHashtagCount: (Int) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        MinesafCard(showTopAccentStrip = true) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             MinesafSectionHeader(
                 title = "Generate Only What You Need",
                 subtitle = "Toggle individual on-device SEO assets & hashtag count",
                 icon = Icons.Outlined.Tune,
-                stepBadge = "Step 3 of 3"
+                stepBadge = "Step 3 of 4"
             )
 
             FlowRow(
@@ -1024,24 +1058,92 @@ fun OutputsStepContent(
                 )
             }
 
-            // Hashtag Count Selector (5 / 10 / 15 / 20 / 25)
+            // Interactive 1-to-50 Hashtag Slider (smooth single-control replacement for multi-button chips)
             AnimatedVisibility(visible = studio.toggleHashtags) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Hashtag Count (Topic & Platform Aligned)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                val safeCount = studio.hashtagCount.coerceIn(1, 50)
+                val isDarkSlider = LocalMinesafDarkTheme.current
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDarkSlider) 0.68f else 0.80f),
+                    border = BorderStroke(0.65.dp, minesafGlassBorderBrush(isDark = isDarkSlider, highlighted = false)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        listOf(5, 10, 15, 20, 25).forEach { count ->
-                            FilterChip(
-                                selected = studio.hashtagCount == count,
-                                onClick = { onSelectHashtagCount(count) },
-                                label = { Text("$count") },
-                                modifier = Modifier.testTag("hashtag_count_$count")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Hashtag Count",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                            ) {
+                                Text(
+                                    text = "$safeCount / 50",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                                        .testTag("hashtag_slider_value_badge")
+                                )
+                            }
+                        }
+
+                        Slider(
+                            value = safeCount.toFloat(),
+                            onValueChange = { raw ->
+                                val stepped = raw.roundToInt().coerceIn(1, 50)
+                                if (stepped != studio.hashtagCount) {
+                                    onSelectHashtagCount(stepped)
+                                }
+                            },
+                            valueRange = 1f..50f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("hashtag_count_slider")
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "1",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Topic & Platform Aligned",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "50",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -1049,11 +1151,11 @@ fun OutputsStepContent(
             }
         }
 
-        // Compact Pre-Flight Generation Summary Card
+        // Compact Pre-Flight Generation Summary Strip (borderless translucent glass)
+        val isDarkSummary = LocalMinesafDarkTheme.current
         Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDarkSummary) 0.65f else 0.78f),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -1101,27 +1203,33 @@ fun StudioWizardBottomBar(
     onContinueOrGenerate: () -> Unit
 ) {
     val isDark = LocalMinesafDarkTheme.current
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = if (isDark) 0.dp else 8.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (isDark) Color(0xB8080D18) else MaterialTheme.colorScheme.surface.copy(alpha = 0.90f))
+            .navigationBarsPadding()
+            .padding(bottom = 58.dp)
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(0.75.dp)
+                .background(minesafSpecularTopHighlight(isDark))
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (currentStep != StudioWizardStep.SCRIPT) {
                 OutlinedButton(
                     onClick = onBack,
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                     modifier = Modifier
-                        .height(54.dp)
+                        .height(48.dp)
                         .testTag("wizard_back_button")
                 ) {
                     Icon(
@@ -1129,7 +1237,7 @@ fun StudioWizardBottomBar(
                         contentDescription = "Back",
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text("Back", style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -1140,7 +1248,7 @@ fun StudioWizardBottomBar(
                         text = "Continue to Setup",
                         leadingIcon = Icons.AutoMirrored.Outlined.ArrowForward,
                         enabled = true,
-                        height = 54.dp,
+                        height = 48.dp,
                         onClick = onContinueOrGenerate,
                         modifier = Modifier
                             .weight(1f)
@@ -1153,7 +1261,7 @@ fun StudioWizardBottomBar(
                         text = if (selectedEngine.enabled) "Continue to Outputs" else "All Models Disabled",
                         leadingIcon = if (selectedEngine.enabled) Icons.AutoMirrored.Outlined.ArrowForward else Icons.Outlined.Lock,
                         enabled = selectedEngine.enabled,
-                        height = 54.dp,
+                        height = 48.dp,
                         onClick = onContinueOrGenerate,
                         modifier = Modifier
                             .weight(1f)
@@ -1172,7 +1280,7 @@ fun StudioWizardBottomBar(
                         enabled = selectedEngine.enabled && hasAnyOutputSelected && !isGenerating,
                         isLoading = isGenerating,
                         loadingText = "Generating...",
-                        height = 54.dp,
+                        height = 48.dp,
                         onClick = onContinueOrGenerate,
                         modifier = Modifier
                             .weight(1f)
@@ -1273,10 +1381,10 @@ private fun CompactPillButton(
     icon: ImageVector,
     onClick: () -> Unit
 ) {
+    val isDark = LocalMinesafDarkTheme.current
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.72f else 0.85f),
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .clickable(onClick = onClick)
@@ -1308,10 +1416,11 @@ private fun LanguageBoxSelector(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalMinesafDarkTheme.current
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.72f else 0.85f),
+        border = BorderStroke(0.65.dp, minesafGlassBorderBrush(isDark)),
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)

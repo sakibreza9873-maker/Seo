@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,8 +73,9 @@ import com.example.data.model.WithdrawalRequest
 import com.example.ui.components.MinesafCard
 import com.example.ui.components.MinesafGradientButton
 import com.example.ui.components.MinesafSectionHeader
+import com.example.ui.components.minesafGlassTextFieldColors
 import com.example.ui.theme.LocalMinesafDarkTheme
-import com.example.ui.theme.minesafBrandGradient
+import com.example.ui.theme.minesafSpecularTopHighlight
 import com.example.ui.theme.minesafSubtleHeaderGradient
 import com.example.viewmodel.MinesafMainViewModel
 
@@ -110,18 +113,21 @@ fun ReferralScreen(
     val myShareLink = config.buildShareLink(myCode)
     val upiBankUnlocked = summary.availableToWithdrawInr >= config.minBankUpiInr
 
+    val glassInputColors = minesafGlassTextFieldColors()
+
     Column(modifier = Modifier.fillMaxSize()) {
-        // Classic Header Bar
+        // Edge-to-Edge Luminous Glass Header
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(minesafSubtleHeaderGradient(isDark))
+                .statusBarsPadding()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -130,10 +136,12 @@ fun ReferralScreen(
                             text = "Refer & Earn",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Share your code • Earn up to ₹${config.bonus1YearInr} per creator • ${config.holdDays}-day unlock",
+                            text = "Share your code • Earn up to ${DeviceUtils.formatInr(config.bonus1YearInr)} per creator • ${config.holdDays}-day unlock",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -143,7 +151,7 @@ fun ReferralScreen(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = "₹${summary.availableToWithdrawInr} Ready",
+                            text = "${DeviceUtils.formatInr(summary.availableToWithdrawInr)} Ready",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -154,8 +162,8 @@ fun ReferralScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.dp)
-                        .background(minesafBrandGradient())
+                        .height(0.75.dp)
+                        .background(minesafSpecularTopHighlight(isDark))
                 )
             }
         }
@@ -209,8 +217,8 @@ fun ReferralScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Referral Identity Card (Copy Code + Copy Link + Share)
             item {
@@ -222,9 +230,8 @@ fun ReferralScreen(
                     )
 
                     Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -352,7 +359,7 @@ fun ReferralScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Enter their code manually (e.g., msr9826) if you skipped it during sign-up.",
+                            text = "Enter a friend's referral code if you skipped it during sign-up.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -364,17 +371,24 @@ fun ReferralScreen(
                             OutlinedTextField(
                                 value = manualCodeInput,
                                 onValueChange = { manualCodeInput = it.trim().lowercase().take(12) },
-                                placeholder = { Text("msr9826") },
+                                placeholder = { Text("Enter friend's referral code") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = glassInputColors,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("manual_referral_code_input")
                             )
                             Button(
                                 onClick = {
-                                    viewModel.claimReferralCodeManually(manualCodeInput) {
+                                    val entered = manualCodeInput.trim().lowercase()
+                                    if (entered.equals(myCode, ignoreCase = true)) {
                                         manualCodeInput = ""
+                                        viewModel.showToast("Please enter a friend's code — you cannot apply your own referral code.")
+                                    } else {
+                                        viewModel.claimReferralCodeManually(entered) {
+                                            manualCodeInput = ""
+                                        }
                                     }
                                 },
                                 enabled = !isProcessing && manualCodeInput.length >= 4,
@@ -402,9 +416,9 @@ fun ReferralScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        BonusTierChip("1-Month", "₹${config.bonus1MonthInr}", Modifier.weight(1f))
-                        BonusTierChip("3-Month", "₹${config.bonus3MonthInr}", Modifier.weight(1f))
-                        BonusTierChip("1-Year", "₹${config.bonus1YearInr}", Modifier.weight(1f))
+                        BonusTierChip("1-Month", DeviceUtils.formatInr(config.bonus1MonthInr), Modifier.weight(1f))
+                        BonusTierChip("3-Month", DeviceUtils.formatInr(config.bonus3MonthInr), Modifier.weight(1f))
+                        BonusTierChip("1-Year", DeviceUtils.formatInr(config.bonus1YearInr), Modifier.weight(1f))
                     }
                 }
             }
@@ -423,9 +437,9 @@ fun ReferralScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        WalletTile("Pending (${config.holdDays}d)", "₹${summary.pendingHoldInr}", false, Modifier.weight(1f))
-                        WalletTile("Available", "₹${summary.availableToWithdrawInr}", true, Modifier.weight(1f))
-                        WalletTile("Withdrawn", "₹${summary.reservedOrPaidInr}", false, Modifier.weight(1f))
+                        WalletTile("Pending (${config.holdDays}d)", DeviceUtils.formatInr(summary.pendingHoldInr), false, Modifier.weight(1f))
+                        WalletTile("Available", DeviceUtils.formatInr(summary.availableToWithdrawInr), true, Modifier.weight(1f))
+                        WalletTile("Withdrawn", DeviceUtils.formatInr(summary.reservedOrPaidInr), false, Modifier.weight(1f))
                     }
                 }
             }
@@ -435,7 +449,7 @@ fun ReferralScreen(
                 MinesafCard(showTopAccentStrip = true) {
                     MinesafSectionHeader(
                         title = "Withdraw Unlocked Earnings",
-                        subtitle = "Gift Vouchers from ₹${config.minVoucherInr}+ • UPI & Bank unlock at ₹${config.minBankUpiInr} (max ₹${config.maxBankUpiInr})",
+                        subtitle = "Gift Vouchers from ${DeviceUtils.formatInr(config.minVoucherInr)}+ • UPI & Bank unlock at ${DeviceUtils.formatInr(config.minBankUpiInr)} (max ${DeviceUtils.formatInr(config.maxBankUpiInr)})",
                         icon = Icons.Outlined.Payments
                     )
 
@@ -463,7 +477,7 @@ fun ReferralScreen(
                     when (withdrawMethod) {
                         WithdrawMethod.VOUCHER -> {
                             Text(
-                                text = "Select Gift Card Brand (Min ₹${config.minVoucherInr})",
+                                text = "Select Gift Card Brand (Min ${DeviceUtils.formatInr(config.minVoucherInr)})",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -483,11 +497,12 @@ fun ReferralScreen(
                             OutlinedTextField(
                                 value = amountInput,
                                 onValueChange = { if (it.all(Char::isDigit) && it.length <= 6) amountInput = it },
-                                label = { Text("Voucher Amount (₹${config.minVoucherInr}+)") },
+                                label = { Text("Voucher Amount (${DeviceUtils.formatInr(config.minVoucherInr)}+)") },
                                 placeholder = { Text("e.g., ${config.minVoucherInr}") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = glassInputColors,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("withdraw_amount_input")
@@ -524,7 +539,8 @@ fun ReferralScreen(
                                     label = { Text("UPI ID") },
                                     placeholder = { Text("yourname@upi / yourname@okicici") },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = glassInputColors,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("withdraw_upi_input")
@@ -532,10 +548,11 @@ fun ReferralScreen(
                                 OutlinedTextField(
                                     value = amountInput,
                                     onValueChange = { if (it.all(Char::isDigit) && it.length <= 6) amountInput = it },
-                                    label = { Text("Amount (₹${config.minBankUpiInr} – ₹${config.maxBankUpiInr})") },
+                                    label = { Text("Amount (${DeviceUtils.formatInr(config.minBankUpiInr)} – ${DeviceUtils.formatInr(config.maxBankUpiInr)})") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = glassInputColors,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("withdraw_amount_input")
@@ -573,7 +590,8 @@ fun ReferralScreen(
                                     onValueChange = { accountHolderInput = it },
                                     label = { Text("Account Holder Name") },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = glassInputColors,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("withdraw_holder_input")
@@ -584,7 +602,8 @@ fun ReferralScreen(
                                     label = { Text("Bank Account Number") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = glassInputColors,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("withdraw_bank_account_input")
@@ -596,7 +615,8 @@ fun ReferralScreen(
                                     placeholder = { Text("SBIN0001234") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = glassInputColors,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("withdraw_ifsc_input")
@@ -604,10 +624,11 @@ fun ReferralScreen(
                                 OutlinedTextField(
                                     value = amountInput,
                                     onValueChange = { if (it.all(Char::isDigit) && it.length <= 6) amountInput = it },
-                                    label = { Text("Amount (₹${config.minBankUpiInr} – ₹${config.maxBankUpiInr})") },
+                                    label = { Text("Amount (${DeviceUtils.formatInr(config.minBankUpiInr)} – ${DeviceUtils.formatInr(config.maxBankUpiInr)})") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = glassInputColors,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("withdraw_amount_input")
@@ -696,7 +717,7 @@ fun ReferralScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.navigationBarsPadding().height(8.dp)) }
         }
     }
 }
@@ -707,11 +728,11 @@ private fun LockedThresholdBanner(
     targetInr: Int,
     methodName: String
 ) {
+    val isDark = LocalMinesafDarkTheme.current
     val progress = (currentInr.toFloat() / targetInr.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.78f),
+        shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -724,9 +745,11 @@ private fun LockedThresholdBanner(
             ) {
                 Icon(Icons.Outlined.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Text(
-                    text = "$methodName unlocks at ₹$targetInr",
+                    text = "$methodName unlocks at ${DeviceUtils.formatInr(targetInr)}",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             LinearProgressIndicator(
@@ -736,7 +759,7 @@ private fun LockedThresholdBanner(
                     .height(8.dp)
             )
             Text(
-                text = "Unlocked Balance: ₹$currentInr / ₹$targetInr (Need ₹${(targetInr - currentInr).coerceAtLeast(0)} more). You can redeem Gift Card Vouchers starting at ₹200.",
+                text = "Unlocked Balance: ${DeviceUtils.formatInr(currentInr)} / ${DeviceUtils.formatInr(targetInr)} (Need ${DeviceUtils.formatInr((targetInr - currentInr).coerceAtLeast(0))} more). You can redeem Gift Card Vouchers starting at ${DeviceUtils.formatInr(200)}.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -774,7 +797,7 @@ private fun ReferralRewardRow(reward: ReferralReward) {
             shape = RoundedCornerShape(6.dp)
         ) {
             Text(
-                text = "+₹${reward.bonusInr}",
+                text = "+${DeviceUtils.formatInr(reward.bonusInr)}",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = if (unlocked) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
@@ -813,10 +836,11 @@ private fun WithdrawalHistoryRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
+                val formattedAmt = DeviceUtils.formatInr(request.amountInr)
                 val title = when (request.type.lowercase()) {
-                    "voucher" -> "${request.voucherBrand.ifBlank { "Gift" }} Voucher • ₹${request.amountInr}"
-                    "upi" -> "UPI Payout (${request.upiId}) • ₹${request.amountInr}"
-                    else -> "Bank (${request.ifscCode}) • ₹${request.amountInr}"
+                    "voucher" -> "${request.voucherBrand.ifBlank { "Gift" }} Voucher • $formattedAmt"
+                    "upi" -> "UPI Payout (${request.upiId}) • $formattedAmt"
+                    else -> "Bank (${request.ifscCode}) • $formattedAmt"
                 }
                 Text(
                     text = title,
@@ -848,8 +872,7 @@ private fun WithdrawalHistoryRow(
         if (request.voucherCode.isNotBlank()) {
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -877,8 +900,7 @@ private fun WithdrawalHistoryRow(
         if (request.utrNumber.isNotBlank()) {
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -915,10 +937,10 @@ private fun WithdrawalHistoryRow(
 
 @Composable
 private fun BonusTierChip(planLabel: String, bonusLabel: String, modifier: Modifier = Modifier) {
+    val isDark = LocalMinesafDarkTheme.current
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.78f),
         modifier = modifier
     ) {
         Column(
@@ -930,12 +952,14 @@ private fun BonusTierChip(planLabel: String, bonusLabel: String, modifier: Modif
                 text = bonusLabel,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1
             )
             Text(
                 text = planLabel,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
             )
         }
     }
@@ -943,13 +967,14 @@ private fun BonusTierChip(planLabel: String, bonusLabel: String, modifier: Modif
 
 @Composable
 private fun WalletTile(label: String, value: String, highlight: Boolean, modifier: Modifier = Modifier) {
+    val isDark = LocalMinesafDarkTheme.current
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (highlight) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(
-            1.dp,
-            if (highlight) MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
-        ),
+        shape = RoundedCornerShape(14.dp),
+        color = if (highlight) {
+            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.78f)
+        },
         modifier = modifier
     ) {
         Column(
@@ -961,7 +986,9 @@ private fun WalletTile(label: String, value: String, highlight: Boolean, modifie
                 text = value,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.ExtraBold,
-                color = if (highlight) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface
+                color = if (highlight) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = label,

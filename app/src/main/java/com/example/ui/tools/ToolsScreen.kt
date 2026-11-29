@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -58,14 +60,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.DeviceUtils
 import com.example.ui.components.MinesafCard
 import com.example.ui.components.MinesafGradientButton
 import com.example.ui.components.MinesafSectionHeader
+import com.example.ui.components.minesafGlassTextFieldColors
 import com.example.ui.theme.LocalMinesafDarkTheme
-import com.example.ui.theme.minesafBrandGradient
+import com.example.ui.theme.minesafSpecularTopHighlight
 import com.example.ui.theme.minesafSubtleHeaderGradient
 import com.example.viewmodel.MinesafMainViewModel
 
@@ -104,18 +108,20 @@ fun ToolsScreen(
     }
 
     val isDark = LocalMinesafDarkTheme.current
+    val glassInputColors = minesafGlassTextFieldColors()
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(minesafSubtleHeaderGradient(isDark))
+                .statusBarsPadding()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (onBack != null) {
@@ -123,12 +129,14 @@ fun ToolsScreen(
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     }
-                    Column(modifier = Modifier.padding(horizontal = 4.dp)) {
+                    Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
                         Text(
                             text = "Creator Tools & Cloud Backup",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Script Intelligence, Brand Kit & Cloud SEO Metadata Backup",
@@ -140,8 +148,8 @@ fun ToolsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.dp)
-                        .background(minesafBrandGradient())
+                        .height(0.75.dp)
+                        .background(minesafSpecularTopHighlight(isDark))
                 )
             }
         }
@@ -150,8 +158,8 @@ fun ToolsScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Firebase Cloud SEO Metadata Sync
             item {
@@ -286,7 +294,8 @@ fun ToolsScreen(
                         },
                         minLines = 3,
                         maxLines = 6,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = glassInputColors,
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -304,9 +313,8 @@ fun ToolsScreen(
 
                     analysis?.let { res ->
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.78f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -416,7 +424,8 @@ fun ToolsScreen(
                         onValueChange = { brandName = it },
                         label = { Text("Channel / Brand Name") },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = glassInputColors,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
@@ -424,7 +433,8 @@ fun ToolsScreen(
                         onValueChange = { niche = it },
                         label = { Text("Primary Niche (e.g., Tech Reviews, Education, Finance)") },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = glassInputColors,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -442,7 +452,8 @@ fun ToolsScreen(
                                 )
                             },
                             singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = glassInputColors,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
@@ -459,7 +470,8 @@ fun ToolsScreen(
                                 )
                             },
                             singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = glassInputColors,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -468,7 +480,8 @@ fun ToolsScreen(
                         onValueChange = { toneStyle = it },
                         label = { Text("Voice & Style Guide") },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = glassInputColors,
                         modifier = Modifier.fillMaxWidth()
                     )
                     MinesafGradientButton(
@@ -537,7 +550,7 @@ fun ToolsScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.navigationBarsPadding().height(12.dp)) }
         }
     }
 }
@@ -549,10 +562,10 @@ private fun MetricTile(
     progress: Float?,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalMinesafDarkTheme.current
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.72f else 0.85f),
         modifier = modifier
     ) {
         Column(

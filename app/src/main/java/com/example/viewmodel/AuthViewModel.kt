@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
 import com.example.core.DeviceUtils
+import com.example.data.local.CachedSessionStore
 import com.example.data.model.DeviceLockInfo
 import com.example.data.model.SupportConfig
 import com.example.data.model.UserProfile
@@ -18,12 +19,14 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class OnboardingFormState(
     val firstName: String = "",
@@ -46,6 +49,7 @@ sealed interface AuthGateState {
 
 class AuthViewModel(
     private val firestoreRepository: MinesafFirestoreRepository,
+    private val sessionStore: CachedSessionStore,
     private val deviceId: String,
     private val deviceName: String
 ) : ViewModel() {
@@ -59,6 +63,7 @@ class AuthViewModel(
                 val db = FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
                 AuthViewModel(
                     firestoreRepository = MinesafFirestoreRepository(db),
+                    sessionStore = CachedSessionStore(appContext),
                     deviceId = DeviceUtils.getConsistentDeviceId(appContext),
                     deviceName = DeviceUtils.getDeviceDisplayName()
                 )
@@ -66,8 +71,8 @@ class AuthViewModel(
         }
     }
 
-    private val _gateState = MutableStateFlow<AuthGateState>(AuthGateState.Unauthenticated)
-    val gateState: StateFlow<AuthGateState> = _gateState.asStateFlow()
+    private val _gateState: MutableStateFlow<AuthGateState>
+    val gateState: StateFlow<AuthGateState>
 
     private val _formState = MutableStateFlow(OnboardingFormState())
     val formState: StateFlow<OnboardingFormState> = _formState.asStateFlow()
@@ -80,6 +85,54 @@ class AuthViewModel(
 
     private val _isSubmitting = MutableStateFlow(false)
     val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
+
+    private var inFlightUid: String? = null
+    private var verifiedUidThisProcess: String? = null
+
+    init {
+        val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+        val cachedProfile = if (currentUser != null) {
+            sessionStore.loadVerifiedProfile(currentUser.uid, deviceId)
+        } else {
+            null
+        }
+
+        // Instant Launch: open directly into Studio when Firebase session & cached profile exist
+        val initialState: AuthGateState = when {
+            currentUser != null && cachedProfile != null -> {
+                AuthGateState.Ready(currentUser.uid, cachedProfile)
+            }
+            currentUser != null -> {
+                // Returning logged-in Firebase user without local cache yet: instant Studio entry
+                // while silent background sync refreshes profile & membership.
+                AuthGateState.Ready(
+                    uid = currentUser.uid,
+                    profile = UserProfile(
+                        id = currentUser.uid,
+                        userId = currentUser.uid,
+                        firstName = currentUser.displayName.orEmpty().substringBefore(" "),
+                        lastName = currentUser.displayName.orEmpty().substringAfter(" ", ""),
+                        email = currentUser.email.orEmpty(),
+                        activeDeviceId = deviceId,
+                        boundDeviceName = deviceName
+                    )
+                )
+            }
+            else -> AuthGateState.Unauthenticated
+        }
+
+        _gateState = MutableStateFlow(initialState)
+        gateState = _gateState.asStateFlow()
+
+        // Silently sync Firestore membership & account config in the background without blocking launch
+        if (currentUser != null) {
+            evaluateAuthenticatedSession(
+                user = currentUser,
+                autoCreateIfFormFilled = false,
+                silentBackground = true
+            )
+        }
+    }
 
     fun updateForm(transform: (OnboardingFormState) -> OnboardingFormState) {
         _formState.update(transform)
@@ -95,48 +148,59 @@ class AuthViewModel(
     }
 
     /**
-     * Enforces 1 Physical Device = 1 Bound Email and checks whether the creator already has a profile.
+     * Syncs the creator's Firestore account profile, membership plan, referral code, and
+     * midnight daily reset without blocking launch or rejecting users via Device Binding.
      */
-    fun evaluateAuthenticatedSession(user: FirebaseUser?, autoCreateIfFormFilled: Boolean = false) {
+    fun evaluateAuthenticatedSession(
+        user: FirebaseUser?,
+        autoCreateIfFormFilled: Boolean = false,
+        silentBackground: Boolean = false
+    ) {
         if (user == null) {
+            inFlightUid = null
+            verifiedUidThisProcess = null
+            sessionStore.clear()
             _gateState.value = AuthGateState.Unauthenticated
             return
         }
 
+        // Deduplicate: do not re-trigger sync if already verified or in flight for this UID
+        if (inFlightUid == user.uid) return
+        if (verifiedUidThisProcess == user.uid && _gateState.value is AuthGateState.Ready) return
+
+        val cachedForUser = sessionStore.loadVerifiedProfile(user.uid, deviceId)
+        val alreadyInStudio = (_gateState.value is AuthGateState.Ready &&
+            (_gateState.value as AuthGateState.Ready).uid == user.uid) || cachedForUser != null
+
+        if (cachedForUser != null && _gateState.value !is AuthGateState.Ready) {
+            _gateState.value = AuthGateState.Ready(user.uid, cachedForUser)
+        }
+
+        inFlightUid = user.uid
+
         viewModelScope.launch {
-            _gateState.value = AuthGateState.CheckingDeviceAndProfile
+            if (!silentBackground && !alreadyInStudio) {
+                _gateState.value = AuthGateState.CheckingDeviceAndProfile
+            }
             _errorMessage.value = null
 
             try {
                 val supportConfig = runCatching {
-                    firestoreRepository.observeSupportConfig().first()
+                    withContext(Dispatchers.IO) {
+                        firestoreRepository.observeSupportConfig().first()
+                    }
                 }.getOrDefault(SupportConfig())
 
-                // 1. Check 1 Device = 1 Bound Email
-                val bindingResult = firestoreRepository.getDeviceBinding(deviceId)
-                val existingBinding = bindingResult.getOrNull()
-                if (existingBinding != null &&
-                    existingBinding.boundUid.isNotBlank() &&
-                    existingBinding.boundUid != user.uid
-                ) {
-                    _gateState.value = AuthGateState.DeviceLocked(
-                        lockInfo = DeviceLockInfo(
-                            deviceId = deviceId,
-                            deviceName = deviceName,
-                            maskedBoundEmail = existingBinding.maskedEmail,
-                            attemptedEmail = user.email.orEmpty()
-                        ),
-                        supportConfig = supportConfig
-                    )
-                    return@launch
+                // Check existing user profile in Firestore (no blocking Device Binding scan)
+                val profileResult = withContext(Dispatchers.IO) {
+                    firestoreRepository.getUserProfileOnce(user.uid)
                 }
-
-                // 2. Check existing user profile in Firestore
-                val profileResult = firestoreRepository.getUserProfileOnce(user.uid)
                 val existingProfile = profileResult.getOrNull()
 
                 if (existingProfile != null) {
                     if (existingProfile.blocked) {
+                        sessionStore.clear()
+                        verifiedUidThisProcess = null
                         _gateState.value = AuthGateState.AccountBlocked(
                             email = existingProfile.email.ifBlank { user.email.orEmpty() },
                             supportConfig = supportConfig
@@ -144,19 +208,23 @@ class AuthViewModel(
                         return@launch
                     }
 
-                    firestoreRepository.bindDeviceToCurrentUser(
-                        deviceId = deviceId,
-                        deviceName = deviceName,
-                        email = existingProfile.email.ifBlank { user.email.orEmpty() }
-                    )
-                    firestoreRepository.updateActiveDeviceSession(deviceId, deviceName)
-                    val withRefCode = firestoreRepository.ensureReferralCodeAssigned(
-                        existingProfile.copy(activeDeviceId = deviceId, boundDeviceName = deviceName)
-                    )
-                    val syncedProfile = firestoreRepository.ensureMidnightCreditReset(withRefCode)
-                        .getOrElse { withRefCode }
+                    val syncedProfile = withContext(Dispatchers.IO) {
+                        runCatching {
+                            firestoreRepository.updateActiveDeviceSession(deviceId, deviceName)
+                        }
+                        val withRefCode = firestoreRepository.ensureReferralCodeAssigned(
+                            existingProfile.copy(activeDeviceId = deviceId, boundDeviceName = deviceName)
+                        )
+                        firestoreRepository.ensureMidnightCreditReset(withRefCode)
+                            .getOrElse { withRefCode }
+                    }
 
+                    sessionStore.saveVerifiedSession(user.uid, deviceId, syncedProfile)
+                    verifiedUidThisProcess = user.uid
                     _gateState.value = AuthGateState.Ready(user.uid, syncedProfile)
+                } else if (profileResult.isFailure && (silentBackground || alreadyInStudio)) {
+                    // Offline / transient network error on cached session: stay smoothly in Studio
+                    Log.w(TAG, "Background session verification skipped due to network error; keeping cached Studio session.")
                 } else {
                     val displayParts = user.displayName.orEmpty().trim().split(" ", limit = 2)
                     val currentForm = _formState.value
@@ -177,6 +245,7 @@ class AuthViewModel(
                     if (autoCreateIfFormFilled && resolvedFirst.isNotBlank() && suggestedHandle.length >= 2) {
                         completeAccountCreation(user)
                     } else {
+                        sessionStore.clear()
                         _gateState.value = AuthGateState.NeedsProfileCompletion(user)
                     }
                 }
@@ -184,8 +253,14 @@ class AuthViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to verify session", e)
-                _errorMessage.value = e.localizedMessage ?: "Failed to verify creator session."
-                _gateState.value = AuthGateState.Unauthenticated
+                if (!silentBackground && !alreadyInStudio) {
+                    _errorMessage.value = e.localizedMessage ?: "Failed to verify creator session."
+                    _gateState.value = AuthGateState.Unauthenticated
+                }
+            } finally {
+                if (inFlightUid == user.uid) {
+                    inFlightUid = null
+                }
             }
         }
     }
@@ -241,6 +316,8 @@ class AuthViewModel(
                     )
                 }
                 createResult.onSuccess { profile ->
+                    sessionStore.saveVerifiedSession(user.uid, deviceId, profile)
+                    verifiedUidThisProcess = user.uid
                     _gateState.value = AuthGateState.Ready(user.uid, profile)
                 }.onFailure { err ->
                     _errorMessage.value = err.localizedMessage ?: "Could not create creator profile."
@@ -284,6 +361,9 @@ class AuthViewModel(
     }
 
     fun onSignedOut() {
+        inFlightUid = null
+        verifiedUidThisProcess = null
+        sessionStore.clear()
         _gateState.value = AuthGateState.Unauthenticated
         _errorMessage.value = null
         _infoMessage.value = null

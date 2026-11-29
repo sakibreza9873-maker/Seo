@@ -17,13 +17,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -34,7 +37,6 @@ import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Gavel
-import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
@@ -86,6 +88,8 @@ import com.example.ui.components.MinesafIconBadge
 import com.example.ui.components.MinesafSectionHeader
 import com.example.ui.theme.LocalMinesafDarkTheme
 import com.example.ui.theme.minesafBrandGradient
+import com.example.ui.theme.minesafGlassBorderBrush
+import com.example.ui.theme.minesafSpecularTopHighlight
 import com.example.ui.theme.minesafSubtleHeaderGradient
 import com.example.viewmodel.MinesafMainViewModel
 
@@ -123,14 +127,15 @@ fun ProfileScreen(
     val isDark = LocalMinesafDarkTheme.current
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Classic Header Bar
+        // Edge-to-Edge Luminous Glass Header
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(minesafSubtleHeaderGradient(isDark))
+                .statusBarsPadding()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                     Text(
                         text = "Profile & Account",
                         style = MaterialTheme.typography.headlineSmall,
@@ -146,8 +151,8 @@ fun ProfileScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.dp)
-                        .background(minesafBrandGradient())
+                        .height(0.75.dp)
+                        .background(minesafSpecularTopHighlight(isDark))
                 )
             }
         }
@@ -156,16 +161,16 @@ fun ProfileScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Classic Oxford Navy Creator Identity Card
+            // 1. Creator Identity Card (Luminous Glass)
             item {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    shadowElevation = if (isDark) 0.dp else 1.dp,
+                    border = BorderStroke(0.65.dp, minesafGlassBorderBrush(isDark)),
+                    shadowElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -289,13 +294,12 @@ fun ProfileScreen(
                 MinesafCard {
                     MinesafSectionHeader(
                         title = "Appearance & Theme",
-                        subtitle = "Classic Ivory Light or Obsidian Dark • System supported",
+                        subtitle = "Classic Ivory Light or Obsidian Dark Glass • System supported",
                         icon = Icons.Outlined.DarkMode
                     )
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.68f else 0.80f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -581,7 +585,7 @@ fun ProfileScreen(
                     if (filteredLogs.isEmpty()) {
                         Text(
                             text = when (historyFilter) {
-                                CreditHistoryFilter.ALL -> "No credit or generation activity yet in the last 30 days."
+                                CreditHistoryFilter.ALL -> "No generation or membership activity yet in the last 30 days."
                                 CreditHistoryFilter.USAGE -> "No Studio generation entries in the last 30 days."
                                 CreditHistoryFilter.PLANS -> "No plan activations or queued purchases in the last 30 days."
                                 CreditHistoryFilter.RESETS -> "No 12:00 AM daily reset logs in the last 30 days."
@@ -635,7 +639,7 @@ fun ProfileScreen(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                     CmsMenuRow(
-                        icon = Icons.Outlined.HelpOutline,
+                        icon = Icons.AutoMirrored.Outlined.HelpOutline,
                         title = "FAQ",
                         onClick = { activeLegalTab = LegalSupportTab.FAQ }
                     )
@@ -680,7 +684,7 @@ fun ProfileScreen(
                     }
 
                     Text(
-                        text = "Minesaf AI Classic • v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                        text = "Minesaf AI • v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -692,7 +696,7 @@ fun ProfileScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.navigationBarsPadding().height(8.dp)) }
         }
     }
 
@@ -749,17 +753,26 @@ fun ProfileScreen(
 
 @Composable
 private fun CreditLogRow(log: CreditLog) {
-    val isUsageZero = log.delta == 0L && (log.type == "usage" || log.type == "team_usage")
     val isPlanEvent = log.type == "plan_upgrade" || log.type == "plan_queued"
     val badgeText = when {
-        isUsageZero -> "SEO Run"
+        log.type == "usage" || log.type == "team_usage" -> "SEO Run"
         log.type == "plan_upgrade" -> "Ad-Free"
         log.type == "plan_queued" -> "Queued"
         log.type == "reset" -> "12 AM Sync"
-        log.delta > 0L -> "+${log.delta}"
-        else -> "${log.delta}"
+        else -> "Synced"
     }
-    val isPositive = isPlanEvent || log.type == "reset" || log.delta > 0L
+    val isPositive = isPlanEvent || log.type == "reset"
+    val sanitizedTitle = remember(log.title, log.type) {
+        val raw = log.title.ifBlank { log.type }
+        raw
+            .replace(Regex("Welcome Bonus\\s*[—-]\\s*\\d+\\s*Daily Free Credits", RegexOption.IGNORE_CASE), "Welcome to Minesaf AI Studio")
+            .replace(Regex("\\(\\d+/day\\)", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\(\\d+\\s*Credits?\\s*[•·]\\s*([^)]*)\\)", RegexOption.IGNORE_CASE), "• $1")
+            .replace(Regex("\\b\\d+\\s*(Daily\\s*)?(Free\\s*)?Credits?\\b", RegexOption.IGNORE_CASE), "Studio Access")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+            .ifBlank { "Studio Activity" }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -769,7 +782,7 @@ private fun CreditLogRow(log: CreditLog) {
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = log.title.ifBlank { log.type },
+                text = sanitizedTitle,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -785,7 +798,9 @@ private fun CreditLogRow(log: CreditLog) {
             Text(
                 text = meta.ifBlank { "Recorded" },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         Spacer(Modifier.width(8.dp))
@@ -797,6 +812,8 @@ private fun CreditLogRow(log: CreditLog) {
                 text = badgeText,
                 style = MaterialTheme.typography.labelMedium,
                 color = if (isPositive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
             )
         }
@@ -845,13 +862,14 @@ private fun ProfileCreditBentoTile(
     highlight: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalMinesafDarkTheme.current
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (highlight) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(
-            1.dp,
-            if (highlight) MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
-        ),
+        shape = RoundedCornerShape(14.dp),
+        color = if (highlight) {
+            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.78f)
+        },
         modifier = modifier
     ) {
         Column(

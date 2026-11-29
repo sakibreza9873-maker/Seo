@@ -125,8 +125,8 @@ class MinesafCommerceRepository(
                 coreRepo.logCreditTransaction(
                     uid = uid,
                     type = "plan_upgrade",
-                    delta = planQuota,
-                    title = "Activated ${plan.name} (${plan.durationDays} days • ₹$totalPaidInr incl. GST)",
+                    delta = 0L,
+                    title = "Activated ${plan.name} (${plan.durationLabel} • ${DeviceUtils.formatInr(totalPaidInr)} incl. GST)",
                     modelUsed = plan.name,
                     amountInr = totalPaidInr.toLong(),
                     paymentId = cleanPayId

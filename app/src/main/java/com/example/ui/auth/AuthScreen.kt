@@ -3,8 +3,6 @@ package com.example.ui.auth
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,7 +41,6 @@ import androidx.compose.material.icons.outlined.Cake
 import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Schedule
@@ -62,7 +59,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +77,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -91,12 +88,13 @@ import com.example.data.model.SupportConfig
 import com.example.ui.components.MinesafCard
 import com.example.ui.components.MinesafGradientButton
 import com.example.ui.components.MinesafIconBadge
+import com.example.ui.components.minesafGlassTextFieldColors
 import com.example.ui.theme.LocalMinesafDarkTheme
 import com.example.ui.theme.minesafBrandGradient
+import com.example.ui.theme.minesafGlassBorderBrush
 import com.example.ui.theme.minesafSubtleHeaderGradient
 import com.example.viewmodel.AuthGateState
 import com.example.viewmodel.AuthViewModel
-import kotlinx.coroutines.delay
 
 private enum class AuthSegment(val label: String) {
     CREATE_ACCOUNT("Create Account"),
@@ -120,59 +118,39 @@ fun AuthScreen(
 
     var isGoogleLoading by remember { mutableStateOf(false) }
     var activeSegment by rememberSaveable { mutableStateOf(AuthSegment.CREATE_ACCOUNT) }
-    var showSplash by rememberSaveable { mutableStateOf(true) }
 
-    // Smooth minimalist Splash intro transitioning cleanly into Auth
-    LaunchedEffect(Unit) {
-        if (showSplash) {
-            delay(850)
-            showSplash = false
-        }
-    }
-
-    val effectiveSplash = showSplash && gateState is AuthGateState.Unauthenticated
-
-    Crossfade(
-        targetState = effectiveSplash,
-        animationSpec = tween(durationMillis = 420),
-        label = "splash_to_auth_crossfade"
-    ) { inSplash ->
-        if (inSplash) {
-            MinesafSplashOverlay()
-        } else {
-            val isDark = LocalMinesafDarkTheme.current
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .imePadding(),
-                contentAlignment = Alignment.TopCenter
-            ) {
-                // Soft Glacier Aurora Top Wash
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(220.dp)
-                        .background(minesafSubtleHeaderGradient(isDark))
-                )
+    val isDark = LocalMinesafDarkTheme.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Transparent)
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        // Subtle Luminous Glass Top Wash bleeding edge-to-edge behind status bar
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(230.dp)
+                .background(minesafSubtleHeaderGradient(isDark))
+        )
 
                 Column(
                     modifier = Modifier
-                        .widthIn(max = 520.dp)
+                        .widthIn(max = 560.dp)
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 20.dp),
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Hero Brand Lockup with User's Official Uploaded Minesaf AI Logo
+                    // Frameless floating glass brand lockup
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = Color.White,
-                        shadowElevation = if (isDark) 2.dp else 8.dp,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier.size(92.dp)
+                        shadowElevation = if (isDark) 4.dp else 6.dp,
+                        modifier = Modifier.size(84.dp)
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_minesaf_logo_1795108928408),
@@ -184,7 +162,7 @@ fun AuthScreen(
                         )
                     }
 
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -217,34 +195,35 @@ fun AuthScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
 
-                    // Crisp Classic v2.0 Creator Value Pill Strip
+                    // Lightweight borderless translucent creator value pill
                     Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.40f))
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(999.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Bolt,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "Classic v2.1  •  Local SEO Engine  •  12:00 AM Reset",
+                                text = "Local SEO Engine  •  12:00 AM Sync  •  Ad-Free Plans",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(16.dp))
 
                     if (!errorMessage.isNullOrBlank()) {
                         Surface(
@@ -284,37 +263,29 @@ fun AuthScreen(
 
                     when (val state = gateState) {
                         is AuthGateState.CheckingDeviceAndProfile -> {
-                            MinesafCard(contentPadding = 28.dp) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                                    Text(
-                                        text = "Verifying Device Guard & Creator Account...",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Text(
-                                        text = "Checking bound device status and syncing credits.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 32.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                                Text(
+                                    text = "Opening Minesaf AI Studio...",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
 
                         is AuthGateState.DeviceLocked -> {
-                            DeviceAccessRestrictedView(
-                                lockInfo = state.lockInfo,
-                                supportConfig = state.supportConfig,
-                                isSubmitting = isSubmitting,
-                                onSubmitUnbind = { desc -> authViewModel.submitDeviceUnbindRequest(desc) },
-                                onSwitchToBoundAccount = onSignOutRequested
-                            )
+                            // Device binding blocker removed; keep sign-in flow unblocked
                         }
 
                         is AuthGateState.AccountBlocked -> {
@@ -373,13 +344,12 @@ fun AuthScreen(
                         is AuthGateState.Ready -> {
                             val isFinishingSignedInProfile = state is AuthGateState.NeedsProfileCompletion
                             val currentSegment = if (isFinishingSignedInProfile) AuthSegment.CREATE_ACCOUNT else activeSegment
+                            val glassInputColors = minesafGlassTextFieldColors()
 
-                            // Centered Classic Auth Container Card with Oxford Navy Top Rule
-                            MinesafCard(
-                                cornerRadius = 12.dp,
-                                contentPadding = 20.dp,
-                                contentSpacing = 14.dp,
-                                showTopAccentStrip = true
+                            // Open Edge-to-Edge Luminous Glass Auth Flow (no heavy outer box)
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 // Two-Way Segmented Switcher (hidden only when finishing signed-in profile)
                                 if (!isFinishingSignedInProfile) {
@@ -424,12 +394,17 @@ fun AuthScreen(
                                                     OutlinedTextField(
                                                         value = formState.firstName,
                                                         onValueChange = { v -> authViewModel.updateForm { it.copy(firstName = v) } },
-                                                        label = { Text("First Name") },
-                                                        leadingIcon = {
-                                                            Icon(Icons.Outlined.Person, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                        label = {
+                                                            Text(
+                                                                text = "First Name",
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
                                                         },
                                                         singleLine = true,
                                                         shape = RoundedCornerShape(14.dp),
+                                                        colors = glassInputColors,
                                                         modifier = Modifier
                                                             .weight(1f)
                                                             .testTag("first_name_input")
@@ -437,9 +412,17 @@ fun AuthScreen(
                                                     OutlinedTextField(
                                                         value = formState.lastName,
                                                         onValueChange = { v -> authViewModel.updateForm { it.copy(lastName = v) } },
-                                                        label = { Text("Last Name") },
+                                                        label = {
+                                                            Text(
+                                                                text = "Last Name",
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        },
                                                         singleLine = true,
                                                         shape = RoundedCornerShape(14.dp),
+                                                        colors = glassInputColors,
                                                         modifier = Modifier
                                                             .weight(1f)
                                                             .testTag("last_name_input")
@@ -457,13 +440,21 @@ fun AuthScreen(
                                                                 authViewModel.updateForm { it.copy(ageText = v) }
                                                             }
                                                         },
-                                                        label = { Text("Age") },
+                                                        label = {
+                                                            Text(
+                                                                text = "Age",
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        },
                                                         leadingIcon = {
                                                             Icon(Icons.Outlined.Cake, contentDescription = null, modifier = Modifier.size(18.dp))
                                                         },
                                                         singleLine = true,
                                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                                         shape = RoundedCornerShape(14.dp),
+                                                        colors = glassInputColors,
                                                         modifier = Modifier
                                                             .width(108.dp)
                                                             .testTag("age_input")
@@ -471,13 +462,21 @@ fun AuthScreen(
                                                     OutlinedTextField(
                                                         value = formState.uniqueUserId,
                                                         onValueChange = { v -> authViewModel.updateForm { it.copy(uniqueUserId = v) } },
-                                                        label = { Text("Unique User ID") },
-                                                        placeholder = { Text("@yourhandle") },
+                                                        label = {
+                                                            Text(
+                                                                text = "Unique User ID",
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        },
+                                                        placeholder = { Text("@yourhandle", maxLines = 1) },
                                                         leadingIcon = {
                                                             Icon(Icons.Outlined.AlternateEmail, contentDescription = null, modifier = Modifier.size(18.dp))
                                                         },
                                                         singleLine = true,
                                                         shape = RoundedCornerShape(14.dp),
+                                                        colors = glassInputColors,
                                                         modifier = Modifier
                                                             .weight(1f)
                                                             .testTag("unique_user_id_input")
@@ -493,13 +492,21 @@ fun AuthScreen(
                                                 OutlinedTextField(
                                                     value = formState.youtubeHandle,
                                                     onValueChange = { v -> authViewModel.updateForm { it.copy(youtubeHandle = v) } },
-                                                    label = { Text("YouTube Channel Handle (Optional)") },
-                                                    placeholder = { Text("@MinesafCreator") },
+                                                    label = {
+                                                        Text(
+                                                            "YouTube Channel Handle (Optional)",
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    },
+                                                    placeholder = { Text("@MinesafCreator", maxLines = 1) },
                                                     leadingIcon = {
                                                         Icon(Icons.Outlined.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                                                     },
                                                     singleLine = true,
                                                     shape = RoundedCornerShape(14.dp),
+                                                    colors = glassInputColors,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .testTag("youtube_handle_input")
@@ -512,13 +519,21 @@ fun AuthScreen(
                                                             it.copy(referralCode = v.lowercase().filter { c -> c.isLetterOrDigit() }.take(10))
                                                         }
                                                     },
-                                                    label = { Text("Referral Code (Optional)") },
-                                                    placeholder = { Text("e.g., msr9826") },
+                                                    label = {
+                                                        Text(
+                                                            "Referral Code (Optional)",
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    },
+                                                    placeholder = { Text("Optional friend referral code", maxLines = 1) },
                                                     leadingIcon = {
                                                         Icon(Icons.Outlined.CardGiftcard, contentDescription = null, modifier = Modifier.size(18.dp))
                                                     },
                                                     singleLine = true,
                                                     shape = RoundedCornerShape(14.dp),
+                                                    colors = glassInputColors,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .testTag("referral_code_input")
@@ -527,8 +542,15 @@ fun AuthScreen(
                                                 OutlinedTextField(
                                                     value = formState.emailPreview,
                                                     onValueChange = { v -> authViewModel.updateForm { it.copy(emailPreview = v) } },
-                                                    label = { Text("Email Address") },
-                                                    placeholder = { Text("Verified via Google Email picker") },
+                                                    label = {
+                                                        Text(
+                                                            "Email Address",
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    },
+                                                    placeholder = { Text("Verified via Google Email picker", maxLines = 1) },
                                                     leadingIcon = {
                                                         Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(18.dp))
                                                     },
@@ -536,6 +558,7 @@ fun AuthScreen(
                                                     singleLine = true,
                                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                                                     shape = RoundedCornerShape(14.dp),
+                                                    colors = glassInputColors,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .testTag("email_input")
@@ -594,7 +617,7 @@ fun AuthScreen(
                                                         color = MaterialTheme.colorScheme.onSurface
                                                     )
                                                     Text(
-                                                        text = "Sign in to manage your SEO assets, credits, and synced projects.",
+                                                        text = "Sign in to manage your SEO assets, ad-free membership, and synced projects.",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
@@ -603,14 +626,15 @@ fun AuthScreen(
                                                 OutlinedTextField(
                                                     value = formState.emailPreview,
                                                     onValueChange = { v -> authViewModel.updateForm { it.copy(emailPreview = v) } },
-                                                    label = { Text("Email Address") },
-                                                    placeholder = { Text("you@gmail.com (verified via Google)") },
+                                                    label = { Text("Email Address", maxLines = 1) },
+                                                    placeholder = { Text("you@gmail.com (verified via Google)", maxLines = 1) },
                                                     leadingIcon = {
                                                         Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(18.dp))
                                                     },
                                                     singleLine = true,
                                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                                                     shape = RoundedCornerShape(14.dp),
+                                                    colors = glassInputColors,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .testTag("login_email_input")
@@ -669,7 +693,7 @@ fun AuthScreen(
                                                             )
                                                             Spacer(Modifier.width(4.dp))
                                                             Text(
-                                                                text = "Device Guard Active",
+                                                                text = "Instant Cloud Sync",
                                                                 style = MaterialTheme.typography.labelSmall,
                                                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                                                             )
@@ -715,86 +739,27 @@ fun AuthScreen(
 
                     Spacer(Modifier.height(18.dp))
                     Text(
-                        text = "1 Device = 1 Bound Email • Midnight 12:00 AM Credit Reset • minesaf.in",
+                        text = "Video SEO Studio • Midnight 12:00 AM Daily Sync • minesaf.in",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(32.dp))
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MinesafSplashOverlay() {
-    val isDark = LocalMinesafDarkTheme.current
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(minesafSubtleHeaderGradient(isDark)),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.padding(24.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(32.dp),
-                shadowElevation = 14.dp,
-                color = Color.White,
-                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_minesaf_logo_1795108928408),
-                    contentDescription = "Minesaf AI Emblem",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .size(144.dp)
-                        .padding(12.dp)
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .width(96.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(minesafBrandGradient())
-            )
-            Text(
-                text = "Create Smarter. Rank Faster.",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                fontWeight = FontWeight.SemiBold
-            )
-            Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                shape = RoundedCornerShape(999.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Text(
-                    text = "minesaf.in • AI Creator Studio",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                )
-            }
-        }
-    }
-}
 
 @Composable
 private fun AuthSegmentedControl(
     selected: AuthSegment,
     onSelect: (AuthSegment) -> Unit
 ) {
+    val isDark = LocalMinesafDarkTheme.current
     val brandGradient = minesafBrandGradient()
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.72f else 0.85f),
+        border = BorderStroke(0.65.dp, minesafGlassBorderBrush(isDark)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(

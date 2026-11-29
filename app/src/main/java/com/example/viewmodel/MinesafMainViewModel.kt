@@ -181,8 +181,11 @@ class MinesafMainViewModel(
 
     val creditLogs: StateFlow<List<CreditLog>> = firestoreRepository.observeCreditLogs30Days(currentUserId)
         .catch { error ->
-            if (error is CancellationException && error !is FirebaseFirestoreException) throw error
-            Log.w(TAG, "Error observing credit logs", error)
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Error observing credit logs", firestoreError ?: error)
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -322,9 +325,6 @@ class MinesafMainViewModel(
                 .collect { profile ->
                     if (profile != null) {
                         _userProfile.value = profile
-                        if (profile.activeDeviceId.isNotBlank() && profile.activeDeviceId != deviceId) {
-                            _sessionDisplaced.value = true
-                        }
                         // Ensure unique msrXXXX referral code is always assigned
                         if (!DeviceUtils.isValidReferralCodeFormat(profile.referralCode)) {
                             firestoreRepository.ensureReferralCodeAssigned(profile)

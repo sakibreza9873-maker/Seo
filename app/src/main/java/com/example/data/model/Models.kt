@@ -131,9 +131,9 @@ data class SubscriptionPlanConfig(
 
     val durationLabel: String
         get() = when {
-            durationDays >= 360 -> "1 Year ($durationDays days)"
-            durationDays >= 85 -> "3 Months ($durationDays days)"
-            durationDays >= 28 -> "1 Month ($durationDays days)"
+            durationDays >= 360 -> "1 Year / $durationDays Days"
+            durationDays >= 85 -> "3 Months / $durationDays Days"
+            durationDays >= 28 -> "1 Month / $durationDays Days"
             else -> "$durationDays Days"
         }
 }

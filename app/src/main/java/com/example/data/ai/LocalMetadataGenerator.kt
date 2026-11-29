@@ -99,7 +99,7 @@ object LocalMetadataGenerator {
 
         val profile = analyzeScriptProfile(cleaned, brandContext)
         val engineKey = resolveEngineMode(engine)
-        val safeHashtagCount = hashtagCount.coerceIn(5, 25)
+        val safeHashtagCount = hashtagCount.coerceIn(1, 50)
         val effectiveOutputLang = if (outputLanguage.equals("Same as Input", ignoreCase = true) ||
             outputLanguage.equals("Auto-Detect", ignoreCase = true)
         ) {
@@ -792,22 +792,42 @@ object LocalMetadataGenerator {
         platformTags.forEach { pool.add(it) }
         engineTags.forEach { pool.add(it) }
 
-        // Topic-anchored compound tags when user requests 15/20/25 hashtags (never generic spam like #fyp/#viral)
+        // Topic-anchored compound tags when user requests up to 50 hashtags (never generic spam like #fyp/#viral)
         val topicCompact = toHashtag(profile.primaryTopic)?.removePrefix("#").orEmpty()
         val secondCompact = toHashtag(profile.secondaryTopic)?.removePrefix("#").orEmpty()
         if (pool.size < count && topicCompact.isNotBlank()) {
             val suffixes = listOf(
                 "Guide", "Tips", "Tutorial", "Explained", "Strategy", "Workflow",
-                "Steps", "Checklist", "Basics", "Breakdown", "Setup", "Review", "Mistakes", "Framework"
+                "Steps", "Checklist", "Basics", "Breakdown", "Setup", "Review",
+                "Mistakes", "Framework", "Blueprint", "Ideas", "Growth", "Hacks",
+                "Mastery", "ForBeginners", "2026", "Secrets", "DeepDive", "ProTips"
             )
             suffixes.forEach { sfx ->
                 if (pool.size < count) pool.add("#$topicCompact$sfx")
             }
         }
         if (pool.size < count && secondCompact.isNotBlank()) {
-            val suffixes = listOf("Guide", "Tips", "Explained", "Workflow", "Steps", "Basics")
+            val suffixes = listOf(
+                "Guide", "Tips", "Explained", "Workflow", "Steps", "Basics",
+                "Strategy", "Tutorial", "Checklist", "Breakdown", "Setup", "Ideas"
+            )
             suffixes.forEach { sfx ->
                 if (pool.size < count) pool.add("#$secondCompact$sfx")
+            }
+        }
+        if (pool.size < count) {
+            val extraSuffixes = listOf("Tips", "Guide", "Workflow", "Explained")
+            for (kw in profile.keywordsRanked) {
+                val base = toHashtag(kw)?.removePrefix("#").orEmpty()
+                if (base.length >= 3) {
+                    for (sfx in extraSuffixes) {
+                        if (pool.size >= count) break
+                        if ((base.length + sfx.length) <= 28) {
+                            pool.add("#$base$sfx")
+                        }
+                    }
+                }
+                if (pool.size >= count) break
             }
         }
 

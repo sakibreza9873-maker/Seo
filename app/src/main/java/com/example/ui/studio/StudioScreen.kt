@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -74,7 +75,7 @@ import com.example.core.MinesafAdManager
 import com.example.ui.components.LanguagePickerBottomSheet
 import com.example.ui.components.MinesafBannerAd
 import com.example.ui.theme.LocalMinesafDarkTheme
-import com.example.ui.theme.minesafBrandGradient
+import com.example.ui.theme.minesafSpecularTopHighlight
 import com.example.ui.theme.minesafSubtleHeaderGradient
 import com.example.viewmodel.MinesafMainViewModel
 import com.example.viewmodel.StudioWizardStep
@@ -118,17 +119,18 @@ fun StudioScreen(
     val hasAnyOutput = studio.toggleTitle || studio.toggleDescription || studio.toggleHashtags || studio.toggleKeywords
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Classic Command Header: Logo + Active Plan + Notifications Bell + Credits Pill
+        // Edge-to-Edge Luminous Glass Header: Logo + Active Plan + Notifications + Ad-Free Pill
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(minesafSubtleHeaderGradient(isDark))
+                .statusBarsPadding()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
@@ -136,11 +138,10 @@ fun StudioScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = Color.White,
-                            shadowElevation = if (isDark) 0.dp else 1.dp,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier.size(42.dp)
+                            shadowElevation = if (isDark) 2.dp else 2.dp,
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.ic_minesaf_logo_1795108928408),
@@ -245,8 +246,8 @@ fun StudioScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.dp)
-                        .background(minesafBrandGradient())
+                        .height(0.75.dp)
+                        .background(minesafSpecularTopHighlight(isDark))
                 )
             }
         }
@@ -275,8 +276,8 @@ fun StudioScreen(
         ) { activeStep ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 when (activeStep) {
                     StudioWizardStep.SCRIPT -> {

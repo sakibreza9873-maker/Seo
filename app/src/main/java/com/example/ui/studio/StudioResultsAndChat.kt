@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,12 +69,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.EditTarget
 import com.example.data.model.StudioGenerationResult
 import com.example.ui.components.MinesafCard
 import com.example.ui.components.MinesafSectionHeader
+import com.example.ui.components.minesafGlassTextFieldColors
+import com.example.ui.theme.LocalMinesafDarkTheme
 import com.example.ui.theme.minesafBrandGradient
+import com.example.ui.theme.minesafGlassBorderBrush
+import com.example.ui.theme.minesafSpecularTopHighlight
 import com.example.viewmodel.StudioUiState
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -102,10 +108,10 @@ fun StudioResultsSection(
     var newKeywordInput by remember { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // 1. SEO Quality Score + Instant Language Switch + Quick Pack Actions
+        // 1. Step 4 of 4 — SEO Quality Score + Instant Language Switch + Quick Pack Actions
         MinesafCard(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f),
-            borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f),
+            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+            borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.38f),
             contentPadding = 14.dp,
             contentSpacing = 10.dp,
             showTopAccentStrip = true
@@ -115,25 +121,47 @@ fun StudioResultsSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Outlined.Verified,
-                        contentDescription = "SEO Quality Verified",
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(7.dp))
-                    Text(
-                        text = "SEO Quality Score: ${result.qualityAlignmentScore}%",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = "Step 4 of 4",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Outlined.Verified,
+                            contentDescription = "SEO Quality Verified",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "SEO Score: ${result.qualityAlignmentScore}%",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1
+                        )
+                    }
                 }
 
+                val isDarkPill = LocalMinesafDarkTheme.current
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    border = BorderStroke(1.dp, minesafGlassBorderBrush(isDarkPill)),
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .clickable(enabled = !isTranslating, onClick = onOpenLanguageSwitch)
@@ -154,7 +182,13 @@ fun StudioResultsSection(
                             )
                         }
                         Spacer(Modifier.width(5.dp))
-                        Text(result.outputLanguage, style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            text = result.outputLanguage,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -201,7 +235,7 @@ fun StudioResultsSection(
                 ) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("Copy Full Pack", style = MaterialTheme.typography.labelMedium)
+                    Text("Copy Full Pack", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Button(
                     onClick = onSaveToProjects,
@@ -212,7 +246,7 @@ fun StudioResultsSection(
                 ) {
                     Icon(Icons.Outlined.BookmarkAdd, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("Save Project", style = MaterialTheme.typography.labelMedium)
+                    Text("Save Project", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -234,19 +268,21 @@ fun StudioResultsSection(
                     }
                 )
 
+                val isDarkTitleCard = LocalMinesafDarkTheme.current
                 result.titles.forEachIndexed { idx, title ->
                     val isFav = result.favoriteTitleIndex == idx
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = if (isFav) {
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
                         } else {
-                            MaterialTheme.colorScheme.surfaceVariant
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDarkTitleCard) 0.65f else 0.78f)
                         },
-                        border = BorderStroke(
-                            1.dp,
-                            if (isFav) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
-                        ),
+                        border = if (isFav) {
+                            BorderStroke(0.85.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.50f))
+                        } else {
+                            null
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -356,7 +392,13 @@ fun StudioResultsSection(
                         InputChip(
                             selected = true,
                             onClick = { onCopy("Hashtag", tag) },
-                            label = { Text(tag) },
+                            label = {
+                                Text(
+                                    text = tag,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             trailingIcon = {
                                 Icon(
                                     Icons.Outlined.Close,
@@ -411,7 +453,13 @@ fun StudioResultsSection(
                         InputChip(
                             selected = false,
                             onClick = { onCopy("Keyword", kw) },
-                            label = { Text(kw) },
+                            label = {
+                                Text(
+                                    text = kw,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             trailingIcon = {
                                 Icon(
                                     Icons.Outlined.Close,
@@ -435,6 +483,7 @@ fun StudioResultsSection(
                         placeholder = { Text("Add custom search keyword...") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
+                        colors = minesafGlassTextFieldColors(),
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(
@@ -526,27 +575,26 @@ fun GeminiEditChatBar(
         }
     }
 
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
-        shadowElevation = 10.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        modifier = Modifier.fillMaxWidth()
+    val isDarkChat = LocalMinesafDarkTheme.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (isDarkChat) Color(0xCC0A101E) else MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
+            .navigationBarsPadding()
+            .padding(bottom = 58.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp)
-                    .background(minesafBrandGradient())
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(0.85.dp)
+                .background(minesafSpecularTopHighlight(isDarkChat))
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -557,6 +605,7 @@ fun GeminiEditChatBar(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -578,7 +627,10 @@ fun GeminiEditChatBar(
                             text = "Local SEO Refinement Bar",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Surface(
                             color = MaterialTheme.colorScheme.secondaryContainer,
@@ -588,6 +640,8 @@ fun GeminiEditChatBar(
                                 text = "On-Device",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.secondary,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
@@ -615,7 +669,14 @@ fun GeminiEditChatBar(
                         FilterChip(
                             selected = studio.chatTarget == target,
                             onClick = { onSelectTarget(target) },
-                            label = { Text(target.label, style = MaterialTheme.typography.labelSmall) },
+                            label = {
+                                Text(
+                                    text = target.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -711,6 +772,7 @@ fun GeminiEditChatBar(
                         placeholder = { Text("Refine ${studio.chatTarget.label.lowercase()}...", maxLines = 1) },
                         maxLines = 3,
                         shape = RoundedCornerShape(18.dp),
+                        colors = minesafGlassTextFieldColors(),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("gemini_chat_prompt_input")
@@ -747,7 +809,6 @@ fun GeminiEditChatBar(
                         }
                     }
                 }
-            }
         }
     }
 }

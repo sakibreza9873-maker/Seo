@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.core.AdPlacement
 import com.example.data.model.AdsConfig
+import com.example.ui.theme.LocalMinesafDarkTheme
+import com.example.ui.theme.minesafGlassBorderBrush
 import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdLoader
 import com.google.android.gms.ads.AdRequest
@@ -125,11 +127,12 @@ fun MinesafBannerAd(
     }
 
     if (adView == null) return
+    val isDark = LocalMinesafDarkTheme.current
 
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (adLoaded) 0.7f else 0.3f)),
+        border = BorderStroke(1.dp, minesafGlassBorderBrush(isDark)),
         modifier = modifier
             .fillMaxWidth()
             .testTag("banner_ad_${placement.name.lowercase()}")
@@ -209,10 +212,11 @@ fun MinesafNativeAdCard(
     val badgeBgColor = MaterialTheme.colorScheme.secondaryContainer.toArgb()
     val badgeFgColor = MaterialTheme.colorScheme.onSecondaryContainer.toArgb()
 
+    val isDark = LocalMinesafDarkTheme.current
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, minesafGlassBorderBrush(isDark)),
         modifier = modifier
             .fillMaxWidth()
             .testTag("native_ad_card_$slotKey")

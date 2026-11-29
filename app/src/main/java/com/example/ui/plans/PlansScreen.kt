@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -55,7 +57,7 @@ import com.example.ui.components.MinesafCard
 import com.example.ui.components.MinesafGradientButton
 import com.example.ui.components.MinesafSectionHeader
 import com.example.ui.theme.LocalMinesafDarkTheme
-import com.example.ui.theme.minesafBrandGradient
+import com.example.ui.theme.minesafSpecularTopHighlight
 import com.example.ui.theme.minesafSubtleHeaderGradient
 import com.example.viewmodel.MinesafMainViewModel
 
@@ -78,17 +80,18 @@ fun PlansScreen(
     val enabledPlans = plansConfig.plans.filter { it.enabled }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Classic Header Bar
+        // Edge-to-Edge Luminous Glass Header
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(minesafSubtleHeaderGradient(isDark))
+                .statusBarsPadding()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -97,7 +100,9 @@ fun PlansScreen(
                             text = "Plans & Subscriptions",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = if (plansConfig.useRedirectCheckout) {
@@ -125,8 +130,8 @@ fun PlansScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.dp)
-                        .background(minesafBrandGradient())
+                        .height(0.75.dp)
+                        .background(minesafSpecularTopHighlight(isDark))
                 )
             }
         }
@@ -135,8 +140,8 @@ fun PlansScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Active Plan & Upcoming Queued Plans Card
             item {
@@ -175,8 +180,7 @@ fun PlansScreen(
                     if (hasActivePaid) {
                         Surface(
                             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -209,9 +213,8 @@ fun PlansScreen(
                         )
                         queued.forEachIndexed { index, q ->
                             Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.78f),
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("queued_plan_row_$index")
@@ -288,10 +291,7 @@ fun PlansScreen(
 
             // 3. Pending / Unactivated Subscription Report Card
             item {
-                MinesafCard(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    borderColor = MaterialTheme.colorScheme.outline
-                ) {
+                MinesafCard {
                     MinesafSectionHeader(
                         title = "Payment Pending or Not Activated?",
                         subtitle = "If Razorpay deducted money and your plan has not activated yet, report it directly to Admin.",
@@ -335,7 +335,7 @@ fun PlansScreen(
                 )
             }
 
-            item { Spacer(Modifier.height(16.dp)) }
+            item { Spacer(Modifier.navigationBarsPadding().height(8.dp)) }
         }
     }
 }
@@ -348,13 +348,14 @@ private fun SubscriptionPlanCard(
     isProcessing: Boolean,
     onBuy: () -> Unit
 ) {
+    val isDark = LocalMinesafDarkTheme.current
     val gstAmount = plan.gstAmountInr(gstPercent)
     val totalPayable = plan.totalWithGstInr(gstPercent)
     val isHighlighted = plan.id == "plan_3m" || plan.id == "plan_1y"
 
     MinesafCard(
-        borderColor = if (isHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-        borderWidth = if (isHighlighted) 1.5.dp else 1.dp,
+        borderColor = if (isHighlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else Color.Unspecified,
+        borderWidth = if (isHighlighted) 1.1.dp else 0.65.dp,
         modifier = Modifier.testTag("subscription_plan_card_${plan.id}")
     ) {
         Row(
@@ -362,17 +363,19 @@ private fun SubscriptionPlanCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = plan.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = plan.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
                     if (plan.badge.isNotBlank()) {
                         Surface(
                             color = if (isHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
@@ -383,29 +386,35 @@ private fun SubscriptionPlanCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isHighlighted) Color.White else MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
                     }
+                    Text(
+                        text = "${plan.durationLabel} • 100% Ad-Free",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                Text(
-                    text = "${plan.durationLabel} • 100% Ad-Free Unlimited SEO",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
             }
+            Spacer(Modifier.width(10.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "₹${plan.priceInr}",
+                    text = DeviceUtils.formatInr(plan.priceInr),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
                 )
                 Text(
                     text = "+ $gstPercent% GST",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
             }
         }
@@ -419,9 +428,8 @@ private fun SubscriptionPlanCard(
         }
 
         Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(8.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.78f),
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -432,23 +440,28 @@ private fun SubscriptionPlanCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Base ₹${plan.priceInr} + GST ($gstPercent%) ₹$gstAmount",
+                    text = "Base ${DeviceUtils.formatInr(plan.priceInr)} + GST ($gstPercent%) ${DeviceUtils.formatInr(gstAmount)}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Total ₹$totalPayable",
+                    text = "Total ${DeviceUtils.formatInr(totalPayable)}",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
                 )
             }
         }
 
         val ctaLabel = if (isQueueMode) {
-            "Queue Next Plan • ₹$totalPayable"
+            "Queue Next Plan • ${DeviceUtils.formatInr(totalPayable)}"
         } else {
-            "Subscribe via Razorpay • ₹$totalPayable"
+            "Subscribe via Razorpay • ${DeviceUtils.formatInr(totalPayable)}"
         }
 
         if (isHighlighted) {
@@ -503,9 +516,8 @@ private fun PendingReportRow(report: PendingSubscriptionReport) {
         else -> MaterialTheme.colorScheme.onPrimaryContainer
     }
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -518,9 +530,11 @@ private fun PendingReportRow(report: PendingSubscriptionReport) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${report.planName.ifBlank { report.planId }} • ₹${report.amountPaidInr}",
+                    text = "${report.planName.ifBlank { report.planId }} • ${DeviceUtils.formatInr(report.amountPaidInr)}",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 Surface(color = badgeBg, shape = RoundedCornerShape(6.dp)) {
@@ -567,13 +581,14 @@ private fun PlanMetricTile(
     highlight: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalMinesafDarkTheme.current
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (highlight) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(
-            1.dp,
-            if (highlight) MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
-        ),
+        shape = RoundedCornerShape(14.dp),
+        color = if (highlight) {
+            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.78f)
+        },
         modifier = modifier
     ) {
         Column(

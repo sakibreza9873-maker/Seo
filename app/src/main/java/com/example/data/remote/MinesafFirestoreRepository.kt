@@ -114,12 +114,9 @@ class MinesafFirestoreRepository(
             val ref = db.collection("device_bindings").document(safeId)
             val existing = ref.get().await()
             if (existing.exists()) {
-                val boundUid = existing.getString("boundUid").orEmpty()
-                if (boundUid.isNotBlank() && boundUid != uid) {
-                    return Result.failure(IllegalStateException("Device is bound to another account."))
-                }
                 ref.update(
                     mapOf(
+                        "boundUid" to uid,
                         "maskedEmail" to DeviceUtils.maskEmail(email),
                         "deviceName" to deviceName.take(120)
                     )
@@ -339,13 +336,13 @@ class MinesafFirestoreRepository(
             }
 
             db.collection("users").document(uid).set(payload).await()
-            bindDeviceToCurrentUser(safeDeviceId, safeDeviceName, email)
+            runCatching { bindDeviceToCurrentUser(safeDeviceId, safeDeviceName, email) }
 
             logCreditTransaction(
                 uid = uid,
                 type = "reset",
-                delta = FREE_DAILY_QUOTA,
-                title = "Welcome Bonus — 3 Daily Free Credits",
+                delta = 0L,
+                title = "Welcome to Minesaf AI Studio",
                 modelUsed = "Free Plan"
             )
 
@@ -469,8 +466,8 @@ class MinesafFirestoreRepository(
                     ).await()
                     logCreditTransaction(
                         uid = uid,
-                        type = "reset",
-                        delta = newQuota,
+                        type = "plan_upgrade",
+                        delta = 0L,
                         title = "Queued Plan Auto-Activated: ${nextQueued.planName}",
                         modelUsed = nextQueued.planName
                     )
@@ -502,8 +499,8 @@ class MinesafFirestoreRepository(
                     logCreditTransaction(
                         uid = uid,
                         type = "reset",
-                        delta = FREE_DAILY_QUOTA,
-                        title = "Plan Ended — Switched to Free Plan (3/day)",
+                        delta = 0L,
+                        title = "Plan Ended — Switched to Free Plan",
                         modelUsed = "Free Plan"
                     )
                     return Result.success(
@@ -539,8 +536,8 @@ class MinesafFirestoreRepository(
                 logCreditTransaction(
                     uid = uid,
                     type = "reset",
-                    delta = activeQuota,
-                    title = "Daily 12:00 AM Reset ($activeQuota Credits • ${profile.planName})",
+                    delta = 0L,
+                    title = "Daily 12:00 AM Sync • ${profile.planName}",
                     modelUsed = "Midnight Scheduler"
                 )
                 Result.success(profile.copy(dailyFreeCredits = activeQuota, lastResetDate = todayKey))
@@ -831,18 +828,41 @@ class MinesafFirestoreRepository(
             .takeIf { it == "redirect" || it == "sdk" } ?: "sdk"
         val checkoutUrl = (payload["razorpayCheckoutUrl"] as? String).orEmpty().trim()
         val rawPlans = payload["plans"] as? List<*>
+        val defaultsById = defaultSubscriptionPlans(gst).associateBy { it.id }
         val parsedPlans = rawPlans?.mapNotNull { entry ->
             val m = entry as? Map<*, *> ?: return@mapNotNull null
             val id = (m["id"] as? String)?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val def = defaultsById[id]
+            val parsedName = (m["name"] as? String)?.trim().orEmpty().ifBlank { def?.name ?: id }
+            val rawDays = (m["durationDays"] as? Number)?.toInt()
+                ?: (m["durationDays"] as? String)?.trim()?.toIntOrNull()
+                ?: (m["days"] as? Number)?.toInt()
+            val resolvedDays = when {
+                rawDays != null && rawDays > 0 -> when {
+                    // Guard against legacy fallback bug where 15d / 3m / 1y saved 30 days
+                    (id == "plan_15d" || parsedName.contains("15", ignoreCase = true)) && rawDays == 30 -> 15
+                    (id == "plan_3m" || parsedName.contains("3-Month", ignoreCase = true) || parsedName.contains("3 Month", ignoreCase = true)) && rawDays == 30 -> 90
+                    (id == "plan_1y" || parsedName.contains("1-Year", ignoreCase = true) || parsedName.contains("Year", ignoreCase = true) || parsedName.contains("Annual", ignoreCase = true)) && rawDays == 30 -> 365
+                    else -> rawDays
+                }
+                else -> def?.durationDays ?: when {
+                    id.contains("15") || parsedName.contains("15") -> 15
+                    id.contains("3m") || parsedName.contains("3") -> 90
+                    id.contains("1y") || parsedName.contains("Year", ignoreCase = true) -> 365
+                    else -> 30
+                }
+            }.coerceIn(1, 730)
+            val rawPrice = (m["priceInr"] as? Number)?.toInt()
+                ?: (m["priceInr"] as? String)?.trim()?.toIntOrNull()
             SubscriptionPlanConfig(
                 id = id,
-                name = (m["name"] as? String).orEmpty().ifBlank { id },
-                durationDays = ((m["durationDays"] as? Number)?.toInt() ?: 30).coerceIn(1, 730),
-                priceInr = ((m["priceInr"] as? Number)?.toInt() ?: 149).coerceIn(1, 100000),
+                name = parsedName,
+                durationDays = resolvedDays,
+                priceInr = (rawPrice ?: def?.priceInr ?: 149).coerceIn(1, 100000),
                 gstPercent = gst,
-                dailyCredits = ((m["dailyCredits"] as? Number)?.toInt() ?: 40).coerceIn(3, 500),
-                tagline = (m["tagline"] as? String).orEmpty(),
-                badge = (m["badge"] as? String).orEmpty(),
+                dailyCredits = ((m["dailyCredits"] as? Number)?.toInt() ?: def?.dailyCredits ?: 40).coerceIn(3, 500),
+                tagline = (m["tagline"] as? String)?.trim().orEmpty().ifBlank { def?.tagline.orEmpty() },
+                badge = (m["badge"] as? String)?.trim().orEmpty().ifBlank { def?.badge.orEmpty() },
                 enabled = m["enabled"] as? Boolean ?: true
             )
         }?.takeIf { it.isNotEmpty() } ?: defaultSubscriptionPlans(gst)

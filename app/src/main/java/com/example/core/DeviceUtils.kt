@@ -204,5 +204,25 @@ object DeviceUtils {
         val formatter = SimpleDateFormat("dd MMM yyyy", Locale.US)
         return formatter.format(Date(millis))
     }
+
+    /**
+     * Formats integer INR values with accurate Indian Rupee symbol & Indian digit grouping
+     * (e.g. ₹29, ₹99, ₹149, ₹189, ₹200, ₹299, ₹899, ₹1,000, ₹50,000).
+     */
+    fun formatInr(amount: Int): String = formatInr(amount.toLong())
+
+    fun formatInr(amount: Long): String {
+        val negative = amount < 0L
+        val digits = kotlin.math.abs(amount).toString()
+        val formatted = if (digits.length <= 3) {
+            digits
+        } else {
+            val lastThree = digits.takeLast(3)
+            val rest = digits.dropLast(3)
+            val groupedRest = rest.reversed().chunked(2).joinToString(",").reversed()
+            "$groupedRest,$lastThree"
+        }
+        return if (negative) "-₹$formatted" else "₹$formatted"
+    }
 }
 

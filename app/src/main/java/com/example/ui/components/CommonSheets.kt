@@ -325,17 +325,31 @@ fun EditProfileBottomSheet(
                 OutlinedTextField(
                     value = firstName,
                     onValueChange = { firstName = it },
-                    label = { Text("First Name") },
+                    label = {
+                        Text(
+                            text = "First Name",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f).testTag("edit_first_name_input")
                 )
                 OutlinedTextField(
                     value = lastName,
                     onValueChange = { lastName = it },
-                    label = { Text("Last Name") },
+                    label = {
+                        Text(
+                            text = "Last Name",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f).testTag("edit_last_name_input")
                 )
             }
@@ -703,7 +717,13 @@ fun PendingSubscriptionReportDialog(
                                 selectedPlan = plan
                                 amountPaidText = plan.totalWithGstInr(gstPercent).toString()
                             },
-                            label = { Text("₹${plan.priceInr} • ${plan.name}", maxLines = 1) },
+                            label = {
+                                Text(
+                                    text = "${DeviceUtils.formatInr(plan.priceInr)} • ${plan.name}",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
                             modifier = Modifier.testTag("pending_report_plan_${plan.id}")
                         )
                     }
