@@ -1,8 +1,8 @@
-# Minesaf AI (`com.minesaf.in`) — v2.2.1 Build Guide
+# Minesaf AI (`com.minesaf.in`) — v2.3.0 Build Guide
 
 ## 1. Android APK & Play Store AAB Generation
 - **Application ID / Package Name:** `com.minesaf.in`
-- **Version:** `2.2.1` (`versionCode = 23`)
+- **Version:** `2.3.0` (`versionCode = 25`)
 - **Archive Base Name:** `Minesaf-AI`
 - **SEO & Script Engine:** Script-to-SEO output (Title, Description, Keywords, Hashtags only; 1–50/day Hashtag Slider) with `#FEEDF0` / `#F32F3E` theme and non-blocking startup.
 - **Database & Auth:** Firebase Firestore + Google Sign-In via Jetpack Credential Manager + Device Guard (1 Email = 1 Device).

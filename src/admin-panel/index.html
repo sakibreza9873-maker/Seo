@@ -90,52 +90,280 @@
 
     .layout {
       display: grid;
-      grid-template-columns: 256px 1fr;
+      grid-template-columns: 1fr;
       min-height: calc(100vh - 68px);
-    }
-    @media (max-width: 960px) {
-      .layout { grid-template-columns: 1fr; }
-      .sidebar {
-        border-right: none; border-bottom: 1.5px solid var(--border);
-        display: flex; flex-direction: row; overflow-x: auto; gap: 6px; padding: 10px 14px;
-      }
-      .nav-btn { white-space: nowrap; flex-shrink: 0; }
+      padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
     }
 
-    .sidebar {
-      background: rgba(253, 248, 250, 0.88);
-      border-right: 1.5px solid var(--border);
-      padding: 16px 12px;
+    /* Bottom-Anchored Mobile Navigation Bar (Single-Handed Smartphone Ergonomics) */
+    .bottom-nav {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 65;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-top: 1px solid var(--border);
+      box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.08);
+      padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    }
+    .bottom-nav-inner {
+      max-width: 720px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 4px;
+      align-items: center;
+    }
+    .bottom-nav .nav-btn,
+    .bottom-nav .more-nav-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 4px 2px 2px;
+      min-height: 54px;
+      border-radius: 12px;
+      cursor: pointer;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      position: relative;
+      transition: color 0.16s ease, transform 0.1s ease;
+      -webkit-tap-highlight-color: transparent;
+      font-family: inherit;
     }
-    .nav-group-label {
-      font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.7px;
-      color: var(--muted); padding: 10px 10px 4px; margin-top: 4px;
+    .bottom-nav .nav-btn:active,
+    .bottom-nav .more-nav-btn:active {
+      transform: scale(0.94);
     }
-    .nav-btn {
-      appearance: none; border: 1px solid transparent; background: transparent;
-      color: var(--ink-soft); text-align: left; padding: 10px 12px; border-radius: 10px;
-      font-size: 13.5px; font-weight: 600; cursor: pointer;
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      transition: all 0.16s ease;
+    .bottom-nav .nav-icon-pill {
+      position: relative;
+      width: 48px;
+      height: 30px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.16s ease, color 0.16s ease;
     }
-    .nav-btn:hover { background: var(--surface-alt); color: var(--ink); }
-    .nav-btn.active {
-      background: var(--accent-soft); color: var(--accent-dark);
-      border-color: rgba(243, 47, 62, 0.28); font-weight: 700;
-      box-shadow: 0 2px 8px rgba(243, 47, 62, 0.08);
+    .bottom-nav .nav-icon-pill svg {
+      width: 20px;
+      height: 20px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
+    .bottom-nav .nav-label {
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.1;
+      letter-spacing: -0.1px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+    .bottom-nav .nav-btn:hover .nav-icon-pill,
+    .bottom-nav .more-nav-btn:hover .nav-icon-pill {
+      background: var(--surface-alt);
+      color: var(--ink);
+    }
+    .bottom-nav .nav-btn.active,
+    .bottom-nav .more-nav-btn.active {
+      color: var(--accent-dark);
+    }
+    .bottom-nav .nav-btn.active .nav-icon-pill,
+    .bottom-nav .more-nav-btn.active .nav-icon-pill {
+      background: var(--accent-soft);
+      color: var(--accent-dark);
+    }
+    .bottom-nav .nav-btn.active .nav-label,
+    .bottom-nav .more-nav-btn.active .nav-label {
+      font-weight: 800;
+    }
+
     .count-badge {
-      background: var(--ink); color: #fff; font-size: 11px; font-weight: 700;
-      padding: 2px 7px; border-radius: 999px;
+      background: var(--ink);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 1px 6px;
+      border-radius: 999px;
+      line-height: 1.35;
+      min-width: 18px;
+      text-align: center;
+    }
+    .bottom-nav .count-badge {
+      position: absolute;
+      top: -3px;
+      right: -2px;
+      border: 1.5px solid #fff;
+      font-size: 9.5px;
+      padding: 0 5px;
+      min-width: 17px;
     }
     .count-badge.accent { background: var(--accent); }
     .count-badge.warn { background: var(--red); }
     .count-badge.green { background: var(--green); }
+    .count-badge.is-hidden { display: none; }
 
-    .main { padding: 22px; max-width: 1320px; width: 100%; margin: 0 auto; }
+    /* Thumb-Reachable Bottom Sheet Drawer for Additional Admin Modules */
+    .more-sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 75;
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .more-sheet-backdrop.open {
+      display: flex;
+      animation: fadeIn 0.16s ease;
+    }
+    .more-sheet {
+      width: 100%;
+      max-width: 640px;
+      background: var(--surface-pure);
+      border-top-left-radius: 22px;
+      border-top-right-radius: 22px;
+      border: 1px solid var(--border);
+      border-bottom: none;
+      box-shadow: 0 -14px 40px rgba(15, 23, 42, 0.22);
+      padding: 10px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+      max-height: 82vh;
+      overflow-y: auto;
+      animation: sheetSlideUp 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    @keyframes sheetSlideUp {
+      from { transform: translateY(28px); opacity: 0.7; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .more-sheet-handle {
+      width: 40px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--border);
+      margin: 0 auto 10px;
+    }
+    .more-sheet-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .more-sheet-header h3 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .more-sheet-group {
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+      margin: 10px 2px 6px;
+    }
+    .more-sheet-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (min-width: 560px) {
+      .more-sheet-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+    }
+    .more-sheet .nav-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-soft);
+      border-radius: 14px;
+      padding: 12px 8px 10px;
+      min-height: 82px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      text-align: center;
+      position: relative;
+      font-family: inherit;
+      transition: all 0.15s ease;
+    }
+    .more-sheet .nav-btn:hover {
+      background: var(--surface-alt);
+      color: var(--ink);
+      border-color: rgba(243, 47, 62, 0.3);
+    }
+    .more-sheet .nav-btn:active {
+      transform: scale(0.96);
+    }
+    .more-sheet .nav-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent-dark);
+      border-color: rgba(243, 47, 62, 0.42);
+      box-shadow: 0 3px 10px rgba(243, 47, 62, 0.1);
+    }
+    .more-sheet .tile-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--surface-pure);
+      border: 1px solid var(--border);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink);
+    }
+    .more-sheet .nav-btn.active .tile-icon {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .more-sheet .tile-icon svg {
+      width: 18px;
+      height: 18px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .more-sheet .tile-label {
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .more-sheet .count-badge {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+    }
+
+    .main { padding: 20px; max-width: 1280px; width: 100%; margin: 0 auto; }
+    @media (max-width: 640px) {
+      .topbar { padding: 10px 12px; gap: 8px; }
+      .brand-badge { width: 36px; height: 36px; border-radius: 10px; }
+      .brand h1 { font-size: 15px; }
+      .brand small { font-size: 11px; }
+      .main { padding: 14px 12px; }
+      .section-header h2 { font-size: 18px; }
+    }
     .tab-pane { display: none; }
     .tab-pane.active { display: block; animation: fadeIn 0.18s ease; }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
@@ -248,10 +476,10 @@
 
     .row-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
     .toast {
-      position: fixed; right: 20px; bottom: 20px; z-index: 120;
+      position: fixed; right: 16px; bottom: calc(82px + env(safe-area-inset-bottom, 0px)); z-index: 120;
       background: var(--ink); color: #fff; padding: 12px 17px; border-radius: 12px;
       font-size: 13px; font-weight: 600; box-shadow: 0 10px 28px rgba(23, 24, 39, 0.28);
-      display: none; max-width: 440px; border-left: 4px solid var(--accent);
+      display: none; max-width: min(440px, calc(100vw - 32px)); border-left: 4px solid var(--accent);
     }
     .toast.show { display: block; }
 
@@ -344,7 +572,7 @@
       </div>
       <div>
         <h1>Minesaf AI • Master Admin Console</h1>
-        <small>com.minesaf.in • Real-Time Firebase Control Center (Update 2.2)</small>
+        <small>com.minesaf.in • Real-Time Firebase Control Center (Update 2.3)</small>
       </div>
     </div>
     <div class="topbar-actions">
@@ -399,26 +627,122 @@
 
   <!-- MAIN ADMIN CONSOLE -->
   <div id="adminShell" class="layout" style="display:none;">
-    <aside class="sidebar">
-      <div class="nav-group-label">Operations</div>
-      <button class="nav-btn active" data-tab="overview">Dashboard Overview</button>
-      <button class="nav-btn" data-tab="users">Users &amp; Spend Ledger <span class="count-badge" id="navUsersCount">0</span></button>
-      <button class="nav-btn" data-tab="payments">Payments, Plans &amp; Razorpay <span class="count-badge warn" id="navReportsCount">0</span></button>
+    <!-- Bottom-Anchored Mobile Navigation Bar (Single-Handed Ergonomic Icon Dock) -->
+    <nav class="bottom-nav" aria-label="Admin Mobile Navigation">
+      <div class="bottom-nav-inner">
+        <button class="nav-btn active" type="button" data-tab="overview" aria-label="Dashboard Overview">
+          <span class="nav-icon-pill">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>
+          </span>
+          <span class="nav-label">Home</span>
+        </button>
 
-      <div class="nav-group-label">Studio &amp; Features</div>
-      <button class="nav-btn" data-tab="studio">Studio &amp; App Controls <span class="count-badge green" id="navStudioBadge">LIVE</span></button>
-      <button class="nav-btn" data-tab="models">MSR AI Models <span class="count-badge" id="navModelsCount">4/4</span></button>
-      <button class="nav-btn" data-tab="ads">Ads &amp; AdMob <span class="count-badge" id="navAdsBadge">ON</span></button>
+        <button class="nav-btn" type="button" data-tab="users" aria-label="Users and Spend Ledger">
+          <span class="nav-icon-pill">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+            <span class="count-badge" id="navUsersCount">0</span>
+          </span>
+          <span class="nav-label">Users</span>
+        </button>
 
-      <div class="nav-group-label">Growth &amp; Content</div>
-      <button class="nav-btn" data-tab="referral">Referrals &amp; Withdrawals <span class="count-badge warn" id="navWithdrawCount">0</span></button>
-      <button class="nav-btn" data-tab="cms">CMS &amp; Legal Pages</button>
-      <button class="nav-btn" data-tab="notifications">Live Notifications</button>
-      <button class="nav-btn" data-tab="support">Promo, Help &amp; Unbind <span class="count-badge" id="navUnbindCount">0</span></button>
+        <button class="nav-btn" type="button" data-tab="payments" aria-label="Payments, Plans and Razorpay">
+          <span class="nav-icon-pill">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2.5"></rect><line x1="2" y1="10" x2="22" y2="10"></line></svg>
+            <span class="count-badge warn" id="navReportsCount">0</span>
+          </span>
+          <span class="nav-label">Payments</span>
+        </button>
 
-      <div class="nav-group-label">Security</div>
-      <button class="nav-btn" data-tab="admins">Admins &amp; Audit Logs</button>
-    </aside>
+        <button class="nav-btn" type="button" data-tab="studio" aria-label="Studio and App Controls">
+          <span class="nav-icon-pill">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
+            <span class="count-badge green" id="navStudioBadge">LIVE</span>
+          </span>
+          <span class="nav-label">Studio</span>
+        </button>
+
+        <button class="more-nav-btn" id="moreNavTrigger" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="moreNavSheet" aria-label="More Admin Controls">
+          <span class="nav-icon-pill">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.75" fill="currentColor" stroke="none"></circle><circle cx="12" cy="12" r="1.75" fill="currentColor" stroke="none"></circle><circle cx="12" cy="19" r="1.75" fill="currentColor" stroke="none"></circle><circle cx="5" cy="12" r="1.75" fill="currentColor" stroke="none"></circle><circle cx="19" cy="12" r="1.75" fill="currentColor" stroke="none"></circle></svg>
+            <span class="count-badge warn is-hidden" id="navMoreBadge">0</span>
+          </span>
+          <span class="nav-label" id="moreNavLabel">More</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Thumb-Reachable Bottom Sheet for Secondary Admin Sections -->
+    <div id="moreNavSheet" class="more-sheet-backdrop" role="dialog" aria-modal="true" aria-label="All Admin Modules">
+      <div class="more-sheet">
+        <div class="more-sheet-handle"></div>
+        <div class="more-sheet-header">
+          <div>
+            <h3>Admin Modules</h3>
+            <div class="muted">Single-handed quick switcher</div>
+          </div>
+          <button id="closeMoreNavBtn" class="btn btn-outline btn-sm" type="button">Close</button>
+        </div>
+
+        <div class="more-sheet-group">AI Engine &amp; Monetization</div>
+        <div class="more-sheet-grid">
+          <button class="nav-btn" type="button" data-tab="models" data-more-item="1" data-short-label="Models">
+            <span class="count-badge" id="navModelsCount">4/4</span>
+            <span class="tile-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect><rect x="9" y="9" width="6" height="6"></rect><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"></path></svg>
+            </span>
+            <span class="tile-label">AI Models</span>
+          </button>
+
+          <button class="nav-btn" type="button" data-tab="ads" data-more-item="1" data-short-label="AdMob">
+            <span class="count-badge" id="navAdsBadge">ON</span>
+            <span class="tile-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 18-5v12L3 14v-3z"></path><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"></path></svg>
+            </span>
+            <span class="tile-label">Ads &amp; AdMob</span>
+          </button>
+
+          <button class="nav-btn" type="button" data-tab="referral" data-more-item="1" data-short-label="Referrals">
+            <span class="count-badge warn" id="navWithdrawCount">0</span>
+            <span class="tile-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg>
+            </span>
+            <span class="tile-label">Referrals</span>
+          </button>
+        </div>
+
+        <div class="more-sheet-group">Content, Alerts &amp; Security</div>
+        <div class="more-sheet-grid">
+          <button class="nav-btn" type="button" data-tab="cms" data-more-item="1" data-short-label="CMS">
+            <span class="tile-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+            </span>
+            <span class="tile-label">CMS &amp; Legal</span>
+          </button>
+
+          <button class="nav-btn" type="button" data-tab="notifications" data-more-item="1" data-short-label="Alerts">
+            <span class="tile-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+            </span>
+            <span class="tile-label">Notifications</span>
+          </button>
+
+          <button class="nav-btn" type="button" data-tab="support" data-more-item="1" data-short-label="Support">
+            <span class="count-badge" id="navUnbindCount">0</span>
+            <span class="tile-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+            </span>
+            <span class="tile-label">Help &amp; Unbind</span>
+          </button>
+
+          <button class="nav-btn" type="button" data-tab="admins" data-more-item="1" data-short-label="Admins">
+            <span class="tile-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+            </span>
+            <span class="tile-label">Admins &amp; Audit</span>
+          </button>
+        </div>
+      </div>
+    </div>
 
     <main class="main">
       <!-- 1. DASHBOARD OVERVIEW -->
@@ -1828,10 +2152,17 @@
       $("navModelsCount").textContent = `${activeModels}/4`;
       $("navAdsBadge").textContent = adsOn ? "ON" : "OFF";
       $("navReportsCount").textContent = pendingReports;
+      $("navReportsCount").classList.toggle("is-hidden", pendingReports === 0);
       $("navWithdrawCount").textContent = pendingWithdraws;
       $("navUnbindCount").textContent = pendingUnbinds;
       $("navStudioBadge").textContent = sc.maintenanceMode ? "MAINT" : "LIVE";
       $("navStudioBadge").className = `count-badge ${sc.maintenanceMode ? "warn" : "green"}`;
+      const morePending = pendingWithdraws + pendingUnbinds;
+      const moreBadgeEl = $("navMoreBadge");
+      if (moreBadgeEl) {
+        moreBadgeEl.textContent = morePending;
+        moreBadgeEl.classList.toggle("is-hidden", morePending === 0);
+      }
       $("subTabPayCount").textContent = state.paymentRecords.length;
       $("subTabRepCount").textContent = pendingReports;
 
@@ -2700,13 +3031,52 @@
       $("grantPlanModal").classList.add("open");
     }
 
-    // --- Event Listeners ---
+    // --- Event Listeners (Bottom-Anchored Mobile Nav + More Drawer) ---
+    function closeMoreNavSheet() {
+      const sheet = $("moreNavSheet");
+      const trigger = $("moreNavTrigger");
+      if (sheet) sheet.classList.remove("open");
+      if (trigger) trigger.setAttribute("aria-expanded", "false");
+    }
+
+    function openMoreNavSheet() {
+      const sheet = $("moreNavSheet");
+      const trigger = $("moreNavTrigger");
+      if (sheet) sheet.classList.add("open");
+      if (trigger) trigger.setAttribute("aria-expanded", "true");
+    }
+
+    $("moreNavTrigger")?.addEventListener("click", () => {
+      const isOpen = $("moreNavSheet")?.classList.contains("open");
+      if (isOpen) closeMoreNavSheet(); else openMoreNavSheet();
+    });
+
+    $("closeMoreNavBtn")?.addEventListener("click", closeMoreNavSheet);
+
+    $("moreNavSheet")?.addEventListener("click", (e) => {
+      if (e.target === $("moreNavSheet")) closeMoreNavSheet();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeMoreNavSheet();
+    });
+
     document.querySelectorAll(".nav-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
         document.querySelectorAll(".tab-pane").forEach((p) => p.classList.remove("active"));
         btn.classList.add("active");
-        $(`tab-${btn.dataset.tab}`).classList.add("active");
+        const pane = $(`tab-${btn.dataset.tab}`);
+        if (pane) pane.classList.add("active");
+
+        const isMoreItem = btn.dataset.moreItem === "1";
+        const trigger = $("moreNavTrigger");
+        const moreLabel = $("moreNavLabel");
+        if (trigger) trigger.classList.toggle("active", isMoreItem);
+        if (moreLabel) moreLabel.textContent = isMoreItem ? (btn.dataset.shortLabel || "More") : "More";
+
+        closeMoreNavSheet();
+        window.scrollTo({ top: 0, behavior: "smooth" });
       });
     });
 
