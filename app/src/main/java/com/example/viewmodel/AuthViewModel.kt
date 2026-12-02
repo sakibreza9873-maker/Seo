@@ -10,7 +10,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
 import com.example.core.DeviceUtils
 import com.example.data.local.CachedSessionStore
-import com.example.data.model.DeviceLockInfo
 import com.example.data.model.SupportConfig
 import com.example.data.model.UserProfile
 import com.example.data.remote.MinesafFirestoreRepository
@@ -40,9 +39,8 @@ data class OnboardingFormState(
 
 sealed interface AuthGateState {
     data object Unauthenticated : AuthGateState
-    data object CheckingDeviceAndProfile : AuthGateState
+    data object CheckingProfile : AuthGateState
     data class NeedsProfileCompletion(val user: FirebaseUser) : AuthGateState
-    data class DeviceLocked(val lockInfo: DeviceLockInfo, val supportConfig: SupportConfig) : AuthGateState
     data class AccountBlocked(val email: String, val supportConfig: SupportConfig) : AuthGateState
     data class Ready(val uid: String, val profile: UserProfile) : AuthGateState
 }
@@ -180,7 +178,7 @@ class AuthViewModel(
 
         viewModelScope.launch {
             if (!silentBackground && !alreadyInStudio) {
-                _gateState.value = AuthGateState.CheckingDeviceAndProfile
+                _gateState.value = AuthGateState.CheckingProfile
             }
             _errorMessage.value = null
 
@@ -209,12 +207,7 @@ class AuthViewModel(
                     }
 
                     val syncedProfile = withContext(Dispatchers.IO) {
-                        runCatching {
-                            firestoreRepository.updateActiveDeviceSession(deviceId, deviceName)
-                        }
-                        val withRefCode = firestoreRepository.ensureReferralCodeAssigned(
-                            existingProfile.copy(activeDeviceId = deviceId, boundDeviceName = deviceName)
-                        )
+                        val withRefCode = firestoreRepository.ensureReferralCodeAssigned(existingProfile)
                         firestoreRepository.ensureMidnightCreditReset(withRefCode)
                             .getOrElse { withRefCode }
                     }
@@ -322,35 +315,6 @@ class AuthViewModel(
                 }.onFailure { err ->
                     _errorMessage.value = err.localizedMessage ?: "Could not create creator profile."
                     _gateState.value = AuthGateState.NeedsProfileCompletion(user)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } finally {
-                _isSubmitting.value = false
-            }
-        }
-    }
-
-    fun submitDeviceUnbindRequest(problemDescription: String) {
-        val currentLock = (_gateState.value as? AuthGateState.DeviceLocked)?.lockInfo ?: return
-        if (problemDescription.trim().length < 5) {
-            _errorMessage.value = "Please briefly describe why you need this device unbound."
-            return
-        }
-        viewModelScope.launch {
-            _isSubmitting.value = true
-            _errorMessage.value = null
-            try {
-                val res = firestoreRepository.submitUnbindRequest(
-                    deviceId = currentLock.deviceId,
-                    deviceName = currentLock.deviceName,
-                    attemptedEmail = currentLock.attemptedEmail,
-                    problemDescription = problemDescription.trim()
-                )
-                res.onSuccess {
-                    _infoMessage.value = "Unbind request sent to Minesaf AI Admin Panel. You can also tap Visit Support."
-                }.onFailure { err ->
-                    _errorMessage.value = err.localizedMessage ?: "Failed to submit unbind request."
                 }
             } catch (e: CancellationException) {
                 throw e

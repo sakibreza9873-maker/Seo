@@ -44,7 +44,6 @@ import com.example.data.model.StudioGenerationResult
 import com.example.data.model.SubscriptionPlanConfig
 import com.example.data.model.SupportConfig
 import com.example.data.model.ThemeMode
-import com.example.data.model.UnbindRequest
 import com.example.data.model.UserNotification
 import com.example.data.model.UserProfile
 import com.example.data.model.WithdrawalRequest
@@ -133,12 +132,10 @@ data class AdminDashboardState(
     val allUsers: List<UserProfile> = emptyList(),
     val selectedUserLogs: List<CreditLog> = emptyList(),
     val selectedInspectUser: UserProfile? = null,
-    val unbindRequests: List<UnbindRequest> = emptyList(),
     val aiProviderSecrets: AiProviderAdminSecrets = AiProviderAdminSecrets(),
     val totalUsageEvents30d: Int = 0,
     val totalCreditsConsumed30d: Long = 0L,
     val totalCloudProjectBackups: Int = 0,
-    val activeDeviceBindings: Int = 0,
     val dailyTrend30d: List<MinesafFirestoreRepository.DailyUsageTrendPoint> = emptyList(),
     val usageByModel: Map<String, Int> = emptyMap(),
     val lastSnapshotFileName: String? = null
@@ -147,7 +144,6 @@ data class AdminDashboardState(
 class MinesafMainViewModel(
     private val appContext: Context,
     private val currentUserId: String,
-    private val deviceId: String,
     private val firestoreRepository: MinesafFirestoreRepository,
     private val commerceRepository: MinesafCommerceRepository,
     private val aiRepository: MinesafAiRepository,
@@ -166,7 +162,6 @@ class MinesafMainViewModel(
                 MinesafMainViewModel(
                     appContext = appCtx,
                     currentUserId = currentUserId,
-                    deviceId = DeviceUtils.getConsistentDeviceId(appCtx),
                     firestoreRepository = coreRepo,
                     commerceRepository = MinesafCommerceRepository(coreRepo),
                     aiRepository = MinesafAiRepository(),
@@ -2140,7 +2135,7 @@ class MinesafMainViewModel(
 
     fun deleteAccountCompletely(onDeleted: () -> Unit) {
         viewModelScope.launch {
-            firestoreRepository.deleteUserAccountAndUnbind(currentUserId, deviceId)
+            firestoreRepository.deleteUserAccount(currentUserId)
                 .onSuccess {
                     localDb.projectDao().deleteAllForUser(currentUserId)
                     onDeleted()
@@ -2158,19 +2153,16 @@ class MinesafMainViewModel(
             _adminState.update { it.copy(isLoading = true) }
             try {
                 val users = firestoreRepository.adminFetchAllUsers().getOrDefault(emptyList())
-                val requests = firestoreRepository.adminFetchUnbindRequests().getOrDefault(emptyList())
                 val aiSecrets = firestoreRepository.adminLoadAiProviderSecrets().getOrDefault(AiProviderAdminSecrets())
                 val dbId = appContext.getString(R.string.firestore_database_id)
                 val snapStats = firestoreRepository.adminBuildDatabaseSnapshot(dbId).getOrNull()
                 _adminState.update {
                     it.copy(
                         allUsers = users,
-                        unbindRequests = requests,
                         aiProviderSecrets = aiSecrets,
                         totalUsageEvents30d = snapStats?.totalUsageEvents ?: it.totalUsageEvents30d,
                         totalCreditsConsumed30d = snapStats?.totalCreditsConsumed ?: it.totalCreditsConsumed30d,
                         totalCloudProjectBackups = snapStats?.totalCloudProjectBackups ?: it.totalCloudProjectBackups,
-                        activeDeviceBindings = snapStats?.activeDeviceBindings ?: it.activeDeviceBindings,
                         dailyTrend30d = snapStats?.dailyTrend30d ?: it.dailyTrend30d,
                         usageByModel = snapStats?.usageByModel ?: it.usageByModel,
                         isLoading = false
@@ -2260,7 +2252,6 @@ class MinesafMainViewModel(
                             totalUsageEvents30d = snap.totalUsageEvents,
                             totalCreditsConsumed30d = snap.totalCreditsConsumed,
                             totalCloudProjectBackups = snap.totalCloudProjectBackups,
-                            activeDeviceBindings = snap.activeDeviceBindings,
                             dailyTrend30d = snap.dailyTrend30d,
                             usageByModel = snap.usageByModel,
                             lastSnapshotFileName = exportRes.getOrNull() ?: fileName
@@ -2313,34 +2304,11 @@ class MinesafMainViewModel(
         }
     }
 
-    fun adminUnbindUserDevice(user: UserProfile) {
-        if (user.activeDeviceId.isBlank()) return
-        viewModelScope.launch {
-            firestoreRepository.adminUnbindDevice(user.activeDeviceId)
-                .onSuccess {
-                    _toastMessage.value = "Device ${user.boundDeviceName} unbound."
-                    refreshAdminDashboard()
-                }
-                .onFailure { _errorBanner.value = it.localizedMessage }
-        }
-    }
-
     fun adminDeleteUser(user: UserProfile) {
         viewModelScope.launch {
-            firestoreRepository.adminDeleteUserAndUnbind(user)
+            firestoreRepository.adminDeleteUser(user)
                 .onSuccess {
-                    _toastMessage.value = "Deleted ${user.email} & released bound device."
-                    refreshAdminDashboard()
-                }
-                .onFailure { _errorBanner.value = it.localizedMessage }
-        }
-    }
-
-    fun adminResolveUnbind(request: UnbindRequest, approve: Boolean) {
-        viewModelScope.launch {
-            firestoreRepository.adminResolveUnbindRequest(request, approve)
-                .onSuccess {
-                    _toastMessage.value = if (approve) "Unbind approved & device released." else "Unbind rejected."
+                    _toastMessage.value = "Deleted ${user.email}."
                     refreshAdminDashboard()
                 }
                 .onFailure { _errorBanner.value = it.localizedMessage }

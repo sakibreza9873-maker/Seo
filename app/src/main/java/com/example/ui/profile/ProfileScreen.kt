@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,7 +34,7 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Description
@@ -41,11 +43,10 @@ import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material.icons.outlined.SupportAgent
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -86,6 +87,7 @@ import com.example.BuildConfig
 import com.example.core.DeviceUtils
 import com.example.data.model.CreditLog
 import com.example.data.model.ThemeMode
+import com.example.ui.theme.themeVisualSpec
 import com.example.ui.components.EditProfileBottomSheet
 import com.example.ui.components.LegalAndSupportBottomSheet
 import com.example.ui.components.LegalSupportTab
@@ -147,7 +149,7 @@ fun ProfileScreen(
         // Slim Google Account Top Bar with direct Tools & Alerts actions
         MinesafStudioTopBar(
             title = "Account",
-            subtitle = "Theme, membership & Device Guard",
+            subtitle = "Theme, membership & account",
             actions = {
                 IconButton(
                     onClick = onOpenTools,
@@ -329,58 +331,148 @@ fun ProfileScreen(
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // 1. Appearance Switcher
-                        MinesafCard(contentPadding = 12.dp, contentSpacing = 8.dp) {
+                        // 1. Theme & Color Switcher (7 Curated Studio Presets)
+                        MinesafCard(contentPadding = 12.dp, contentSpacing = 10.dp) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.DarkMode,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "Appearance",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxWidth()
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(3.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    ThemeMode.entries.forEach { mode ->
-                                        val selected = prefs.themeMode == mode
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
-                                            border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(42.dp)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .clickable { viewModel.setThemeMode(mode) }
-                                                .testTag("theme_chip_${mode.name.lowercase()}")
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = mode.label,
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1
-                                                )
+                                    Icon(
+                                        imageVector = Icons.Outlined.Palette,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Theme & Colors",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = "${prefs.themeMode.label} • ${if (prefs.themeMode.isDark) "Dark" else "Light"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(ThemeMode.entries, key = { it.name }) { mode ->
+                                    val selected = prefs.themeMode == mode
+                                    val spec = remember(mode) { themeVisualSpec(mode) }
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                        },
+                                        border = BorderStroke(
+                                            width = if (selected) 1.75.dp else 1.dp,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.outline
                                             }
+                                        ),
+                                        modifier = Modifier
+                                            .width(96.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { viewModel.setThemeMode(mode) }
+                                            .testTag("theme_chip_${mode.name.lowercase()}")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(6.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            // Mini Studio Preview Card
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(44.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(spec.previewCanvas)
+                                                    .padding(5.dp)
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    verticalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .width(34.dp)
+                                                                .height(8.dp)
+                                                                .clip(RoundedCornerShape(4.dp))
+                                                                .background(spec.previewAccent)
+                                                        )
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(8.dp)
+                                                                .clip(CircleShape)
+                                                                .background(spec.previewSecondary)
+                                                        )
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .height(18.dp)
+                                                            .clip(RoundedCornerShape(5.dp))
+                                                            .background(spec.previewSurface)
+                                                    )
+                                                }
+                                                if (selected) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.BottomEnd)
+                                                            .size(18.dp)
+                                                            .clip(CircleShape)
+                                                            .background(spec.previewAccent),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.Check,
+                                                            contentDescription = "Selected theme",
+                                                            tint = spec.colorScheme.onPrimary,
+                                                            modifier = Modifier.size(12.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                text = mode.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center
+                                            )
                                         }
                                     }
                                 }
@@ -419,46 +511,9 @@ fun ProfileScreen(
                             }
                         }
 
-                        // 3. Device Guard Verified
-                        MinesafCard(contentPadding = 12.dp, contentSpacing = 4.dp) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                MinesafIconBadge(
-                                    icon = Icons.Outlined.PhoneAndroid,
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    iconTint = MaterialTheme.colorScheme.secondary,
-                                    size = 34.dp,
-                                    iconSize = 18.dp
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Device Guard Active",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "Bound: ${profile?.boundDeviceName?.ifBlank { DeviceUtils.getDeviceDisplayName() } ?: DeviceUtils.getDeviceDisplayName()}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.Outlined.VerifiedUser,
-                                    contentDescription = "Protected",
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
                         Spacer(Modifier.weight(1f))
 
-                        // 4. Side-by-side Account Controls (No Scrolling Needed)
+                        // 3. Side-by-side Account Controls (No Scrolling Needed)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -828,7 +883,7 @@ fun ProfileScreen(
             title = { Text("Delete Account?") },
             text = {
                 Text(
-                    "Deleting your account permanently removes your Minesaf AI profile, clears local projects on this device, and automatically unbinds this device so another email can register cleanly."
+                    "Deleting your account permanently removes your Minesaf AI profile and clears your local projects on this device."
                 )
             },
             confirmButton = {

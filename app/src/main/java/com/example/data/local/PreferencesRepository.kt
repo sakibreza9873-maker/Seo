@@ -20,7 +20,7 @@ import java.util.Date
 private val Context.minesafDataStore: DataStore<Preferences> by preferencesDataStore(name = "minesaf_ai_prefs")
 
 data class UserAppPreferences(
-    val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val themeMode: ThemeMode = ThemeMode.DEFAULT,
     val cloudSyncEnabled: Boolean = true,
     val googleDriveSyncEnabled: Boolean = false,
     val googleDriveAccountEmail: String = "",
@@ -44,8 +44,7 @@ class PreferencesRepository(private val context: Context) {
     }
 
     val preferencesFlow: Flow<UserAppPreferences> = context.minesafDataStore.data.map { prefs ->
-        val modeName = prefs[Keys.THEME_MODE] ?: ThemeMode.LIGHT.name
-        val themeMode = enumValues<ThemeMode>().firstOrNull { it.name == modeName } ?: ThemeMode.LIGHT
+        val themeMode = ThemeMode.fromStoredName(prefs[Keys.THEME_MODE])
         UserAppPreferences(
             themeMode = themeMode,
             cloudSyncEnabled = prefs[Keys.CLOUD_SYNC] ?: true,
@@ -108,8 +107,8 @@ class PreferencesRepository(private val context: Context) {
 
 /**
  * Lightweight synchronous session cache (<1ms read) used to open directly into the Studio
- * screen on launch without flashing a blank screen or blocking on Device Guard loaders.
- * Background verification still runs silently and enforces Device Guard & account status.
+ * screen on launch without flashing a blank screen.
+ * Background verification runs silently to sync account profile and membership status.
  */
 class CachedSessionStore(context: Context) {
 

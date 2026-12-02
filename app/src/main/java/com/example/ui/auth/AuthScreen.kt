@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -35,25 +34,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.AlternateEmail
-import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Cake
 import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -82,9 +73,6 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.core.DeviceUtils
-import com.example.data.model.DeviceLockInfo
-import com.example.data.model.SupportConfig
 import com.example.ui.components.MinesafCard
 import com.example.ui.components.MinesafGradientButton
 import com.example.ui.components.MinesafIconBadge
@@ -262,7 +250,7 @@ fun AuthScreen(
                     }
 
                     when (val state = gateState) {
-                        is AuthGateState.CheckingDeviceAndProfile -> {
+                        is AuthGateState.CheckingProfile -> {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -282,10 +270,6 @@ fun AuthScreen(
                                     textAlign = TextAlign.Center
                                 )
                             }
-                        }
-
-                        is AuthGateState.DeviceLocked -> {
-                            // Device binding blocker removed; keep sign-in flow unblocked
                         }
 
                         is AuthGateState.AccountBlocked -> {
@@ -789,7 +773,7 @@ private fun AuthSegmentedControl(
                     Text(
                         text = segment.label,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -797,267 +781,3 @@ private fun AuthSegmentedControl(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DeviceAccessRestrictedView(
-    lockInfo: DeviceLockInfo,
-    supportConfig: SupportConfig,
-    isSubmitting: Boolean,
-    onSubmitUnbind: (String) -> Unit,
-    onSwitchToBoundAccount: () -> Unit
-) {
-    val context = LocalContext.current
-    var showUnbindModal by remember { mutableStateOf(false) }
-    var problemText by remember { mutableStateOf("") }
-    val maskedEmail = lockInfo.maskedBoundEmail.ifBlank { "your bound email" }
-
-    // Clean, Modern Device Lock Modal Card
-    MinesafCard(
-        cornerRadius = 24.dp,
-        borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.55f),
-        borderWidth = 1.5.dp,
-        contentPadding = 22.dp,
-        contentSpacing = 14.dp
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(58.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.errorContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Lock,
-                    contentDescription = "Device Access Restricted",
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-
-            Text(
-                text = "Device Access Restricted",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center
-            )
-
-            Text(
-                text = "This device is already associated with the email $maskedEmail. Please log in with that email to continue creating.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-        }
-
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                DeviceDetailRow(icon = Icons.Outlined.PhoneAndroid, label = "Device", value = lockInfo.deviceName)
-                DeviceDetailRow(icon = Icons.Outlined.Email, label = "Bound Email", value = maskedEmail)
-                DeviceDetailRow(icon = Icons.Outlined.Badge, label = "Attempted", value = lockInfo.attemptedEmail.ifBlank { "Another account" })
-            }
-        }
-
-        // Primary Full-Width Gradient Button: Log in with [Masked Bound Email]
-        MinesafGradientButton(
-            text = "Log in with $maskedEmail",
-            leadingIcon = Icons.AutoMirrored.Outlined.Login,
-            height = 54.dp,
-            onClick = onSwitchToBoundAccount,
-            modifier = Modifier.testTag("login_bound_email_button")
-        )
-
-        // Secondary Button: Request Device Unbind / Support
-        OutlinedButton(
-            onClick = { showUnbindModal = true },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-                .testTag("open_unbind_modal_button")
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.SupportAgent,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "Request Device Unbind / Support",
-                style = MaterialTheme.typography.labelLarge
-            )
-        }
-    }
-
-    // Dedicated Request Device Unbind Modal BottomSheet
-    if (showUnbindModal) {
-        val capturedNow = remember { DeviceUtils.formatTimestamp(System.currentTimeMillis()) }
-        ModalBottomSheet(
-            onDismissRequest = { showUnbindModal = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    MinesafIconBadge(
-                        icon = Icons.Outlined.SupportAgent,
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        iconTint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Request Device Unbind",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Sent directly to Minesaf AI Master Admin Panel",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                // Auto-Captured Metadata Summary
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "AUTO-CAPTURED DEVICE DETAILS",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        DeviceDetailRow(icon = Icons.Outlined.PhoneAndroid, label = "Device Name", value = lockInfo.deviceName)
-                        DeviceDetailRow(icon = Icons.Outlined.Badge, label = "Device ID", value = lockInfo.deviceId.take(24))
-                        DeviceDetailRow(icon = Icons.Outlined.Email, label = "Attempted Email", value = lockInfo.attemptedEmail)
-                        DeviceDetailRow(icon = Icons.Outlined.Schedule, label = "Date & Time", value = capturedNow)
-                    }
-                }
-
-                OutlinedTextField(
-                    value = problemText,
-                    onValueChange = { problemText = it },
-                    label = { Text("Enter Reason / Problem") },
-                    placeholder = { Text("e.g., Lost old email, Bought/Sold Device, Switching creator account...") },
-                    minLines = 3,
-                    maxLines = 5,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("unbind_problem_input")
-                )
-
-                MinesafGradientButton(
-                    text = "Submit Request",
-                    isLoading = isSubmitting,
-                    loadingText = "Submitting Request...",
-                    height = 52.dp,
-                    onClick = {
-                        onSubmitUnbind(problemText)
-                        if (problemText.trim().length >= 5) {
-                            showUnbindModal = false
-                        }
-                    },
-                    modifier = Modifier.testTag("submit_unbind_button")
-                )
-
-                // Support Info Block with Admin-Controlled Support Page Link
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "For immediate assistance, you can also visit our Support Page. Please allow 1–2 business days for unbind requests to be processed.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                val url = supportConfig.supportUrl.ifBlank { "https://minesaf.in/support" }
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                                .testTag("device_lock_support_button")
-                        ) {
-                            Text(supportConfig.supportLabel.ifBlank { "Visit Support Page" })
-                            Spacer(Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DeviceDetailRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    value: String
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(16.dp)
-        )
-        Text(
-            text = "$label:",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}

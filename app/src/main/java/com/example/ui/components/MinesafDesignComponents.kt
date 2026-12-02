@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalMinesafDarkTheme
+import com.example.ui.theme.LocalMinesafThemeSpec
 import com.example.ui.theme.minesafAmbientBottomGlow
 import com.example.ui.theme.minesafAmbientTopGlow
 import com.example.ui.theme.minesafBrandGradient
@@ -70,6 +71,7 @@ fun MinesafObsidianBackdrop(
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = LocalMinesafDarkTheme.current
+    val themeSpec = LocalMinesafThemeSpec.current
     val baseBg = MaterialTheme.colorScheme.background
     Box(
         modifier = modifier
@@ -78,13 +80,20 @@ fun MinesafObsidianBackdrop(
             .drawBehind {
                 if (isDark) {
                     val maxDim = size.maxDimension.coerceAtLeast(1f)
-                    drawRect(brush = minesafAmbientTopGlow(true, radius = maxDim * 0.65f))
+                    drawRect(
+                        brush = minesafAmbientTopGlow(
+                            isDark = true,
+                            radius = maxDim * 0.65f,
+                            tint = themeSpec.ambientTopGlow
+                        )
+                    )
                     drawRect(
                         brush = minesafAmbientBottomGlow(
                             isDark = true,
                             width = size.width,
                             height = size.height,
-                            radius = maxDim * 0.60f
+                            radius = maxDim * 0.60f,
+                            tint = themeSpec.ambientBottomGlow
                         )
                     )
                 }
@@ -389,11 +398,11 @@ fun MinesafKpiStrip(
  */
 @Composable
 fun minesafGlassTextFieldColors(): TextFieldColors {
-    val isDark = LocalMinesafDarkTheme.current
-    val container = if (isDark) Color(0xFF1F1F28) else Color(0xFFF8F9FB)
-    val focusedContainer = if (isDark) Color(0xFF252530) else Color(0xFFFFFFFF)
-    val unfocusedBorder = if (isDark) Color(0xFF323240) else Color(0xFFD8DDE6)
-    val focusedBorder = MaterialTheme.colorScheme.primary
+    val scheme = MaterialTheme.colorScheme
+    val container = scheme.surfaceVariant.copy(alpha = 0.65f)
+    val focusedContainer = scheme.surface
+    val unfocusedBorder = scheme.outline
+    val focusedBorder = scheme.primary
     return OutlinedTextFieldDefaults.colors(
         focusedContainerColor = focusedContainer,
         unfocusedContainerColor = container,
@@ -401,9 +410,9 @@ fun minesafGlassTextFieldColors(): TextFieldColors {
         focusedBorderColor = focusedBorder,
         unfocusedBorderColor = unfocusedBorder,
         disabledBorderColor = unfocusedBorder.copy(alpha = 0.5f),
-        focusedLabelColor = MaterialTheme.colorScheme.primary,
-        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        cursorColor = MaterialTheme.colorScheme.primary
+        focusedLabelColor = scheme.primary,
+        unfocusedLabelColor = scheme.onSurfaceVariant,
+        cursorColor = scheme.primary
     )
 }
 
@@ -423,6 +432,7 @@ fun MinesafGradientButton(
     cornerRadius: Dp = 12.dp
 ) {
     val gradient = minesafBrandGradient()
+    val contentColor = MaterialTheme.colorScheme.onPrimary
     val shape = RoundedCornerShape(cornerRadius)
     Button(
         onClick = onClick,
@@ -447,7 +457,7 @@ fun MinesafGradientButton(
             if (isLoading) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(
-                        color = Color.White,
+                        color = contentColor,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(18.dp)
                     )
@@ -456,7 +466,7 @@ fun MinesafGradientButton(
                         Text(
                             text = loadingText,
                             style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
+                            color = contentColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -472,7 +482,7 @@ fun MinesafGradientButton(
                         Icon(
                             imageVector = leadingIcon,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = contentColor,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -481,7 +491,7 @@ fun MinesafGradientButton(
                         text = text,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = contentColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

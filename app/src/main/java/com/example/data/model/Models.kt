@@ -7,10 +7,31 @@ import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 import kotlin.math.roundToInt
 
-enum class ThemeMode(val label: String) {
-    LIGHT("Light"),
-    DARK("Dark"),
-    SYSTEM("System")
+enum class ThemeMode(
+    val label: String,
+    val isDark: Boolean,
+    val tagline: String
+) {
+    CLEAN_PAPER("Clean Paper", isDark = false, tagline = "Crisp Studio White"),
+    BLUSH_STUDIO("Blush Studio", isDark = false, tagline = "Rose & Soft Pearl"),
+    MINT_BREEZE("Mint Breeze", isDark = false, tagline = "Fresh Emerald Air"),
+    SKY_SLATE("Sky Slate", isDark = false, tagline = "Nordic Ice Indigo"),
+    OBSIDIAN_GOLD("Obsidian Gold", isDark = true, tagline = "Matte Black & Gold"),
+    NEON_NIGHT("Neon Night", isDark = true, tagline = "Cyber Midnight Cyan"),
+    MIDNIGHT_ROSE("Midnight Rose", isDark = true, tagline = "Studio Dark Crimson");
+
+    companion object {
+        val DEFAULT: ThemeMode = CLEAN_PAPER
+
+        fun fromStoredName(raw: String?): ThemeMode {
+            if (raw.isNullOrBlank()) return DEFAULT
+            return when (raw.uppercase()) {
+                "LIGHT", "SYSTEM" -> CLEAN_PAPER
+                "DARK" -> MIDNIGHT_ROSE
+                else -> entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: DEFAULT
+            }
+        }
+    }
 }
 
 enum class PlatformPreset(val label: String) {
@@ -474,30 +495,6 @@ data class CreditLog(
 
 @Keep
 @IgnoreExtraProperties
-data class DeviceBinding(
-    @DocumentId val id: String = "",
-    val boundUid: String = "",
-    val maskedEmail: String = "",
-    val deviceName: String = "",
-    @ServerTimestamp val boundAt: Timestamp? = null
-)
-
-@Keep
-@IgnoreExtraProperties
-data class UnbindRequest(
-    @DocumentId val id: String = "",
-    val userId: String = "",
-    val deviceId: String = "",
-    val deviceName: String = "",
-    val attemptedEmail: String = "",
-    val problemDescription: String = "",
-    val status: String = "pending", // pending, approved, rejected
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
-)
-
-@Keep
-@IgnoreExtraProperties
 data class ProjectBackup(
     @DocumentId val id: String = "",
     val userId: String = "",
@@ -654,13 +651,6 @@ data class ChatEditMessage(
     val timestampMillis: Long = System.currentTimeMillis()
 )
 
-data class DeviceLockInfo(
-    val deviceId: String,
-    val deviceName: String,
-    val maskedBoundEmail: String,
-    val attemptedEmail: String
-)
-
 fun defaultAiEngines(): List<AiEngineConfig> = listOf(
     AiEngineConfig(
         id = "msr_seo",
@@ -746,8 +736,7 @@ fun defaultTerms() = """
 1. Free creators can generate unlimited SEO packs by watching short rewarded ads; paid subscribers enjoy a 100% Ad-Free Studio experience. Daily account activity and queued plan status sync at 12:00 AM midnight.
 2. Paid plans (+ 18% GST via Razorpay) can be queued ahead of time; queued plans activate automatically once the active plan ends.
 3. Referral bonuses unlock after a 30-day hold period. Gift Card Vouchers require a ₹200 minimum; UPI & Bank transfers unlock at ₹1,000 wallet balance (₹1,000–₹50,000 per transaction).
-4. Each physical device binds to one account email (1 Device = 1 Account) and 1 active device session at a time.
-5. Activity and subscription history logs are automatically retained for 30 days.
+4. Activity and subscription history logs are automatically retained for 30 days.
 """.trimIndent()
 
 fun defaultPrivacy() = """
@@ -761,7 +750,7 @@ Minesaf AI generates titles, descriptions, hashtags, and keywords directly from 
 """.trimIndent()
 
 fun defaultContactUs() = """
-Need help with a pending subscription, referral payout, or device unbinding?
+Need help with a pending subscription, referral payout, or account support?
 
 Website: https://minesaf.in
 Email: support@minesaf.in

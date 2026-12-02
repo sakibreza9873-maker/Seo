@@ -300,7 +300,7 @@ private fun MinesafAppRoot() {
 
     val routeTarget = when {
         showLaunchSplash -> "splash"
-        gateState is AuthGateState.CheckingDeviceAndProfile -> "checking"
+        gateState is AuthGateState.CheckingProfile -> "checking"
         gateState is AuthGateState.Ready -> "ready_${(gateState as AuthGateState.Ready).uid}"
         else -> "auth"
     }

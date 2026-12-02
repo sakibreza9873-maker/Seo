@@ -11,7 +11,6 @@ import com.example.data.model.AiProviderAdminSecrets
 import com.example.data.model.ApiProvidersConfig
 import com.example.data.model.CmsConfig
 import com.example.data.model.CreditLog
-import com.example.data.model.DeviceBinding
 import com.example.data.model.PlansConfig
 import com.example.data.model.ProjectBackup
 import com.example.data.model.PromoConfig
@@ -20,7 +19,6 @@ import com.example.data.model.ReferralConfig
 import com.example.data.model.StudioControlsConfig
 import com.example.data.model.SubscriptionPlanConfig
 import com.example.data.model.SupportConfig
-import com.example.data.model.UnbindRequest
 import com.example.data.model.UserProfile
 import com.example.data.model.defaultAboutUs
 import com.example.data.model.defaultAiEngines
@@ -84,91 +82,6 @@ class MinesafFirestoreRepository(
             throw e
         } catch (_: Exception) {
             false
-        }
-    }
-
-    // --- Device Binding (1 Device = 1 Bound Email) ---
-    suspend fun getDeviceBinding(deviceId: String): Result<DeviceBinding?> {
-        val safeId = DeviceUtils.sanitizeId(deviceId)
-        val path = "device_bindings/$safeId"
-        return try {
-            requireUserId()
-            val snap = db.collection("device_bindings").document(safeId).get().await()
-            val binding = if (snap.exists()) {
-                snap.toObject(DeviceBinding::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            } else {
-                null
-            }
-            Result.success(binding)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.GET, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun bindDeviceToCurrentUser(deviceId: String, deviceName: String, email: String): Result<Unit> {
-        val safeId = DeviceUtils.sanitizeId(deviceId)
-        val path = "device_bindings/$safeId"
-        return try {
-            val uid = requireUserId()
-            val ref = db.collection("device_bindings").document(safeId)
-            val existing = ref.get().await()
-            if (existing.exists()) {
-                ref.update(
-                    mapOf(
-                        "boundUid" to uid,
-                        "maskedEmail" to DeviceUtils.maskEmail(email),
-                        "deviceName" to deviceName.take(120)
-                    )
-                ).await()
-            } else {
-                ref.set(
-                    mapOf(
-                        "boundUid" to uid,
-                        "maskedEmail" to DeviceUtils.maskEmail(email),
-                        "deviceName" to deviceName.take(120),
-                        "boundAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun submitUnbindRequest(
-        deviceId: String,
-        deviceName: String,
-        attemptedEmail: String,
-        problemDescription: String
-    ): Result<Unit> {
-        val path = "unbind_requests"
-        return try {
-            val uid = requireUserId()
-            db.collection("unbind_requests").document().set(
-                mapOf(
-                    "userId" to uid,
-                    "deviceId" to DeviceUtils.sanitizeId(deviceId),
-                    "deviceName" to deviceName.take(120).ifBlank { "Android Device" },
-                    "attemptedEmail" to attemptedEmail.take(120).ifBlank { "unknown@email.com" },
-                    "problemDescription" to problemDescription.trim().take(1000).ifBlank { "Device transfer request" },
-                    "status" to "pending",
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
-            Result.failure(e)
         }
     }
 
@@ -347,7 +260,6 @@ class MinesafFirestoreRepository(
             }
 
             db.collection("users").document(uid).set(payload).await()
-            runCatching { bindDeviceToCurrentUser(safeDeviceId, safeDeviceName, email) }
 
             logCreditTransaction(
                 uid = uid,
@@ -384,26 +296,6 @@ class MinesafFirestoreRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun updateActiveDeviceSession(deviceId: String, deviceName: String): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not authenticated"))
-        val path = "users/$uid"
-        return try {
-            db.collection("users").document(uid).update(
-                mapOf(
-                    "activeDeviceId" to DeviceUtils.sanitizeId(deviceId),
-                    "boundDeviceName" to deviceName.take(120).ifBlank { "Android Device" },
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -657,14 +549,10 @@ class MinesafFirestoreRepository(
         }
     }
 
-    suspend fun deleteUserAccountAndUnbind(uid: String, deviceId: String?): Result<Unit> {
+    suspend fun deleteUserAccount(uid: String): Result<Unit> {
         val path = "users/$uid"
         return try {
             requireUserId()
-            if (!deviceId.isNullOrBlank()) {
-                val safeId = DeviceUtils.sanitizeId(deviceId)
-                runCatching { db.collection("device_bindings").document(safeId).delete().await() }
-            }
             db.collection("users").document(uid).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1297,72 +1185,16 @@ class MinesafFirestoreRepository(
         }
     }
 
-    suspend fun adminUnbindDevice(deviceId: String): Result<Unit> {
-        val safeId = DeviceUtils.sanitizeId(deviceId)
-        val path = "device_bindings/$safeId"
-        return try {
-            requireUserId()
-            db.collection("device_bindings").document(safeId).delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun adminDeleteUserAndUnbind(user: UserProfile): Result<Unit> {
+    suspend fun adminDeleteUser(user: UserProfile): Result<Unit> {
         val path = "users/${user.userId}"
         return try {
             requireUserId()
-            if (user.activeDeviceId.isNotBlank()) {
-                runCatching {
-                    db.collection("device_bindings").document(DeviceUtils.sanitizeId(user.activeDeviceId)).delete().await()
-                }
-            }
             db.collection("users").document(user.userId).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun adminFetchUnbindRequests(): Result<List<UnbindRequest>> {
-        return try {
-            requireUserId()
-            val snap = db.collection("unbind_requests").get().await()
-            val list = snap.toObjects(UnbindRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            Result.success(list.sortedByDescending { it.createdAt ?: Timestamp(0, 0) })
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.LIST, "unbind_requests")
-            Result.failure(e)
-        }
-    }
-
-    suspend fun adminResolveUnbindRequest(request: UnbindRequest, approve: Boolean): Result<Unit> {
-        val path = "unbind_requests/${request.id}"
-        return try {
-            requireUserId()
-            if (approve && request.deviceId.isNotBlank()) {
-                adminUnbindDevice(request.deviceId)
-            }
-            db.collection("unbind_requests").document(request.id).update(
-                mapOf(
-                    "status" to if (approve) "approved" else "rejected",
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -1414,8 +1246,6 @@ class MinesafFirestoreRepository(
         val totalCreditsConsumed: Long,
         val totalCreditsGranted: Long,
         val totalCloudProjectBackups: Int,
-        val pendingUnbindRequests: Int,
-        val activeDeviceBindings: Int,
         val dailyTrend30d: List<DailyUsageTrendPoint>,
         val usageByModel: Map<String, Int>,
         val snapshotJson: String
@@ -1427,10 +1257,6 @@ class MinesafFirestoreRepository(
             val now = System.currentTimeMillis()
             val usersSnap = db.collection("users").get().await()
             val users = usersSnap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            val unbindSnap = db.collection("unbind_requests").get().await()
-            val unbinds = unbindSnap.toObjects(UnbindRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            val bindingsSnap = db.collection("device_bindings").get().await()
-            val bindings = bindingsSnap.toObjects(DeviceBinding::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             val configsSnap = db.collection("app_config").get().await()
 
             var totalUsageEvents = 0
@@ -1537,8 +1363,6 @@ class MinesafFirestoreRepository(
                     totalCreditsConsumed = totalCreditsConsumed,
                     totalCreditsGranted = totalCreditsGranted,
                     totalCloudProjectBackups = totalCloudBackups,
-                    pendingUnbindRequests = unbinds.count { it.status == "pending" },
-                    activeDeviceBindings = bindings.size,
                     dailyTrend30d = dailyTrendPoints,
                     usageByModel = usageByModel.toMap(),
                     snapshotJson = root.toString(2)
