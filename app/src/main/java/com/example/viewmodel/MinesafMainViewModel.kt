@@ -29,6 +29,8 @@ import com.example.data.model.ChatEditMessage
 import com.example.data.model.CmsConfig
 import com.example.data.model.CreditLog
 import com.example.data.model.EditTarget
+import com.example.data.model.PaymentCheckoutReceipt
+import com.example.data.model.PaymentRecord
 import com.example.data.model.PendingSubscriptionReport
 import com.example.data.model.PlansConfig
 import com.example.data.model.PlatformPreset
@@ -37,6 +39,7 @@ import com.example.data.model.PromoConfig
 import com.example.data.model.ReferralConfig
 import com.example.data.model.ReferralReward
 import com.example.data.model.ScriptAnalysisResult
+import com.example.data.model.StudioControlsConfig
 import com.example.data.model.StudioGenerationResult
 import com.example.data.model.SubscriptionPlanConfig
 import com.example.data.model.SupportConfig
@@ -49,6 +52,7 @@ import com.example.data.model.defaultAiEngines
 import com.example.data.model.normalizeAiEngines
 import com.example.data.remote.MinesafCommerceRepository
 import com.example.data.remote.MinesafFirestoreRepository
+import com.example.data.remote.ServerAiApiService
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -65,8 +69,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Calendar
 import java.util.UUID
 
 enum class StudioWizardStep(
@@ -104,6 +110,7 @@ data class StudioUiState(
     val isGenerating: Boolean = false,
     val isTranslating: Boolean = false,
     val result: StudioGenerationResult? = null,
+    val activeResultTab: EditTarget = EditTarget.TITLE,
     val chatTarget: EditTarget = EditTarget.TITLE,
     val chatPrompt: String = "",
     val chatExpanded: Boolean = false,
@@ -179,16 +186,22 @@ class MinesafMainViewModel(
     private val _sessionDisplaced = MutableStateFlow(false)
     val sessionDisplaced: StateFlow<Boolean> = _sessionDisplaced.asStateFlow()
 
-    val creditLogs: StateFlow<List<CreditLog>> = firestoreRepository.observeCreditLogs30Days(currentUserId)
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            Log.w(TAG, "Error observing credit logs", firestoreError ?: error)
-            emit(emptyList())
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    private val _pendingDeletedCreditLogIds = MutableStateFlow<Set<String>>(emptySet())
+
+    val creditLogs: StateFlow<List<CreditLog>> = combine(
+        firestoreRepository.observeCreditLogs30Days(currentUserId)
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                Log.w(TAG, "Error observing credit logs", firestoreError ?: error)
+                emit(emptyList())
+            },
+        _pendingDeletedCreditLogIds
+    ) { logs, pendingDeleted ->
+        if (pendingDeleted.isEmpty()) logs else logs.filterNot { it.id in pendingDeleted }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val localProjects: StateFlow<List<ProjectEntity>> = localDb.projectDao().observeProjects(currentUserId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -224,11 +237,36 @@ class MinesafMainViewModel(
     val adsConfig: StateFlow<AdsConfig> = firestoreRepository.observeAdsConfig()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AdsConfig())
 
+    val studioControls: StateFlow<StudioControlsConfig> = firestoreRepository.observeStudioControlsConfig()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), StudioControlsConfig())
+
     val isAdFreeUser: StateFlow<Boolean> = userProfile
         .map { it?.hasActivePaidPlan() == true }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), false)
 
-    // --- Live Commerce, Referrals & Notifications ---
+    // --- Live Commerce, Payment Ledger, Referrals & Notifications ---
+    val myPaymentRecords: StateFlow<List<PaymentRecord>> = commerceRepository.observeMyPaymentRecords(currentUserId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val visiblePaymentRecords: StateFlow<List<PaymentRecord>> = combine(
+        myPaymentRecords,
+        userPreferences
+    ) { records, prefs ->
+        val hidden = prefs.hiddenPaymentRecordIds
+        records.filter { record ->
+            val isLegacyCreditPack =
+                record.planName.contains("credit", ignoreCase = true) ||
+                record.planId.contains("credit", ignoreCase = true) ||
+                record.paymentId.startsWith("PAY_RZP_TEST_", ignoreCase = true)
+            !isLegacyCreditPack && paymentRecordHistoryKey(record) !in hidden
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val lifetimeSpendInr: StateFlow<Long> = combine(userProfile, myPaymentRecords) { profile, records ->
+        val recordSum = records.filter { it.status == "successful" }.sumOf { it.amountInr }
+        maxOf(profile?.totalPaidInr ?: 0L, recordSum)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0L)
+
     val notifications: StateFlow<List<UserNotification>> = commerceRepository.observeNotifications(currentUserId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -290,6 +328,12 @@ class MinesafMainViewModel(
     private val _isProcessingCommerce = MutableStateFlow(false)
     val isProcessingCommerce: StateFlow<Boolean> = _isProcessingCommerce.asStateFlow()
 
+    private val _checkoutStatusLabel = MutableStateFlow<String?>(null)
+    val checkoutStatusLabel: StateFlow<String?> = _checkoutStatusLabel.asStateFlow()
+
+    private val _lastPaymentReceipt = MutableStateFlow<PaymentCheckoutReceipt?>(null)
+    val lastPaymentReceipt: StateFlow<PaymentCheckoutReceipt?> = _lastPaymentReceipt.asStateFlow()
+
     private val _adminState = MutableStateFlow(AdminDashboardState())
     val adminState: StateFlow<AdminDashboardState> = _adminState.asStateFlow()
 
@@ -300,7 +344,9 @@ class MinesafMainViewModel(
     val errorBanner: StateFlow<String?> = _errorBanner.asStateFlow()
 
     private var promoAlreadyChecked = false
+    private var userModifiedHashtags = false
     private var aiEnginesObserverJob: Job? = null
+    private val serverAiApiService = ServerAiApiService()
 
     init {
         observeProfileAndGuard()
@@ -325,16 +371,18 @@ class MinesafMainViewModel(
                 .collect { profile ->
                     if (profile != null) {
                         _userProfile.value = profile
-                        // Ensure unique msrXXXX referral code is always assigned
+                        // Ensure unique referral code (fsqnovXXXX / msrXXXX) is always assigned
                         if (!DeviceUtils.isValidReferralCodeFormat(profile.referralCode)) {
-                            firestoreRepository.ensureReferralCodeAssigned(profile)
+                            firestoreRepository.ensureReferralCodeAssigned(profile, referralConfig.value.codePrefix)
                         }
-                        // Run 12:00 AM reset OR automatic queued plan advancement if active plan expired
+                        // Run 12:00 AM reset (when enabled) OR automatic queued plan advancement if active plan expired
                         val now = System.currentTimeMillis()
                         val planExpMillis = profile.planExpiresAt?.toDate()?.time
                         val paidPlanExpired = profile.planId != "free" && profile.planId.isNotBlank() &&
                             (planExpMillis == null || planExpMillis <= now)
-                        if (profile.lastResetDate != DeviceUtils.formatDateKey() || paidPlanExpired) {
+                        val needMidnightSync = studioControls.value.midnightResetEnabled &&
+                            profile.lastResetDate != DeviceUtils.formatDateKey()
+                        if (needMidnightSync || paidPlanExpired) {
                             firestoreRepository.ensureMidnightCreditReset(profile)
                         }
                         evaluatePromoPopup()
@@ -357,6 +405,18 @@ class MinesafMainViewModel(
             viewModelScope.launch {
                 promoConfig.collect { evaluatePromoPopup() }
             }
+            viewModelScope.launch {
+                studioControls.collect { ctrl ->
+                    _studioState.update { st ->
+                        val nextHashtags = if (!userModifiedHashtags) {
+                            ctrl.safeDefaultHashtags
+                        } else {
+                            st.hashtagCount.coerceIn(ctrl.safeMinHashtags, ctrl.safeMaxHashtags)
+                        }
+                        st.copy(hashtagCount = nextHashtags)
+                    }
+                }
+            }
         }
     }
 
@@ -366,32 +426,171 @@ class MinesafMainViewModel(
                 when (event) {
                     is RazorpayCheckoutEvent.Success -> {
                         val profile = _userProfile.value ?: return@collect
+                        val effectiveGst = plansConfig.value.effectiveGstPercent
+                        val resolvedMode = plansConfig.value.effectiveMode
                         val matchedPlan = plansConfig.value.plans.firstOrNull { it.id == event.planId }
                             ?: SubscriptionPlanConfig(
                                 id = event.planId,
                                 name = event.planName,
                                 durationDays = 30,
                                 priceInr = event.baseAmountInr,
-                                gstPercent = plansConfig.value.gstPercent,
+                                gstPercent = effectiveGst,
                                 dailyCredits = 40
                             )
+                        // STRICT GUARD: Reject any non-genuine or blank Razorpay payment ID
+                        if (!RazorpayCheckoutBridge.isValidPaymentId(event.paymentId)) {
+                            val invalidMsg = "Payment was not completed (invalid Razorpay payment reference). No subscription was activated."
+                            if (event.paymentRecordDocId.isNotBlank()) {
+                                commerceRepository.markPaymentRecordFailed(
+                                    paymentRecordDocId = event.paymentRecordDocId,
+                                    reason = "Cancelled / invalid reference: $invalidMsg"
+                                )
+                            }
+                            _errorBanner.value = invalidMsg
+                            _lastPaymentReceipt.value = PaymentCheckoutReceipt(
+                                success = false,
+                                subscriptionId = event.subscriptionId,
+                                paymentId = "",
+                                planId = matchedPlan.id,
+                                planName = matchedPlan.name,
+                                baseAmountInr = event.baseAmountInr,
+                                gstAmountInr = event.gstAmountInr,
+                                totalAmountInr = event.totalAmountInr,
+                                queued = event.isQueuedPurchase,
+                                mode = resolvedMode,
+                                message = invalidMsg,
+                                cancelled = true
+                            )
+                            return@collect
+                        }
+
                         _isProcessingCommerce.value = true
                         try {
+                            var verificationMethod = "razorpay_sdk"
+                            val providersCfg = apiProvidersConfig.value
+                            if (providersCfg.hasValidHttpsBackend) {
+                                val idToken = runCatching {
+                                    Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
+                                }.getOrNull().orEmpty()
+                                if (idToken.isBlank()) {
+                                    val reason = "Session expired before payment verification could complete. No subscription was activated."
+                                    commerceRepository.markPaymentRecordFailed(
+                                        paymentRecordDocId = event.paymentRecordDocId,
+                                        reason = reason,
+                                        verificationMethod = "server_hmac"
+                                    )
+                                    _errorBanner.value = reason
+                                    _lastPaymentReceipt.value = PaymentCheckoutReceipt(
+                                        success = false,
+                                        subscriptionId = event.subscriptionId,
+                                        paymentId = event.paymentId,
+                                        planId = matchedPlan.id,
+                                        planName = matchedPlan.name,
+                                        baseAmountInr = event.baseAmountInr,
+                                        gstAmountInr = event.gstAmountInr,
+                                        totalAmountInr = event.totalAmountInr,
+                                        queued = event.isQueuedPurchase,
+                                        mode = resolvedMode,
+                                        message = reason
+                                    )
+                                    return@collect
+                                }
+                                val serverVerify = serverAiApiService.verifyRazorpayPayment(
+                                    backendBaseUrl = providersCfg.backendBaseUrl,
+                                    firebaseIdToken = idToken,
+                                    paymentId = event.paymentId,
+                                    orderId = event.orderId,
+                                    signature = event.signature,
+                                    subscriptionId = event.subscriptionId,
+                                    planId = event.planId,
+                                    amountInr = event.totalAmountInr
+                                )
+                                if (serverVerify.isFailure || serverVerify.getOrNull() != true) {
+                                    val reason = serverVerify.exceptionOrNull()?.localizedMessage
+                                        ?: "Razorpay server signature verification was not confirmed. No subscription was activated."
+                                    commerceRepository.markPaymentRecordFailed(
+                                        paymentRecordDocId = event.paymentRecordDocId,
+                                        reason = reason,
+                                        verificationMethod = "server_hmac"
+                                    )
+                                    _errorBanner.value = reason
+                                    _lastPaymentReceipt.value = PaymentCheckoutReceipt(
+                                        success = false,
+                                        subscriptionId = event.subscriptionId,
+                                        paymentId = event.paymentId,
+                                        planId = matchedPlan.id,
+                                        planName = matchedPlan.name,
+                                        baseAmountInr = event.baseAmountInr,
+                                        gstAmountInr = event.gstAmountInr,
+                                        totalAmountInr = event.totalAmountInr,
+                                        queued = event.isQueuedPurchase,
+                                        mode = resolvedMode,
+                                        message = reason
+                                    )
+                                    return@collect
+                                }
+                                verificationMethod = "server_hmac"
+                            }
+
                             val res = commerceRepository.activateOrQueueSubscriptionPlan(
                                 profile = profile,
                                 plan = matchedPlan,
                                 paymentId = event.paymentId,
+                                subscriptionId = event.subscriptionId,
                                 totalPaidInr = event.totalAmountInr,
                                 referralConfig = referralConfig.value
                             )
                             res.onSuccess { (_, wasQueued) ->
-                                _toastMessage.value = if (wasQueued) {
-                                    "${matchedPlan.name} queued! It will start automatically when your active Ad-Free plan ends."
+                                commerceRepository.finalizePaymentRecordSuccess(
+                                    paymentRecordDocId = event.paymentRecordDocId,
+                                    paymentId = event.paymentId,
+                                    orderId = event.orderId,
+                                    signature = event.signature,
+                                    queued = wasQueued,
+                                    verificationMethod = verificationMethod,
+                                    fallbackProfile = profile,
+                                    fallbackPlan = matchedPlan,
+                                    fallbackSubscriptionId = event.subscriptionId,
+                                    fallbackBaseAmountInr = event.baseAmountInr,
+                                    fallbackGstAmountInr = event.gstAmountInr,
+                                    fallbackTotalInr = event.totalAmountInr,
+                                    fallbackMode = resolvedMode
+                                )
+                                val msg = if (wasQueued) {
+                                    "${matchedPlan.name} (${event.subscriptionId}) queued! Auto-activates next."
                                 } else {
-                                    "${matchedPlan.name} activated — 100% Ad-Free Unlimited SEO unlocked!"
+                                    "${matchedPlan.name} (${event.subscriptionId}) activated — 100% Ad-Free unlocked!"
                                 }
+                                _toastMessage.value = msg
+                                _lastPaymentReceipt.value = PaymentCheckoutReceipt(
+                                    success = true,
+                                    subscriptionId = event.subscriptionId,
+                                    paymentId = event.paymentId,
+                                    planId = matchedPlan.id,
+                                    planName = matchedPlan.name,
+                                    baseAmountInr = event.baseAmountInr,
+                                    gstAmountInr = event.gstAmountInr,
+                                    totalAmountInr = event.totalAmountInr,
+                                    queued = wasQueued,
+                                    mode = resolvedMode,
+                                    message = msg
+                                )
                             }.onFailure { err ->
-                                _errorBanner.value = "Payment received (${event.paymentId}), but activation failed: ${err.localizedMessage}. Tap Report Pending Subscription below."
+                                val failMsg = "Payment received (${event.paymentId} • ${event.subscriptionId}), but activation failed: ${err.localizedMessage}. Tap Report Pending Subscription below."
+                                _errorBanner.value = failMsg
+                                _lastPaymentReceipt.value = PaymentCheckoutReceipt(
+                                    success = false,
+                                    subscriptionId = event.subscriptionId,
+                                    paymentId = event.paymentId,
+                                    planId = matchedPlan.id,
+                                    planName = matchedPlan.name,
+                                    baseAmountInr = event.baseAmountInr,
+                                    gstAmountInr = event.gstAmountInr,
+                                    totalAmountInr = event.totalAmountInr,
+                                    queued = event.isQueuedPurchase,
+                                    mode = resolvedMode,
+                                    message = failMsg
+                                )
                             }
                         } finally {
                             _isProcessingCommerce.value = false
@@ -399,11 +598,49 @@ class MinesafMainViewModel(
                     }
 
                     is RazorpayCheckoutEvent.Failure -> {
-                        _errorBanner.value = "Payment not completed: ${event.message}. If money was deducted, submit a Pending Subscription Report."
+                        val resolvedMode = plansConfig.value.effectiveMode
+                        val note = if (event.isCancelled) {
+                            if (event.message.contains("cancel", ignoreCase = true)) {
+                                event.message
+                            } else {
+                                "Cancelled by user: ${event.message}"
+                            }
+                        } else {
+                            event.message
+                        }
+                        if (event.paymentRecordDocId.isNotBlank()) {
+                            commerceRepository.markPaymentRecordFailed(
+                                paymentRecordDocId = event.paymentRecordDocId,
+                                reason = note
+                            )
+                        }
+                        val prefix = if (event.isCancelled) "Payment cancelled" else "Payment not completed"
+                        val failText = "$prefix (${event.subscriptionId.ifBlank { "checkout" }}): ${event.message}"
+                        _errorBanner.value = failText
+                        if (event.subscriptionId.isNotBlank()) {
+                            _lastPaymentReceipt.value = PaymentCheckoutReceipt(
+                                success = false,
+                                subscriptionId = event.subscriptionId,
+                                paymentId = "",
+                                planId = event.planId,
+                                planName = event.planName,
+                                baseAmountInr = event.baseAmountInr,
+                                gstAmountInr = event.gstAmountInr,
+                                totalAmountInr = event.totalAmountInr,
+                                queued = event.isQueuedPurchase,
+                                mode = resolvedMode,
+                                message = event.message,
+                                cancelled = event.isCancelled
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    fun dismissPaymentReceipt() {
+        _lastPaymentReceipt.value = null
     }
 
     private fun evaluatePromoPopup() {
@@ -430,11 +667,11 @@ class MinesafMainViewModel(
         _toastMessage.value = msg
     }
 
-    // --- Subscriptions (+ GST), Razorpay Checkout, Queueing & Pending Reports ---
+    // --- Subscriptions (+ GST), In-App Razorpay SDK Checkout, Payment Ledger & Pending Reports ---
     fun launchPlanCheckout(activity: Activity?, plan: SubscriptionPlanConfig) {
         val act = activity
         if (act == null) {
-            _errorBanner.value = "Unable to open Razorpay checkout right now."
+            _errorBanner.value = "Unable to open in-app Razorpay checkout right now."
             return
         }
         val profile = _userProfile.value
@@ -443,48 +680,183 @@ class MinesafMainViewModel(
             return
         }
         val cfg = plansConfig.value
-        val gstAmount = plan.gstAmountInr(cfg.gstPercent)
-        val totalPayable = plan.totalWithGstInr(cfg.gstPercent)
-        val isQueued = profile.hasActivePaidPlan()
-
-        if (cfg.useRedirectCheckout) {
-            val redirectRes = RazorpayCheckoutBridge.launchRedirectCheckout(
-                activity = act,
-                checkoutBaseUrl = cfg.razorpayCheckoutUrl,
-                razorpayKeyId = cfg.razorpayKeyId,
-                razorpayMode = cfg.razorpayMode,
-                userId = profile.userId,
-                userEmail = profile.email,
-                userName = profile.fullName,
-                planId = plan.id,
-                planName = plan.name,
-                baseAmountInr = plan.priceInr,
-                gstAmountInr = gstAmount,
-                totalAmountInr = totalPayable,
-                isQueuedPurchase = isQueued
-            )
-            redirectRes.onSuccess {
-                _toastMessage.value = "Opening Razorpay checkout page. If activation is delayed after payment, tap Report Pending Subscription."
-            }.onFailure { err ->
-                _errorBanner.value = err.localizedMessage ?: "Razorpay redirect checkout could not be opened."
-            }
+        if (!cfg.razorpayEnabled) {
+            _errorBanner.value = "Subscriptions checkout is temporarily paused by Admin."
             return
         }
+        if (!cfg.hasValidRazorpayKey) {
+            _errorBanner.value = "Razorpay API Key ID is not configured yet. Connect your Razorpay Key ID & Secret in the Admin Panel first."
+            return
+        }
+        val effectiveGst = cfg.effectiveGstPercent
+        var resolvedBase = plan.priceInr
+        var resolvedGst = plan.gstAmountInr(effectiveGst)
+        var resolvedTotal = plan.totalWithGstInr(effectiveGst)
+        val isQueued = profile.hasActivePaidPlan()
+        val providersCfg = apiProvidersConfig.value
 
-        val launchRes = RazorpayCheckoutBridge.launchSubscriptionCheckout(
-            activity = act,
-            razorpayKeyId = cfg.razorpayKeyId,
-            planId = plan.id,
-            planName = plan.name,
-            baseAmountInr = plan.priceInr,
-            gstAmountInr = gstAmount,
-            totalAmountInr = totalPayable,
-            userEmail = profile.email,
-            userName = profile.fullName,
-            isQueuedPurchase = isQueued
-        )
-        launchRes.onFailure { err ->
-            _errorBanner.value = err.localizedMessage ?: "Razorpay checkout could not be launched."
+        viewModelScope.launch {
+            _isProcessingCommerce.value = true
+            _errorBanner.value = null
+            _checkoutStatusLabel.value = "Preparing secure Razorpay checkout..."
+            try {
+                val subId = DeviceUtils.generateSubscriptionId()
+                var effectiveKeyId = RazorpayCheckoutBridge.sanitizeKeyId(cfg.razorpayKeyId)
+                var effectiveMode = RazorpayCheckoutBridge.resolveModeForKey(effectiveKeyId, cfg.effectiveMode)
+                var razorpayOrderId = ""
+                var preCreatedDocId = ""
+
+                // 1. If Server Backend URL is configured, create an official Razorpay Order using Key ID + Key Secret
+                if (providersCfg.hasValidHttpsBackend) {
+                    _checkoutStatusLabel.value = "Creating secure Razorpay Order..."
+                    val idToken = runCatching {
+                        Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
+                    }.getOrNull().orEmpty()
+                    if (idToken.isBlank()) {
+                        val msg = "Session expired. Please sign in again to initiate checkout."
+                        _errorBanner.value = msg
+                        return@launch
+                    }
+                    val orderRes = serverAiApiService.createRazorpayOrder(
+                        backendBaseUrl = providersCfg.backendBaseUrl,
+                        firebaseIdToken = idToken,
+                        planId = plan.id,
+                        subscriptionId = subId,
+                        amountInr = resolvedTotal
+                    )
+                    if (orderRes.isFailure) {
+                        val errMsg = orderRes.exceptionOrNull()?.localizedMessage
+                            ?: "Could not create Razorpay Order from server backend."
+                        commerceRepository.createInitiatedPaymentRecord(
+                            profile = profile,
+                            subscriptionId = subId,
+                            plan = plan,
+                            baseAmountInr = resolvedBase,
+                            gstAmountInr = resolvedGst,
+                            totalPaidInr = resolvedTotal,
+                            mode = effectiveMode,
+                            verificationMethod = "razorpay_sdk",
+                            queued = isQueued,
+                            initialStatus = "failed",
+                            adminNote = errMsg
+                        )
+                        _errorBanner.value = errMsg
+                        _lastPaymentReceipt.value = PaymentCheckoutReceipt(
+                            success = false,
+                            subscriptionId = subId,
+                            paymentId = "",
+                            planId = plan.id,
+                            planName = plan.name,
+                            baseAmountInr = resolvedBase,
+                            gstAmountInr = resolvedGst,
+                            totalAmountInr = resolvedTotal,
+                            queued = isQueued,
+                            mode = effectiveMode,
+                            message = errMsg
+                        )
+                        return@launch
+                    }
+                    val order = orderRes.getOrThrow()
+                    razorpayOrderId = order.orderId
+                    if (order.keyId.isNotBlank()) {
+                        effectiveKeyId = RazorpayCheckoutBridge.sanitizeKeyId(order.keyId)
+                        effectiveMode = RazorpayCheckoutBridge.resolveModeForKey(effectiveKeyId, order.mode)
+                    }
+                    if (order.amountInr >= 1) {
+                        resolvedTotal = order.amountInr
+                        resolvedBase = order.baseAmountInr
+                        resolvedGst = order.gstAmountInr
+                    }
+                    preCreatedDocId = order.paymentRecordDocId
+                }
+
+                // 2. Preflight verify Razorpay Key ID (+ Order ID) without false-blocking valid keys
+                _checkoutStatusLabel.value = "Verifying Razorpay gateway connection..."
+                val preflight = RazorpayCheckoutBridge.preflightCheck(
+                    keyId = effectiveKeyId,
+                    amountPaise = resolvedTotal.toLong() * 100L,
+                    orderId = razorpayOrderId
+                )
+                if (!preflight.ok) {
+                    if (preCreatedDocId.isNotBlank()) {
+                        commerceRepository.markPaymentRecordFailed(preCreatedDocId, preflight.errorMessage)
+                    } else {
+                        commerceRepository.createInitiatedPaymentRecord(
+                            profile = profile,
+                            subscriptionId = subId,
+                            plan = plan,
+                            baseAmountInr = resolvedBase,
+                            gstAmountInr = resolvedGst,
+                            totalPaidInr = resolvedTotal,
+                            mode = effectiveMode,
+                            verificationMethod = "razorpay_sdk",
+                            queued = isQueued,
+                            initialStatus = "failed",
+                            orderId = razorpayOrderId,
+                            adminNote = preflight.errorMessage
+                        )
+                    }
+                    _errorBanner.value = preflight.errorMessage
+                    _lastPaymentReceipt.value = PaymentCheckoutReceipt(
+                        success = false,
+                        subscriptionId = subId,
+                        paymentId = "",
+                        planId = plan.id,
+                        planName = plan.name,
+                        baseAmountInr = resolvedBase,
+                        gstAmountInr = resolvedGst,
+                        totalAmountInr = resolvedTotal,
+                        queued = isQueued,
+                        mode = effectiveMode,
+                        message = preflight.errorMessage
+                    )
+                    return@launch
+                }
+
+                // 3. Record initiated ledger entry (or reuse server-created record docId)
+                val recDocId = if (preCreatedDocId.isNotBlank()) {
+                    preCreatedDocId
+                } else {
+                    commerceRepository.createInitiatedPaymentRecord(
+                        profile = profile,
+                        subscriptionId = subId,
+                        plan = plan,
+                        baseAmountInr = resolvedBase,
+                        gstAmountInr = resolvedGst,
+                        totalPaidInr = resolvedTotal,
+                        mode = effectiveMode,
+                        verificationMethod = "razorpay_sdk",
+                        queued = isQueued,
+                        initialStatus = "initiated",
+                        orderId = razorpayOrderId
+                    ).getOrNull().orEmpty()
+                }
+
+                _checkoutStatusLabel.value = "Launching in-app Razorpay Checkout..."
+                val launchRes = RazorpayCheckoutBridge.launchSubscriptionCheckout(
+                    activity = act,
+                    razorpayKeyId = effectiveKeyId,
+                    subscriptionId = subId,
+                    paymentRecordDocId = recDocId,
+                    planId = plan.id,
+                    planName = plan.name,
+                    baseAmountInr = resolvedBase,
+                    gstAmountInr = resolvedGst,
+                    totalAmountInr = resolvedTotal,
+                    userEmail = profile.email,
+                    userName = profile.fullName,
+                    isQueuedPurchase = isQueued,
+                    razorpayOrderId = razorpayOrderId
+                )
+                launchRes.onFailure { err ->
+                    val msg = err.localizedMessage ?: "Razorpay checkout could not be launched."
+                    if (recDocId.isNotBlank()) commerceRepository.markPaymentRecordFailed(recDocId, msg)
+                    _errorBanner.value = msg
+                }
+            } finally {
+                _checkoutStatusLabel.value = null
+                _isProcessingCommerce.value = false
+            }
         }
     }
 
@@ -493,6 +865,7 @@ class MinesafMainViewModel(
         amountPaidInr: Int,
         paymentReference: String,
         issueNote: String,
+        subscriptionId: String = "",
         onSuccess: () -> Unit = {}
     ) {
         val profile = _userProfile.value ?: return
@@ -505,7 +878,8 @@ class MinesafMainViewModel(
                     plan = plan,
                     amountPaidInr = amountPaidInr,
                     paymentReference = paymentReference,
-                    issueNote = issueNote
+                    issueNote = issueNote,
+                    subscriptionId = subscriptionId
                 ).onSuccess {
                     _toastMessage.value = "Pending subscription report sent to Admin for verification."
                     onSuccess()
@@ -606,20 +980,15 @@ class MinesafMainViewModel(
                     it.copy(currentStep = StudioWizardStep.PLATFORM_ENGINE, highestUnlockedStep = nextUnlocked)
                 }
             }
-            StudioWizardStep.PLATFORM_ENGINE -> {
+            StudioWizardStep.PLATFORM_ENGINE,
+            StudioWizardStep.OUTPUTS -> {
                 val chosenEngine = currentSelectedEngine()
                 if (!chosenEngine.enabled) {
                     _errorBanner.value = "No AI model is currently enabled. Contact Admin or check back soon."
                     return
                 }
-                val nextUnlocked = if (state.highestUnlockedStep.stepIndex < StudioWizardStep.OUTPUTS.stepIndex) {
-                    StudioWizardStep.OUTPUTS
-                } else state.highestUnlockedStep
-                _studioState.update {
-                    it.copy(currentStep = StudioWizardStep.OUTPUTS, highestUnlockedStep = nextUnlocked)
-                }
+                generateAssets()
             }
-            StudioWizardStep.OUTPUTS -> generateAssets()
             StudioWizardStep.RESULTS -> Unit
         }
     }
@@ -629,23 +998,30 @@ class MinesafMainViewModel(
         _errorBanner.value = null
         val previous = when (state.currentStep) {
             StudioWizardStep.SCRIPT -> StudioWizardStep.SCRIPT
-            StudioWizardStep.PLATFORM_ENGINE -> StudioWizardStep.SCRIPT
-            StudioWizardStep.OUTPUTS -> StudioWizardStep.PLATFORM_ENGINE
-            StudioWizardStep.RESULTS -> StudioWizardStep.OUTPUTS
+            StudioWizardStep.PLATFORM_ENGINE,
+            StudioWizardStep.OUTPUTS -> StudioWizardStep.SCRIPT
+            StudioWizardStep.RESULTS -> StudioWizardStep.PLATFORM_ENGINE
         }
         _studioState.update { it.copy(currentStep = previous) }
     }
 
     fun jumpToWizardStep(step: StudioWizardStep) {
         val state = _studioState.value
-        if (step == state.currentStep) return
-        val canJump = step.stepIndex <= state.highestUnlockedStep.stepIndex &&
-            (step != StudioWizardStep.RESULTS || state.result != null || state.isGenerating)
+        val normalizedStep = if (step == StudioWizardStep.OUTPUTS) StudioWizardStep.PLATFORM_ENGINE else step
+        if (normalizedStep == state.currentStep) return
+        val canJump = normalizedStep == StudioWizardStep.SCRIPT ||
+            (normalizedStep == StudioWizardStep.PLATFORM_ENGINE && state.scriptText.trim().length >= 10) ||
+            (normalizedStep == StudioWizardStep.RESULTS && (state.result != null || state.isGenerating))
         if (canJump) {
             _errorBanner.value = null
-            _studioState.update { it.copy(currentStep = step) }
-        } else if (step == StudioWizardStep.PLATFORM_ENGINE && state.scriptText.trim().length < 10) {
-            _errorBanner.value = "Complete Step 1 (Script Intake) and tap Continue first."
+            _studioState.update {
+                it.copy(
+                    currentStep = normalizedStep,
+                    highestUnlockedStep = if (normalizedStep.stepIndex > it.highestUnlockedStep.stepIndex) normalizedStep else it.highestUnlockedStep
+                )
+            }
+        } else if (normalizedStep == StudioWizardStep.PLATFORM_ENGINE && state.scriptText.trim().length < 10) {
+            _errorBanner.value = "Add at least 10 characters of script or extract from a link/video first."
         }
     }
 
@@ -707,9 +1083,17 @@ class MinesafMainViewModel(
         return all.firstOrNull { it.enabled } ?: exact ?: all.first()
     }
 
+    fun setHashtagCount(count: Int) {
+        userModifiedHashtags = true
+        val ctrl = studioControls.value
+        val clamped = count.coerceIn(ctrl.safeMinHashtags, ctrl.safeMaxHashtags)
+        _studioState.update { it.copy(hashtagCount = clamped) }
+    }
+
     fun extractFromVideoLink() {
         val currentProviders = apiProvidersConfig.value
-        if (!currentProviders.pasteLinkEnabled) {
+        val ctrl = studioControls.value
+        if (!ctrl.pasteLinkEnabled || !currentProviders.pasteLinkEnabled) {
             _studioState.update {
                 it.copy(
                     linkExtractFailed = true,
@@ -743,9 +1127,9 @@ class MinesafMainViewModel(
                     _studioState.update { state ->
                         val combined = if (state.scriptText.isBlank()) extracted else "${state.scriptText}\n\n$extracted"
                         state.copy(
-                            scriptText = combined,
+                            scriptText = combined.take(5000),
                             linkExtractFailed = false,
-                            linkExtractFeedback = "Script extracted into editor — ready for local SEO generation."
+                            linkExtractFeedback = "Script extracted into editor — ready for SEO setup."
                         )
                     }
                     _toastMessage.value = "Script extracted into editor."
@@ -763,6 +1147,10 @@ class MinesafMainViewModel(
     }
 
     fun extractSpokenScriptFromVideo(uri: Uri) {
+        if (!studioControls.value.uploadVideoEnabled) {
+            _errorBanner.value = "Upload Video script extraction is currently disabled by Admin."
+            return
+        }
         viewModelScope.launch {
             _studioState.update { it.copy(isExtractingVideo = true, videoExtractProgress = 0.08f) }
             _errorBanner.value = null
@@ -776,7 +1164,7 @@ class MinesafMainViewModel(
                     apiProvidersConfig = apiProvidersConfig.value
                 )
                 res.onSuccess { transcript ->
-                    _studioState.update { it.copy(scriptText = transcript) }
+                    _studioState.update { it.copy(scriptText = transcript.take(5000)) }
                     _toastMessage.value = "Spoken script extracted (temporary clip discarded)."
                 }.onFailure { err ->
                     _errorBanner.value = err.localizedMessage ?: "Could not transcribe video."
@@ -801,18 +1189,39 @@ class MinesafMainViewModel(
             _errorBanner.value = "Loading creator profile... please try again."
             return
         }
+        val ctrl = studioControls.value
+        if (ctrl.maintenanceMode && !_adminState.value.isAdmin) {
+            _errorBanner.value = ctrl.maintenanceMessage
+            return
+        }
+        if (ctrl.dailyLimitEnabled) {
+            val todayStart = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            val todayRuns = creditLogs.value.count {
+                it.type == "usage" && ((it.createdAt?.toDate()?.time ?: 0L) >= todayStart)
+            }
+            val cap = if (profile.hasActivePaidPlan()) ctrl.dailyPaidLimit else ctrl.dailyFreeLimit
+            if (todayRuns >= cap) {
+                _errorBanner.value = "Daily SEO generation limit reached ($todayRuns/$cap today). Resets at 12:00 AM or upgrade plan."
+                return
+            }
+        }
         if (state.scriptText.trim().length < 10) {
             _errorBanner.value = "Enter at least a short script or topic (10+ characters) before generating."
             return
         }
 
-        val wantTitle = overrideTitle ?: state.toggleTitle
-        val wantDesc = overrideDescription ?: state.toggleDescription
-        val wantHashtags = overrideHashtags ?: state.toggleHashtags
-        val wantKeywords = overrideKeywords ?: state.toggleKeywords
+        val wantTitle = (overrideTitle ?: state.toggleTitle) && ctrl.allowTitleOutput
+        val wantDesc = (overrideDescription ?: state.toggleDescription) && ctrl.allowDescriptionOutput
+        val wantHashtags = (overrideHashtags ?: state.toggleHashtags) && ctrl.allowHashtagsOutput
+        val wantKeywords = (overrideKeywords ?: state.toggleKeywords) && ctrl.allowKeywordsOutput
 
         if (!wantTitle && !wantDesc && !wantHashtags && !wantKeywords) {
-            _errorBanner.value = "Select at least one output (Title, Description, Hashtags, or Keywords)."
+            _errorBanner.value = "Select at least one enabled SEO output (Title, Description, Hashtags, or Keywords)."
             return
         }
 
@@ -821,6 +1230,7 @@ class MinesafMainViewModel(
             _errorBanner.value = "${engine.displayName} is currently disabled by Admin. Please select an active model."
             return
         }
+        val clampedHashtags = state.hashtagCount.coerceIn(ctrl.safeMinHashtags, ctrl.safeMaxHashtags)
 
         viewModelScope.launch {
             val hadExistingResult = state.result != null
@@ -859,14 +1269,14 @@ class MinesafMainViewModel(
                     includeTitle = wantTitle,
                     includeDescription = wantDesc,
                     includeHashtags = wantHashtags,
-                    hashtagCount = state.hashtagCount,
+                    hashtagCount = clampedHashtags,
                     includeKeywords = wantKeywords,
                     brandContext = brandContext,
                     apiProvidersConfig = apiProvidersConfig.value
                 ).getOrElse { err ->
                     _errorBanner.value = err.localizedMessage ?: "SEO generation failed."
                     if (!hadExistingResult) {
-                        _studioState.update { it.copy(currentStep = StudioWizardStep.OUTPUTS) }
+                        _studioState.update { it.copy(currentStep = StudioWizardStep.PLATFORM_ENGINE) }
                     }
                     return@launch
                 }
@@ -901,9 +1311,9 @@ class MinesafMainViewModel(
                     fromUser = false,
                     target = defaultTarget,
                     text = if (nextVersion == 1) {
-                        "Your ${state.selectedPlatform.label} SEO pack is ready via ${engine.displayName}! Ask below to refine your Title, Description, Hashtags, or Keywords."
+                        "Your ${state.selectedPlatform.label} SEO pack is ready via ${engine.displayName}! Pick any tab above or tap a quick action below to refine your Title, Desc, Tags, Keys, or Script."
                     } else {
-                        "Updated to v$nextVersion via $actionLabel. Refine any SEO section below."
+                        "Updated to v$nextVersion via $actionLabel. Pick a scope tab below to refine or audit."
                     }
                 )
 
@@ -912,8 +1322,9 @@ class MinesafMainViewModel(
                         currentStep = StudioWizardStep.RESULTS,
                         highestUnlockedStep = StudioWizardStep.RESULTS,
                         result = mergedResult,
+                        activeResultTab = defaultTarget,
                         chatTarget = defaultTarget,
-                        chatExpanded = true,
+                        chatExpanded = false,
                         chatMessages = current.chatMessages + welcomeBotMsg
                     )
                 }
@@ -925,7 +1336,7 @@ class MinesafMainViewModel(
                 Log.e(TAG, "SEO generation failed", e)
                 _errorBanner.value = e.localizedMessage ?: "Generation failed."
                 if (!hadExistingResult) {
-                    _studioState.update { it.copy(currentStep = StudioWizardStep.OUTPUTS) }
+                    _studioState.update { it.copy(currentStep = StudioWizardStep.PLATFORM_ENGINE) }
                 }
             } finally {
                 _studioState.update { it.copy(isGenerating = false, generationStageLabel = "") }
@@ -1021,8 +1432,34 @@ class MinesafMainViewModel(
         viewModelScope.launch { saveResultToLocalAndCloud(updated, _studioState.value, "Removed Keyword") }
     }
 
-    // --- Interactive Local SEO Refinement Bar ---
-    fun sendChatEditCommand(customPrompt: String? = null) {
+    fun setActiveResultTab(tab: EditTarget) {
+        if (tab == EditTarget.SCRIPT) return
+        _studioState.update {
+            it.copy(
+                activeResultTab = tab,
+                chatTarget = tab
+            )
+        }
+    }
+
+    fun openRefineChatSheet() {
+        _studioState.update { state ->
+            state.copy(
+                chatExpanded = true,
+                chatTarget = state.activeResultTab.takeIf { it != EditTarget.SCRIPT } ?: EditTarget.TITLE
+            )
+        }
+    }
+
+    fun closeRefineChatSheet() {
+        _studioState.update { it.copy(chatExpanded = false) }
+    }
+
+    // --- Interactive Refine with AI Bottom-Sheet Chat Drawer ---
+    fun sendChatEditCommand(
+        customPrompt: String? = null,
+        overrideTarget: EditTarget? = null
+    ) {
         val state = _studioState.value
         val prompt = (customPrompt ?: state.chatPrompt).trim()
         if (prompt.isBlank()) return
@@ -1033,17 +1470,19 @@ class MinesafMainViewModel(
             _errorBanner.value = "${engine.displayName} is currently disabled by Admin."
             return
         }
-        val target = state.chatTarget
+        val target = overrideTarget ?: state.chatTarget
 
         val userMsg = ChatEditMessage(
             id = UUID.randomUUID().toString(),
             fromUser = true,
             target = target,
-            text = prompt
+            text = prompt,
+            sourceInstruction = prompt
         )
         _studioState.update {
             it.copy(
-                chatPrompt = "",
+                chatTarget = target,
+                chatPrompt = if (customPrompt == null) "" else it.chatPrompt,
                 chatExpanded = true,
                 isChatProcessing = true,
                 chatMessages = it.chatMessages + userMsg
@@ -1070,6 +1509,7 @@ class MinesafMainViewModel(
                     EditTarget.DESCRIPTION -> currentResult.description
                     EditTarget.HASHTAGS -> currentResult.hashtags.joinToString(" ")
                     EditTarget.KEYWORDS -> currentResult.keywords.joinToString(", ")
+                    EditTarget.SCRIPT -> state.scriptText
                 }
 
                 val editRes = aiRepository.editTextAssetWithChat(
@@ -1086,28 +1526,20 @@ class MinesafMainViewModel(
                     apiProvidersConfig = apiProvidersConfig.value
                 )
 
-                editRes.onSuccess { (reply, items) ->
-                    val updated = when (target) {
-                        EditTarget.TITLE -> currentResult.copy(
-                            titles = items.ifEmpty { currentResult.titles },
-                            versionNumber = currentResult.versionNumber + 1
-                        )
-                        EditTarget.DESCRIPTION -> currentResult.copy(
-                            description = items.firstOrNull().orEmpty().ifBlank { currentResult.description },
-                            versionNumber = currentResult.versionNumber + 1
-                        )
-                        EditTarget.HASHTAGS -> currentResult.copy(
-                            hashtags = items.map { if (it.startsWith("#")) it else "#$it" }.ifEmpty { currentResult.hashtags },
-                            versionNumber = currentResult.versionNumber + 1
-                        )
-                        EditTarget.KEYWORDS -> currentResult.copy(
-                            keywords = items.ifEmpty { currentResult.keywords },
-                            versionNumber = currentResult.versionNumber + 1
-                        )
-                    }
-                    _studioState.update { it.copy(result = updated) }
-                    saveResultToLocalAndCloud(updated, _studioState.value, "Refined ${target.label}: ${prompt.take(40)}")
-                    appendChatReply(target, reply)
+                editRes.onSuccess { resp ->
+                    val botMsg = ChatEditMessage(
+                        id = UUID.randomUUID().toString(),
+                        fromUser = false,
+                        target = target,
+                        text = resp.reply,
+                        previewHeadline = resp.previewHeadline,
+                        previewBody = resp.previewBody,
+                        proposedItems = resp.proposedItems,
+                        applyKind = resp.applyKind,
+                        sourceInstruction = prompt,
+                        applied = false
+                    )
+                    _studioState.update { it.copy(chatMessages = it.chatMessages + botMsg) }
                 }.onFailure { err ->
                     val msg = err.localizedMessage ?: "Refinement failed."
                     appendChatReply(target, "Error: $msg")
@@ -1117,6 +1549,120 @@ class MinesafMainViewModel(
                 _studioState.update { it.copy(isChatProcessing = false) }
             }
         }
+    }
+
+    fun applyChatProposal(messageId: String) {
+        val state = _studioState.value
+        val msg = state.chatMessages.firstOrNull { it.id == messageId } ?: return
+        if (msg.proposedItems.isEmpty()) return
+
+        val engine = currentSelectedEngine()
+        val currentResult = state.result ?: StudioGenerationResult(
+            projectId = "proj_${UUID.randomUUID().toString().take(10)}",
+            outputLanguage = state.outputLanguage,
+            aiEngineName = engine.displayName
+        )
+
+        var updatedScript = state.scriptText
+        var updatedResult = currentResult
+        var resultChanged = false
+        var appliedLabel = msg.target.label
+
+        when {
+            msg.applyKind == "update_script" -> {
+                val revised = msg.proposedItems.firstOrNull().orEmpty().trim()
+                if (revised.isNotBlank()) {
+                    updatedScript = revised.take(5000)
+                }
+                appliedLabel = "Script"
+            }
+            msg.applyKind == "merge_keywords" -> {
+                val merged = (msg.proposedItems + currentResult.keywords)
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinctBy { it.lowercase() }
+                    .let { candidates ->
+                        val fitted = mutableListOf<String>()
+                        var chars = 0
+                        for (kw in candidates) {
+                            val nextChars = if (fitted.isEmpty()) kw.length else chars + 2 + kw.length
+                            if (nextChars <= 500) {
+                                fitted.add(kw)
+                                chars = nextChars
+                            }
+                        }
+                        fitted.ifEmpty { candidates.take(10) }
+                    }
+                updatedResult = currentResult.copy(
+                    keywords = merged,
+                    versionNumber = currentResult.versionNumber + 1
+                )
+                resultChanged = true
+                appliedLabel = "Keywords"
+            }
+            else -> {
+                updatedResult = when (msg.target) {
+                    EditTarget.TITLE -> currentResult.copy(
+                        titles = msg.proposedItems.ifEmpty { currentResult.titles },
+                        versionNumber = currentResult.versionNumber + 1
+                    )
+                    EditTarget.DESCRIPTION -> currentResult.copy(
+                        description = msg.proposedItems.firstOrNull().orEmpty().ifBlank { currentResult.description },
+                        versionNumber = currentResult.versionNumber + 1
+                    )
+                    EditTarget.HASHTAGS -> currentResult.copy(
+                        hashtags = msg.proposedItems.map { if (it.startsWith("#")) it else "#$it" }.ifEmpty { currentResult.hashtags },
+                        versionNumber = currentResult.versionNumber + 1
+                    )
+                    EditTarget.KEYWORDS -> currentResult.copy(
+                        keywords = msg.proposedItems.ifEmpty { currentResult.keywords },
+                        versionNumber = currentResult.versionNumber + 1
+                    )
+                    EditTarget.SCRIPT -> {
+                        val revised = msg.proposedItems.firstOrNull().orEmpty().trim()
+                        if (revised.isNotBlank()) updatedScript = revised.take(5000)
+                        currentResult
+                    }
+                }
+                resultChanged = msg.target != EditTarget.SCRIPT
+            }
+        }
+
+        val updatedMessages = state.chatMessages.map { entry ->
+            if (entry.id == messageId) entry.copy(applied = true) else entry
+        }
+        val nextActiveTab = if (msg.applyKind == "merge_keywords") {
+            EditTarget.KEYWORDS
+        } else if (msg.target != EditTarget.SCRIPT) {
+            msg.target
+        } else {
+            state.activeResultTab
+        }
+
+        _studioState.update {
+            it.copy(
+                scriptText = updatedScript,
+                result = updatedResult,
+                activeResultTab = nextActiveTab,
+                chatMessages = updatedMessages
+            )
+        }
+
+        if (resultChanged) {
+            viewModelScope.launch {
+                saveResultToLocalAndCloud(
+                    updatedResult,
+                    _studioState.value,
+                    "Applied AI ${msg.target.label} edit"
+                )
+            }
+        }
+        _toastMessage.value = "Applied to $appliedLabel."
+    }
+
+    fun retryChatMessage(message: ChatEditMessage) {
+        val retryPrompt = message.sourceInstruction.ifBlank { "Improve ${message.target.label}" }
+        sendChatEditCommand(customPrompt = retryPrompt, overrideTarget = message.target)
     }
 
     private fun appendChatReply(target: EditTarget, text: String) {
@@ -1266,6 +1812,16 @@ class MinesafMainViewModel(
 
     fun openProjectInStudio(project: ProjectEntity) {
         val platform = PlatformPreset.entries.firstOrNull { it.label == project.platform } ?: PlatformPreset.YOUTUBE_LONG
+        val loadedTitles = parseStringList(project.titlesJson)
+        val loadedDesc = project.descriptionText
+        val loadedHashtags = parseStringList(project.hashtagsJson)
+        val loadedKeywords = parseStringList(project.keywordsJson)
+        val defaultTarget = when {
+            loadedTitles.isNotEmpty() -> EditTarget.TITLE
+            loadedDesc.isNotBlank() -> EditTarget.DESCRIPTION
+            loadedHashtags.isNotEmpty() -> EditTarget.HASHTAGS
+            else -> EditTarget.KEYWORDS
+        }
         _studioState.update {
             it.copy(
                 currentStep = StudioWizardStep.RESULTS,
@@ -1274,23 +1830,24 @@ class MinesafMainViewModel(
                 selectedPlatform = platform,
                 inputLanguage = project.inputLanguage,
                 outputLanguage = project.outputLanguage,
-                chatTarget = EditTarget.TITLE,
-                chatExpanded = true,
+                activeResultTab = defaultTarget,
+                chatTarget = defaultTarget,
+                chatExpanded = false,
                 chatMessages = listOf(
                     ChatEditMessage(
                         id = UUID.randomUUID().toString(),
                         fromUser = false,
-                        target = EditTarget.TITLE,
-                        text = "Loaded '${project.projectTitle}'. Refine Title, Description, Hashtags, or Keywords below."
+                        target = defaultTarget,
+                        text = "Loaded '${project.projectTitle}'. Switch tabs above or tap a quick action below to refine Title, Desc, Tags, Keys, or Script."
                     )
                 ),
                 result = StudioGenerationResult(
                     projectId = project.id,
-                    titles = parseStringList(project.titlesJson),
+                    titles = loadedTitles,
                     favoriteTitleIndex = project.favoriteTitleIndex,
-                    description = project.descriptionText,
-                    hashtags = parseStringList(project.hashtagsJson),
-                    keywords = parseStringList(project.keywordsJson),
+                    description = loadedDesc,
+                    hashtags = loadedHashtags,
+                    keywords = loadedKeywords,
                     qualityAlignmentScore = project.qualityScore,
                     seoSyncNote = project.qualityNote,
                     outputLanguage = project.outputLanguage,
@@ -1495,6 +2052,64 @@ class MinesafMainViewModel(
 
     fun setSmartRetryEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.setSmartRetryEnabled(enabled) }
+    }
+
+    fun deleteCreditLogItem(log: CreditLog) {
+        val logId = log.id.trim()
+        if (logId.isBlank()) return
+        _pendingDeletedCreditLogIds.update { it + logId }
+        viewModelScope.launch {
+            firestoreRepository.deleteCreditLog(currentUserId, logId)
+                .onSuccess {
+                    _toastMessage.value = "Activity entry removed."
+                }
+                .onFailure { err ->
+                    _pendingDeletedCreditLogIds.update { it - logId }
+                    _errorBanner.value = err.localizedMessage ?: "Failed to delete activity entry."
+                }
+        }
+    }
+
+    fun clearAllCreditLogs() {
+        val idsToHide = creditLogs.value.mapNotNull { it.id.trim().takeIf(String::isNotBlank) }.toSet()
+        if (idsToHide.isNotEmpty()) {
+            _pendingDeletedCreditLogIds.update { it + idsToHide }
+        }
+        viewModelScope.launch {
+            firestoreRepository.clearAllCreditLogs(currentUserId)
+                .onSuccess {
+                    _toastMessage.value = "30-day activity history cleared."
+                }
+                .onFailure { err ->
+                    if (idsToHide.isNotEmpty()) {
+                        _pendingDeletedCreditLogIds.update { it - idsToHide }
+                    }
+                    _errorBanner.value = err.localizedMessage ?: "Failed to clear activity history."
+                }
+        }
+    }
+
+    fun paymentRecordHistoryKey(record: PaymentRecord): String =
+        record.id.trim().ifBlank { "${record.subscriptionId}_${record.paymentId}_${record.createdAt?.seconds ?: 0L}" }
+
+    fun deletePaymentHistoryItem(record: PaymentRecord) {
+        val key = paymentRecordHistoryKey(record)
+        if (key.isBlank()) return
+        viewModelScope.launch {
+            preferencesRepository.hidePaymentRecordId(key)
+            _toastMessage.value = "Payment record removed from history."
+        }
+    }
+
+    fun clearPaymentHistory() {
+        val keysToHide = visiblePaymentRecords.value
+            .mapNotNull { paymentRecordHistoryKey(it).takeIf(String::isNotBlank) }
+            .toSet()
+        if (keysToHide.isEmpty()) return
+        viewModelScope.launch {
+            preferencesRepository.hidePaymentRecordIds(keysToHide)
+            _toastMessage.value = "Payment & subscription history cleared."
+        }
     }
 
     fun saveProfileEdits(
@@ -1826,6 +2441,7 @@ class MinesafMainViewModel(
                 "aboutUs" to cms.aboutUs,
                 "terms" to cms.terms,
                 "privacy" to cms.privacy,
+                "refundPolicy" to cms.refundPolicy,
                 "disclaimer" to cms.disclaimer,
                 "contactUs" to cms.contactUs,
                 "faq" to cms.faq

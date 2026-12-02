@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.ThemeMode
 import com.example.data.model.UserProfile
@@ -19,13 +20,14 @@ import java.util.Date
 private val Context.minesafDataStore: DataStore<Preferences> by preferencesDataStore(name = "minesaf_ai_prefs")
 
 data class UserAppPreferences(
-    val themeMode: ThemeMode = ThemeMode.DARK,
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
     val cloudSyncEnabled: Boolean = true,
     val googleDriveSyncEnabled: Boolean = false,
     val googleDriveAccountEmail: String = "",
     val lowDataMode: Boolean = false,
     val smartRetryEnabled: Boolean = true,
-    val lastBackupTimestamp: Long = 0L
+    val lastBackupTimestamp: Long = 0L,
+    val hiddenPaymentRecordIds: Set<String> = emptySet()
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -38,11 +40,12 @@ class PreferencesRepository(private val context: Context) {
         val LOW_DATA = booleanPreferencesKey("low_data_mode")
         val SMART_RETRY = booleanPreferencesKey("smart_retry_enabled")
         val LAST_BACKUP = longPreferencesKey("last_backup_timestamp")
+        val HIDDEN_PAYMENT_IDS = stringSetPreferencesKey("hidden_payment_record_ids")
     }
 
     val preferencesFlow: Flow<UserAppPreferences> = context.minesafDataStore.data.map { prefs ->
-        val modeName = prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name
-        val themeMode = enumValues<ThemeMode>().firstOrNull { it.name == modeName } ?: ThemeMode.DARK
+        val modeName = prefs[Keys.THEME_MODE] ?: ThemeMode.LIGHT.name
+        val themeMode = enumValues<ThemeMode>().firstOrNull { it.name == modeName } ?: ThemeMode.LIGHT
         UserAppPreferences(
             themeMode = themeMode,
             cloudSyncEnabled = prefs[Keys.CLOUD_SYNC] ?: true,
@@ -50,7 +53,8 @@ class PreferencesRepository(private val context: Context) {
             googleDriveAccountEmail = prefs[Keys.DRIVE_EMAIL] ?: "",
             lowDataMode = prefs[Keys.LOW_DATA] ?: false,
             smartRetryEnabled = prefs[Keys.SMART_RETRY] ?: true,
-            lastBackupTimestamp = prefs[Keys.LAST_BACKUP] ?: 0L
+            lastBackupTimestamp = prefs[Keys.LAST_BACKUP] ?: 0L,
+            hiddenPaymentRecordIds = prefs[Keys.HIDDEN_PAYMENT_IDS] ?: emptySet()
         )
     }
 
@@ -81,6 +85,24 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setLastBackupTimestamp(millis: Long) {
         context.minesafDataStore.edit { it[Keys.LAST_BACKUP] = millis }
+    }
+
+    suspend fun hidePaymentRecordId(recordKey: String) {
+        val clean = recordKey.trim()
+        if (clean.isBlank()) return
+        context.minesafDataStore.edit { prefs ->
+            val current = prefs[Keys.HIDDEN_PAYMENT_IDS] ?: emptySet()
+            prefs[Keys.HIDDEN_PAYMENT_IDS] = current + clean
+        }
+    }
+
+    suspend fun hidePaymentRecordIds(recordKeys: Set<String>) {
+        val clean = recordKeys.map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        if (clean.isEmpty()) return
+        context.minesafDataStore.edit { prefs ->
+            val current = prefs[Keys.HIDDEN_PAYMENT_IDS] ?: emptySet()
+            prefs[Keys.HIDDEN_PAYMENT_IDS] = current + clean
+        }
     }
 }
 

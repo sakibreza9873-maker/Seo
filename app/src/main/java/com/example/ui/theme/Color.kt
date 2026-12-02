@@ -4,110 +4,109 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-// Obsidian Glassmorphism Dark Palette (Default)
-val ObsidianVoid = Color(0xFF07090F)           // Deepest obsidian canvas
-val ObsidianDeep = Color(0xFF0B101D)           // Secondary deep obsidian base
-val ObsidianGlassSurface = Color(0x9E111A2E)   // Airy translucent frosted obsidian glass
-val ObsidianGlassVariant = Color(0x7318243B)   // Soft nested glass tint (no boxy fill)
-val ObsidianGlassHigh = Color(0xBA1E293B)      // Elevated translucent glass surface
-val ObsidianGlassBorder = Color(0x1EFFFFFF)    // Delicate luminous glass hairline
-val ObsidianGlassBorderSoft = Color(0x12FFFFFF)
+// =============================================================================
+// Minesaf AI Modern Studio Palette — Google / YouTube Studio / Fluent 2 Inspired
+// Crisp neutral canvas, pure elevated surfaces, authoritative crimson accent.
+// =============================================================================
+val LightBackground = Color(0xFFF7F8FA)        // Crisp neutral studio canvas
+val LightCardSurface = Color(0xFFFFFFFF)       // Pure white elevated surface
+val SoftCanvasTint = Color(0xFFF1F3F6)         // Subtle neutral tonal section
+val LightSurfaceVariant = Color(0xFFF1F3F6)    // Input / chip / tab track surface
+val LightHighlightTint = Color(0xFFFFF1F2)     // Soft rose tonal highlight
+val LightBorder = Color(0xFFE5E7EB)            // Crisp neutral 1dp hairline border
 
-val ObsidianCyan = Color(0xFF38BDF8)           // Luminous electric ice-cyan
-val ObsidianIndigo = Color(0xFF818CF8)         // Luminous indigo-violet accent
-val ObsidianEmerald = Color(0xFF34D399)        // Crisp neon emerald for Ad-Free & Verified
-val ObsidianAmber = Color(0xFFFBBF24)          // Refined warm gold accent
+val MinesafPrimaryRed = Color(0xFFE11D48)      // Signature YouTube/Minesaf crimson
+val MinesafPrimaryRedDeep = Color(0xFFBE123C)  // Refined depth tone for actions
+val MinesafOnHighlight = Color(0xFF9F1239)     // High-contrast crimson text on highlight
 
-val ObsidianSnow = Color(0xFFF8FAFC)           // High-contrast crisp white text
-val ObsidianMist = Color(0xFF94A3B8)           // Readable muted slate secondary text
-val ObsidianMuted = Color(0xFF64748B)
+val DeepInk = Color(0xFF0F172A)                // Primary slate ink
+val MutedSlate = Color(0xFF475569)             // Secondary readable ink
+val SoftGray = Color(0xFF64748B)               // Muted metadata & placeholders
 
-// Classic Ivory Light Glass Palette (Optional toggle in Profile)
-val LightBackground = Color(0xFFF6F4EE)
-val SoftCanvasTint = Color(0xFFEDEAE2)
-val LightSurfaceVariant = Color(0x99EEEAE0)
-val LightCardSurface = Color(0xD9FFFDF9)
-val LightBorder = Color(0x99D6D0C4)
+// Preserved brand semantic tokens mapped cleanly to the modern studio palette
+val BrandCobalt = MinesafPrimaryRed
+val BrandViolet = MinesafPrimaryRedDeep
+val BrandAqua = Color(0xFFD97706)              // Warm amber tertiary accent
+val BrandMint = Color(0xFF059669)              // Crisp emerald for Verified / Ad-Free states
 
-// Brand Accents (Preserved token names for full compatibility)
-val BrandCobalt = Color(0xFF0284C7)            // Crisp Electric Cyan-Blue
-val BrandViolet = Color(0xFF4F46E5)            // Luminous Deep Indigo
-val BrandAqua = Color(0xFFD97706)              // Refined Amber Accent
-val BrandMint = Color(0xFF059669)              // Crisp Emerald
-
-// Semantic aliases preserved across screens
-val ElectricViolet = BrandViolet
-val ElectricIndigo = BrandCobalt
-val ElectricVioletContainer = Color(0xFFDBEAFE)
-val OnElectricVioletContainer = Color(0xFF0C4A6E)
+val ElectricViolet = MinesafPrimaryRed
+val ElectricIndigo = MinesafPrimaryRedDeep
+val ElectricVioletContainer = LightHighlightTint
+val OnElectricVioletContainer = MinesafOnHighlight
 val CrispMint = BrandMint
-val CrispMintContainer = Color(0xFFD1FAE5)
+val CrispMintContainer = Color(0xFFECFDF5)
 val OnCrispMintContainer = Color(0xFF065F46)
 val CrispCyan = BrandAqua
 val CrispCyanContainer = Color(0xFFFEF3C7)
 
-val DeepInk = Color(0xFF0F172A)
-val MutedSlate = Color(0xFF475569)
-val SoftGray = Color(0xFF94A3B8)
 val DangerRed = Color(0xFFDC2626)
-val DangerContainer = Color(0xFFFEE2E2)
+val DangerContainer = Color(0xFFFEF2F2)
 val WarningAmber = Color(0xFFD97706)
 val WarningContainer = Color(0xFFFEF3C7)
 
-// Dark Semantic Aliases
+// =============================================================================
+// YouTube Studio / Fluent Dark Palette (Profile -> Appearance -> Dark)
+// =============================================================================
+val ObsidianVoid = Color(0xFF0F0F12)           // True YouTube Studio dark canvas
+val ObsidianDeep = Color(0xFF141419)           // Secondary dark surface
+val ObsidianGlassSurface = Color(0xFF18181F)   // Elevated dark card surface
+val ObsidianGlassVariant = Color(0xFF22222B)   // Dark input / chip surface
+val ObsidianGlassHigh = Color(0xFF2B2B36)      // High emphasis dark container
+val ObsidianGlassBorder = Color(0xFF2D2D38)    // Crisp neutral dark hairline
+val ObsidianGlassBorderSoft = Color(0xFF24242E)
+
+val ObsidianCyan = Color(0xFFFF3B5C)           // Crisp crimson-red dark-mode primary
+val ObsidianIndigo = Color(0xFFE11D48)         // Brand crimson accent
+val ObsidianEmerald = Color(0xFF34D399)        // Crisp emerald for Ad-Free & Verified
+val ObsidianAmber = Color(0xFFFBBF24)          // Warm gold accent
+
+val ObsidianSnow = Color(0xFFF8FAFC)           // Crisp high-contrast primary text
+val ObsidianMist = Color(0xFF94A3B8)           // Clean muted secondary text
+val ObsidianMuted = Color(0xFF64748B)
+
 val DarkBackground = ObsidianVoid
 val DarkCardSurface = ObsidianGlassSurface
 val DarkSurfaceVariant = ObsidianGlassVariant
 val DarkBorder = ObsidianGlassBorder
 val DarkViolet = ObsidianCyan
-val DarkVioletContainer = Color(0x3338BDF8)
-val OnDarkVioletContainer = Color(0xFFE0F2FE)
+val DarkVioletContainer = Color(0xFF2E121A)
+val OnDarkVioletContainer = Color(0xFFFFD6DF)
 val DarkMint = ObsidianEmerald
-val DarkMintContainer = Color(0x2E34D399)
-val OnDarkMintContainer = Color(0xFFD1FAE5)
+val DarkMintContainer = Color(0xFF0D2B22)
+val OnDarkMintContainer = Color(0xFFA7F3D0)
 val DarkCyan = ObsidianAmber
 val DarkInk = ObsidianSnow
 val DarkSlate = ObsidianMist
 val DarkDanger = Color(0xFFF87171)
-val DarkDangerContainer = Color(0x3D991B1B)
+val DarkDangerContainer = Color(0xFF3B1316)
 
 /**
- * Luminous Electric Cyan -> Indigo primary action gradient.
+ * Clean primary action fill for Minesaf primary buttons and active focal actions.
  */
 fun minesafBrandGradient(): Brush = Brush.horizontalGradient(
-    colors = listOf(Color(0xFF0EA5E9), Color(0xFF6366F1))
+    colors = listOf(MinesafPrimaryRed, MinesafPrimaryRedDeep)
 )
 
 /**
- * Subtle glowing active underline gradient for the floating glass bottom navigation bar.
+ * Clean active underline accent for navigation and tab indicators.
  */
 fun minesafGlowUnderlineBrush(): Brush = Brush.horizontalGradient(
-    colors = listOf(Color(0xFF38BDF8), Color(0xFF818CF8))
+    colors = listOf(MinesafPrimaryRed, Color(0xFFFF3B5C))
 )
 
 /**
- * Luminous / Neon Glass Rim Border for the floating pill bottom navigation bar.
+ * Subtle rim border for navigation bars.
  */
 fun minesafNavPillRimBrush(isDark: Boolean): Brush = Brush.linearGradient(
     colors = if (isDark) {
-        listOf(
-            Color(0x9938BDF8),
-            Color(0x45FFFFFF),
-            Color(0x88818CF8),
-            Color(0x5538BDF8)
-        )
+        listOf(Color(0xFF2D2D38), Color(0xFF383846), Color(0xFF2D2D38))
     } else {
-        listOf(
-            Color(0xD9FFFFFF),
-            Color(0x660284C7),
-            Color(0x554F46E5),
-            Color(0xCCFFFFFF)
-        )
+        listOf(Color(0xFFE2E8F0), Color(0xFFCBD5E1), Color(0xFFE2E8F0))
     }
 )
 
 /**
- * Ultra-thin luminous glass rim gradient (delicate specular edge — zero heavy boxy borders).
+ * Crisp Fluent/M3 1dp hairline border for cards and panels.
  */
 fun minesafGlassBorderBrush(
     isDark: Boolean,
@@ -115,78 +114,62 @@ fun minesafGlassBorderBrush(
 ): Brush = if (highlighted) {
     Brush.linearGradient(
         colors = if (isDark) {
-            listOf(
-                Color(0x7338BDF8),
-                Color(0x38818CF8),
-                Color(0x2E38BDF8)
-            )
+            listOf(Color(0x88FF3B5C), Color(0x55E11D48))
         } else {
-            listOf(
-                Color(0x660284C7),
-                Color(0x404F46E5),
-                Color(0x330284C7)
-            )
+            listOf(Color(0x66E11D48), Color(0x44E11D48))
         }
     )
 } else {
     Brush.linearGradient(
         colors = if (isDark) {
-            listOf(
-                Color(0x28FFFFFF),
-                Color(0x0EFFFFFF),
-                Color(0x1E38BDF8)
-            )
+            listOf(Color(0xFF2A2A35), Color(0xFF24242E))
         } else {
-            listOf(
-                Color(0xCCFFFFFF),
-                Color(0x48B8C4D8),
-                Color(0x330284C7)
-            )
+            listOf(Color(0xFFE5E7EB), Color(0xFFE2E8F0))
         }
     )
 }
 
 /**
- * Hairline top specular glass reflection highlight for cards, headers, and floating pill surfaces.
+ * Ultra-crisp divider hairline for app bars and sticky action docks.
  */
 fun minesafSpecularTopHighlight(isDark: Boolean): Brush = Brush.horizontalGradient(
     colors = if (isDark) {
-        listOf(Color.Transparent, Color(0x4DFFFFFF), Color(0x4238BDF8), Color.Transparent)
+        listOf(Color(0xFF252530), Color(0xFF2E2E3B), Color(0xFF252530))
     } else {
-        listOf(Color.Transparent, Color(0xD9FFFFFF), Color(0x380284C7), Color.Transparent)
+        listOf(Color(0xFFE5E7EB), Color(0xFFE5E7EB), Color(0xFFE5E7EB))
     }
 )
 
 /**
- * Lightweight translucent glass header wash.
+ * Crisp pure app bar surface (YouTube Studio / Google Workspace style — zero noisy gradient).
  */
 fun minesafSubtleHeaderGradient(isDark: Boolean): Brush = Brush.verticalGradient(
     colors = if (isDark) {
-        listOf(Color(0xDC0E1629), Color(0x9E0A0F1C))
+        listOf(Color(0xFF141419), Color(0xFF141419))
     } else {
-        listOf(Color(0xF5FFFDF9), Color(0xE0F1EEE6))
+        listOf(Color(0xFFFFFFFF), Color(0xFFFFFFFF))
     }
 )
 
 /**
- * Subtle vertical sheen brush applied inside frosted glass cards.
+ * Whisper-clean flat surface sheen for Fluent/M3 cards.
  */
 fun minesafGlassSheenBrush(isDark: Boolean): Brush = Brush.verticalGradient(
     colors = if (isDark) {
-        listOf(Color(0x16FFFFFF), Color(0x05FFFFFF), Color.Transparent)
+        listOf(Color(0x05FFFFFF), Color.Transparent)
     } else {
-        listOf(Color(0x7AFFFFFF), Color(0x18FFFFFF), Color.Transparent)
+        listOf(Color.Transparent, Color.Transparent)
     }
 )
 
 /**
- * Lightweight ambient Obsidian backdrop glow (single-pass Canvas radial washes — GPU-friendly).
+ * Minimal ambient backdrop lift — keeps main canvas crisp like Google/YouTube Studio.
  */
 fun minesafAmbientTopGlow(isDark: Boolean, radius: Float): Brush = Brush.radialGradient(
     colors = if (isDark) {
-        listOf(Color(0x2638BDF8), Color(0x126366F1), Color.Transparent)
+        listOf(Color(0x0AE11D48), Color.Transparent)
     } else {
-        listOf(Color(0x2238BDF8), Color(0x106366F1), Color.Transparent)
+        listOf(Color(0x00FFFFFF), Color.Transparent)
     },
     center = Offset(0f, 0f),
     radius = radius.coerceAtLeast(1f)
@@ -194,10 +177,10 @@ fun minesafAmbientTopGlow(isDark: Boolean, radius: Float): Brush = Brush.radialG
 
 fun minesafAmbientBottomGlow(isDark: Boolean, width: Float, height: Float, radius: Float): Brush = Brush.radialGradient(
     colors = if (isDark) {
-        listOf(Color(0x1C6366F1), Color(0x0C34D399), Color.Transparent)
+        listOf(Color(0x083B82F6), Color.Transparent)
     } else {
-        listOf(Color(0x186366F1), Color(0x0A10B981), Color.Transparent)
+        listOf(Color(0x00FFFFFF), Color.Transparent)
     },
-    center = Offset(width, height * 0.72f),
+    center = Offset(width, height * 0.85f),
     radius = radius.coerceAtLeast(1f)
 )

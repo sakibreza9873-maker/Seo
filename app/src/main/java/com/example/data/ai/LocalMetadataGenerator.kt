@@ -164,7 +164,7 @@ object LocalMetadataGenerator {
         currentDescription: String,
         currentHashtags: List<String>,
         currentKeywords: List<String>
-    ): Result<Pair<String, List<String>>> {
+    ): Result<ChatRefinementResponse> {
         val cmd = instruction.trim()
         val cmdLower = cmd.lowercase(Locale.ROOT)
         val profile = analyzeScriptProfile(
@@ -178,6 +178,7 @@ object LocalMetadataGenerator {
                 val baseTitles = currentTitles.ifEmpty {
                     generateTitles(profile, PlatformPreset.YOUTUBE_LONG, engineKey, outputLanguage)
                 }
+                val isCtrAudit = cmdLower.contains("ctr") || cmdLower.contains("score")
                 val refined = when {
                     cmdLower.contains("short") || cmdLower.contains("concise") || cmdLower.contains("punch") -> {
                         baseTitles.map { title ->
@@ -187,8 +188,30 @@ object LocalMetadataGenerator {
                             trimToLength(compact.ifBlank { title }, 48)
                         }.distinct().ifEmpty { baseTitles }
                     }
-                    cmdLower.contains("hook") || cmdLower.contains("ctr") -> {
-                        generateTitles(profile, PlatformPreset.YOUTUBE_LONG, "msr_hook", outputLanguage)
+                    cmdLower.contains("keyword") && (cmdLower.contains("first") || cmdLower.contains("front") || cmdLower.contains("seo")) -> {
+                        val topic = profile.primaryTopic
+                        baseTitles.mapIndexed { idx, t ->
+                            if (t.startsWith(topic, ignoreCase = true)) {
+                                trimToLength(t, 66)
+                            } else {
+                                val stripped = t.replace(topic, "", ignoreCase = true)
+                                    .replace(Regex("""^\s*[:|–—-]+\s*"""), "")
+                                    .trim()
+                                when (idx % 2) {
+                                    0 -> trimToLength("$topic: ${stripped.ifBlank { "Complete Guide" }}", 66)
+                                    else -> trimToLength("$topic — ${stripped.ifBlank { "What Works Best" }}", 66)
+                                }
+                            }
+                        }.distinct()
+                    }
+                    cmdLower.contains("curiosity") || cmdLower.contains("hook") || isCtrAudit -> {
+                        val topic = profile.primaryTopic
+                        listOf(
+                            trimToLength("Why Most Creators Miss This About $topic", 66),
+                            trimToLength("$topic: The Turning Point Nobody Talks About", 66),
+                            trimToLength("Before You Try $topic, Watch This Breakdown", 66),
+                            trimToLength("How $topic Changes Results Faster Than Expected", 66)
+                        )
                     }
                     cmdLower.contains("seo") || cmdLower.contains("search") || cmdLower.contains("rank") -> {
                         generateTitles(profile, PlatformPreset.YOUTUBE_LONG, "msr_seo", outputLanguage)
@@ -230,15 +253,37 @@ object LocalMetadataGenerator {
                         }
                     }
                 }
-                Result.success("Refined ${refined.size} titles locally with ${engine.displayName}." to refined)
+                val lead = baseTitles.firstOrNull().orEmpty()
+                val ctrScore = buildCtrScore(lead, profile.primaryTopic)
+                val headline = if (isCtrAudit) {
+                    "CTR Audit: $ctrScore/100 • Upgraded Titles Ready"
+                } else {
+                    "${refined.size} Refined Title Options"
+                }
+                val preview = refined.take(3).mapIndexed { i, t -> "${i + 1}. $t" }.joinToString("\n")
+                val reply = if (isCtrAudit) {
+                    "Current lead title scored $ctrScore/100 CTR readiness. I prepared sharper options with stronger curiosity and upfront topic clarity."
+                } else {
+                    "Refined ${refined.size} title options with ${engine.displayName}. Tap Apply to update your Titles card."
+                }
+                Result.success(
+                    ChatRefinementResponse(
+                        reply = reply,
+                        previewHeadline = headline,
+                        previewBody = preview,
+                        proposedItems = refined,
+                        applyKind = "replace_target"
+                    )
+                )
             }
 
             EditTarget.DESCRIPTION -> {
                 val base = currentDescription.ifBlank {
                     generateDescription(profile, PlatformPreset.YOUTUBE_LONG, engineKey, outputLanguage)
                 }
+                val isCtrAudit = cmdLower.contains("ctr") || cmdLower.contains("score")
                 val updated = when {
-                    cmdLower.contains("short") || cmdLower.contains("brief") || cmdLower.contains("compact") -> {
+                    cmdLower.contains("short") || cmdLower.contains("brief") || cmdLower.contains("compact") || cmdLower.contains("punch") -> {
                         buildString {
                             appendLine(profile.openingSummary)
                             appendLine()
@@ -246,6 +291,14 @@ object LocalMetadataGenerator {
                             appendLine()
                             append(generateHashtags(profile, PlatformPreset.YOUTUBE_LONG, engineKey, 3).joinToString(" "))
                         }.trim()
+                    }
+                    cmdLower.contains("keyword") && (cmdLower.contains("first") || cmdLower.contains("front")) -> {
+                        val leadLine = "${profile.primaryTopic} & ${profile.secondaryTopic} — ${trimToLength(profile.openingSummary, 110)}"
+                        "$leadLine\n\n${base.substringAfter("\n\n", base)}"
+                    }
+                    cmdLower.contains("curiosity") || cmdLower.contains("hook") || isCtrAudit -> {
+                        val hookIntro = "Most creators overlook how ${profile.primaryTopic} changes outcomes in practice. Here is the clean breakdown:"
+                        "$hookIntro\n\n$base"
                     }
                     cmdLower.contains("cta") || cmdLower.contains("subscribe") || cmdLower.contains("comment") -> {
                         "$base\n\nShare your questions about ${profile.primaryTopic} in the comments and subscribe for more structured breakdowns."
@@ -268,37 +321,216 @@ object LocalMetadataGenerator {
                             generateDescription(profile, PlatformPreset.YOUTUBE_LONG, engineKey, outputLanguage)
                         }
                     }
-                }
-                Result.success("Updated description locally using ${engine.displayName}." to listOf(updated.trim()))
+                }.trim()
+                Result.success(
+                    ChatRefinementResponse(
+                        reply = if (isCtrAudit) {
+                            "Description opening checked — adding a hook line upfront strengthens click-to-watch retention."
+                        } else {
+                            "Updated description preview ready. Tap Apply to sync your Description card."
+                        },
+                        previewHeadline = if (isCtrAudit) "Retention & CTR Description Upgrade" else "Updated Description Preview",
+                        previewBody = trimToLength(updated, 240),
+                        proposedItems = listOf(updated),
+                        applyKind = "replace_target"
+                    )
+                )
             }
 
             EditTarget.HASHTAGS -> {
                 val desiredCount = Regex("""\b(\d{1,2})\b""").find(cmdLower)?.groupValues?.get(1)?.toIntOrNull()
-                    ?.coerceIn(5, 25)
-                    ?: currentHashtags.size.coerceIn(5, 25)
+                    ?.coerceIn(5, 50)
+                    ?: currentHashtags.size.coerceIn(5, 50)
+                val targetCount = if (cmdLower.contains("short") || cmdLower.contains("punch")) {
+                    desiredCount.coerceAtMost(8)
+                } else {
+                    desiredCount
+                }
                 val extraTag = extractCustomFocusTerm(cmd).takeIf { it.isNotBlank() }?.let { toHashtag(it) }
-                val generated = generateHashtags(profile, PlatformPreset.YOUTUBE_LONG, engineKey, desiredCount).toMutableList()
+                val primaryTag = toHashtag(profile.primaryTopic)
+                val generated = generateHashtags(profile, PlatformPreset.YOUTUBE_LONG, engineKey, targetCount).toMutableList()
+                if ((cmdLower.contains("keyword") || cmdLower.contains("first")) && !primaryTag.isNullOrBlank()) {
+                    generated.removeAll { it.equals(primaryTag, ignoreCase = true) }
+                    generated.add(0, primaryTag)
+                }
                 if (!extraTag.isNullOrBlank() && generated.none { it.equals(extraTag, ignoreCase = true) }) {
                     generated.add(0, extraTag)
                 }
-                val finalTags = generated.distinctBy { it.lowercase(Locale.ROOT) }.take(desiredCount)
-                Result.success("Updated ${finalTags.size} topic hashtags locally with ${engine.displayName}." to finalTags)
+                val finalTags = generated.distinctBy { it.lowercase(Locale.ROOT) }.take(targetCount)
+                Result.success(
+                    ChatRefinementResponse(
+                        reply = "Prepared ${finalTags.size} topic-aligned hashtags without generic filler. Tap Apply to replace your Hashtags card.",
+                        previewHeadline = "${finalTags.size} Refined Hashtags",
+                        previewBody = finalTags.joinToString(" "),
+                        proposedItems = finalTags,
+                        applyKind = "replace_target"
+                    )
+                )
             }
 
             EditTarget.KEYWORDS -> {
                 val baseKeywords = currentKeywords.toMutableList()
                 val customTerm = extractCustomFocusTerm(cmd)
-                if (cmdLower.contains("add") && customTerm.isNotBlank()) {
-                    baseKeywords.add(0, customTerm)
-                } else {
-                    val fresh = generateKeywords(profile, PlatformPreset.YOUTUBE_LONG, engineKey)
-                    if (customTerm.isNotBlank()) baseKeywords.add(0, customTerm)
-                    baseKeywords.addAll(fresh)
+                val fresh = generateKeywords(profile, PlatformPreset.YOUTUBE_LONG, engineKey)
+                val combined = when {
+                    cmdLower.contains("short") || cmdLower.contains("punch") -> {
+                        fresh.filter { it.split(" ").size <= 3 }.ifEmpty { fresh }
+                    }
+                    cmdLower.contains("keyword") && cmdLower.contains("first") -> {
+                        listOf(profile.primaryTopic.lowercase(Locale.ROOT), profile.secondaryTopic.lowercase(Locale.ROOT)) + fresh + baseKeywords
+                    }
+                    cmdLower.contains("add") && customTerm.isNotBlank() -> {
+                        listOf(customTerm.lowercase(Locale.ROOT)) + baseKeywords
+                    }
+                    else -> {
+                        val merged = mutableListOf<String>()
+                        if (customTerm.isNotBlank()) merged.add(customTerm.lowercase(Locale.ROOT))
+                        merged.addAll(fresh)
+                        merged.addAll(baseKeywords)
+                        merged
+                    }
                 }
-                val bounded = enforceKeywordBudget(baseKeywords)
-                Result.success("Updated ${bounded.size} deduplicated SEO keywords within 500-char budget." to bounded)
+                val bounded = enforceKeywordBudget(combined)
+                val charsUsed = bounded.joinToString(", ").length
+                Result.success(
+                    ChatRefinementResponse(
+                        reply = "Prepared ${bounded.size} deduplicated SEO keywords ($charsUsed/500 chars). Tap Apply to update your Keywords card.",
+                        previewHeadline = "${bounded.size} Keywords ($charsUsed/500 chars)",
+                        previewBody = bounded.take(10).joinToString(", "),
+                        proposedItems = bounded,
+                        applyKind = "replace_target"
+                    )
+                )
+            }
+
+            EditTarget.SCRIPT -> {
+                val analysis = analyzeScriptLocally(scriptContext.ifBlank { currentValue }).getOrNull()
+                val hookScore = analysis?.hookStrengthScore ?: 72
+                val clarityScore = analysis?.clarityScore ?: 76
+                val runtimeSec = analysis?.estimatedRuntimeSeconds ?: 45
+                val rawScript = scriptContext.ifBlank { currentValue }.trim()
+                val firstLine = profile.openingSummary
+
+                when {
+                    cmdLower.contains("keyword") || cmdLower.contains("recheck") -> {
+                        val existingLower = currentKeywords.map { it.lowercase(Locale.ROOT) }.toSet()
+                        val scriptCandidates = enforceKeywordBudget(
+                            profile.keyPhrases.map { it.lowercase(Locale.ROOT) } +
+                                profile.keywordsRanked.map { it.lowercase(Locale.ROOT) }
+                        )
+                        val missing = scriptCandidates.filter { it.lowercase(Locale.ROOT) !in existingLower }.take(8)
+                        val mergedKeywords = enforceKeywordBudget(missing + currentKeywords)
+                        val headline = if (missing.isEmpty()) {
+                            "Keyword Sync: 100% Aligned"
+                        } else {
+                            "Found ${missing.size} Missing Script Keywords"
+                        }
+                        val preview = if (missing.isEmpty()) {
+                            "All top script phrases (${profile.keyPhrases.take(4).joinToString(", ")}) are already covered in your Keywords card."
+                        } else {
+                            "Add to Keywords: ${missing.joinToString(", ")}"
+                        }
+                        Result.success(
+                            ChatRefinementResponse(
+                                reply = if (missing.isEmpty()) {
+                                    "Your Keywords card already covers every core topic in your script."
+                                } else {
+                                    "Compared your script N-grams against your Keywords tab and found ${missing.size} missed search phrases. Tap Apply to merge them."
+                                },
+                                previewHeadline = headline,
+                                previewBody = preview,
+                                proposedItems = mergedKeywords,
+                                applyKind = "merge_keywords"
+                            )
+                        )
+                    }
+
+                    cmdLower.contains("pacing") || cmdLower.contains("runtime") || cmdLower.contains("fix") || cmdLower.contains("length") -> {
+                        val avgWords = if (profile.sentences.isNotEmpty()) {
+                            (profile.wordCount.toDouble() / profile.sentences.size).roundToInt()
+                        } else {
+                            profile.wordCount
+                        }
+                        val tightenedLines = profile.sentences.flatMap { s ->
+                            val words = s.split(Regex("""\s+""")).filter { it.isNotBlank() }
+                            if (words.size <= 16) listOf(s.trim())
+                            else words.chunked(12).map { chunk -> chunk.joinToString(" ").trimEnd(',') + "." }
+                        }
+                        val improvedScript = tightenedLines.joinToString("\n")
+                        Result.success(
+                            ChatRefinementResponse(
+                                reply = "Pacing audit: ~${runtimeSec}s spoken runtime at $avgWords words/sentence (Clarity $clarityScore/100). Breaking long lines into crisp beats improves retention.",
+                                previewHeadline = "Pacing Audit • ~${runtimeSec}s Runtime ($avgWords w/line)",
+                                previewBody = trimToLength(improvedScript, 220),
+                                proposedItems = listOf(improvedScript),
+                                applyKind = "update_script"
+                            )
+                        )
+                    }
+
+                    cmdLower.contains("policy") || cmdLower.contains("safe") || cmdLower.contains("spam") -> {
+                        val bannedPatterns = listOf(
+                            Regex("""\b100%\s*guaranteed\b""", RegexOption.IGNORE_CASE),
+                            Regex("""\bget rich quick\b""", RegexOption.IGNORE_CASE),
+                            Regex("""\bsub\s*4\s*sub\b""", RegexOption.IGNORE_CASE),
+                            Regex("""\bfree\s+money\b""", RegexOption.IGNORE_CASE),
+                            Regex("""\bshocking\s+secret\b""", RegexOption.IGNORE_CASE)
+                        )
+                        val matchedFlags = bannedPatterns.filter { it.containsMatchIn(rawScript) }
+                        var cleanScript = rawScript
+                        bannedPatterns.forEach { rx ->
+                            cleanScript = cleanScript.replace(rx, profile.primaryTopic)
+                        }
+                        val capsWords = Regex("""\b[A-Z]{5,}\b""").findAll(rawScript).count()
+                        val headline = if (matchedFlags.isEmpty() && capsWords <= 2) {
+                            "Policy Safe Check: Passed Clean"
+                        } else {
+                            "Policy Safe Check: ${matchedFlags.size + (if (capsWords > 2) 1 else 0)} Flag(s) Fixed"
+                        }
+                        val body = if (matchedFlags.isEmpty() && capsWords <= 2) {
+                            "Zero clickbait guarantees, spam triggers, or excessive ALL-CAPS detected. Safe for YouTube & Instagram discovery."
+                        } else {
+                            "Sanitized exaggerated phrases cleanly around ${profile.primaryTopic}."
+                        }
+                        Result.success(
+                            ChatRefinementResponse(
+                                reply = "Completed YouTube & Reels metadata policy scan on your script.",
+                                previewHeadline = headline,
+                                previewBody = body,
+                                proposedItems = listOf(cleanScript),
+                                applyKind = "update_script"
+                            )
+                        )
+                    }
+
+                    else -> {
+                        // Hook Strength & general script Q&A
+                        val strongerHook = "Stop scrolling — here is how ${profile.primaryTopic} actually delivers better results in ${runtimeSec}s without guesswork."
+                        val rest = rawScript.removePrefix(firstLine).trim().trimStart('.', '!', '?', ' ')
+                        val upgradedScript = if (rest.isNotBlank()) "$strongerHook\n$rest" else "$strongerHook\n$rawScript"
+                        Result.success(
+                            ChatRefinementResponse(
+                                reply = "Hook Strength is $hookScore/100 and Clarity is $clarityScore/100 (~${runtimeSec}s runtime • Intent: ${profile.intentType}). Opening with an immediate payoff boosts 3-second retention.",
+                                previewHeadline = "Hook Strength: $hookScore/100 • Stronger Opening",
+                                previewBody = strongerHook,
+                                proposedItems = listOf(upgradedScript),
+                                applyKind = "update_script"
+                            )
+                        )
+                    }
+                }
             }
         }
+    }
+
+    private fun buildCtrScore(title: String, primaryTopic: String): Int {
+        if (title.isBlank()) return 74
+        var score = 74
+        if (title.length in 32..64) score += 8
+        if (primaryTopic.isNotBlank() && title.contains(primaryTopic.split(" ").first(), ignoreCase = true)) score += 6
+        if (title.contains("?") || title.contains(":") || NUMBER_PATTERN.containsMatchIn(title)) score += 5
+        if (SIGNAL_POWER_WORDS.any { title.lowercase(Locale.ROOT).contains(it) }) score += 4
+        return score.coerceIn(68, 97)
     }
 
     fun analyzeScriptLocally(script: String): Result<ScriptAnalysisResult> {

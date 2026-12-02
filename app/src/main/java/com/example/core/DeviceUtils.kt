@@ -162,10 +162,25 @@ object DeviceUtils {
     }
 
     /**
-     * Generates a unique short referral code in the format `msr` + 4 digits (e.g., `msr9826`).
-     * Uses deterministic seed from UID on first attempt, with random salt for collision retries.
+     * Generates a unique Minesaf Subscription ID (e.g. `MSUB-20261129-A7F9C2`)
+     * linked across Razorpay notes, `payment_records`, `users/{uid}`, and Admin Panel.
      */
-    fun generateReferralCode(uid: String, attempt: Int = 0): String {
+    fun generateSubscriptionId(nowMillis: Long = System.currentTimeMillis()): String {
+        val dateStamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(nowMillis))
+        val suffix = buildString(6) {
+            repeat(6) {
+                append(CODE_ALPHABET[secureRandom.nextInt(CODE_ALPHABET.length)])
+            }
+        }
+        return "MSUB-$dateStamp-$suffix"
+    }
+
+    /**
+     * Generates a unique short referral code in the format `<prefix>` + 4 digits
+     * (supports both `fsqnovXXXX` and `msrXXXX`, default `fsqnov`).
+     */
+    fun generateReferralCode(uid: String, attempt: Int = 0, prefix: String = "fsqnov"): String {
+        val cleanPrefix = if (prefix.trim().lowercase(Locale.US) == "msr") "msr" else "fsqnov"
         val digits = if (attempt == 0 && uid.isNotBlank()) {
             val hash = MessageDigest.getInstance("SHA-256").digest(uid.toByteArray(Charsets.UTF_8))
             val num = (((hash[0].toInt() and 0xFF) shl 8) or (hash[1].toInt() and 0xFF)) % 9000 + 1000
@@ -173,7 +188,7 @@ object DeviceUtils {
         } else {
             1000 + secureRandom.nextInt(9000)
         }
-        return "msr$digits"
+        return "$cleanPrefix$digits"
     }
 
     fun normalizeReferralCode(raw: String): String {
@@ -181,7 +196,7 @@ object DeviceUtils {
     }
 
     fun isValidReferralCodeFormat(code: String): Boolean {
-        return Regex("^msr[0-9]{4,6}$").matches(code.trim().lowercase(Locale.US))
+        return Regex("^(msr|fsqnov)[0-9]{4,6}$").matches(code.trim().lowercase(Locale.US))
     }
 
     fun isValidUpiId(upi: String): Boolean {

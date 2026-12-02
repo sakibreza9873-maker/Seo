@@ -82,6 +82,7 @@ enum class LegalSupportTab(val label: String) {
     ABOUT("About"),
     TERMS("Terms"),
     PRIVACY("Privacy"),
+    REFUND("Refund Policy"),
     DISCLAIMER("Disclaimer"),
     SUPPORT("Support"),
     FAQ("FAQ")
@@ -181,6 +182,7 @@ fun LegalAndSupportBottomSheet(
         LegalSupportTab.ABOUT -> cmsConfig.aboutUs
         LegalSupportTab.TERMS -> cmsConfig.terms
         LegalSupportTab.PRIVACY -> cmsConfig.privacy
+        LegalSupportTab.REFUND -> cmsConfig.refundPolicy
         LegalSupportTab.DISCLAIMER -> cmsConfig.disclaimer
         LegalSupportTab.SUPPORT -> cmsConfig.contactUs
         LegalSupportTab.FAQ -> cmsConfig.faq
@@ -680,7 +682,9 @@ fun PendingSubscriptionReportDialog(
     plans: List<SubscriptionPlanConfig>,
     gstPercent: Int,
     isSubmitting: Boolean,
-    onSubmit: (plan: SubscriptionPlanConfig, amountPaidInr: Int, paymentReference: String, issueNote: String) -> Unit,
+    defaultSubscriptionId: String = "",
+    defaultPaymentReference: String = "",
+    onSubmit: (plan: SubscriptionPlanConfig, amountPaidInr: Int, paymentReference: String, issueNote: String, subscriptionId: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val availablePlans = remember(plans) { plans.ifEmpty { com.example.data.model.defaultSubscriptionPlans(gstPercent) } }
@@ -688,7 +692,8 @@ fun PendingSubscriptionReportDialog(
     var amountPaidText by remember(selectedPlan, gstPercent) {
         mutableStateOf(selectedPlan.totalWithGstInr(gstPercent).toString())
     }
-    var paymentRef by remember { mutableStateOf("") }
+    var subscriptionIdInput by remember(defaultSubscriptionId) { mutableStateOf(defaultSubscriptionId) }
+    var paymentRef by remember(defaultPaymentReference) { mutableStateOf(defaultPaymentReference) }
     var issueNote by remember { mutableStateOf("") }
 
     AlertDialog(
@@ -700,7 +705,7 @@ fun PendingSubscriptionReportDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Select the plan you paid for and enter your Razorpay Payment ID or UPI/UTR reference so Admin can verify and activate or queue it.",
+                    text = "Select the plan you paid for and enter your Subscription ID or Razorpay Payment ID / UPI UTR reference so Admin can verify and activate or queue it.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -740,6 +745,17 @@ fun PendingSubscriptionReportDialog(
                         .testTag("pending_report_amount_input")
                 )
                 OutlinedTextField(
+                    value = subscriptionIdInput,
+                    onValueChange = { subscriptionIdInput = it.trim().take(48) },
+                    label = { Text("Subscription ID (Optional)") },
+                    placeholder = { Text("MSUB-YYYYMMDD-XXXXXX") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pending_report_sub_id_input")
+                )
+                OutlinedTextField(
                     value = paymentRef,
                     onValueChange = { paymentRef = it.trim().take(80) },
                     label = { Text("Razorpay Payment ID / UPI Ref *") },
@@ -768,7 +784,7 @@ fun PendingSubscriptionReportDialog(
             Button(
                 onClick = {
                     val amt = amountPaidText.toIntOrNull() ?: selectedPlan.totalWithGstInr(gstPercent)
-                    onSubmit(selectedPlan, amt, paymentRef, issueNote)
+                    onSubmit(selectedPlan, amt, paymentRef, issueNote, subscriptionIdInput)
                 },
                 enabled = !isSubmitting && paymentRef.trim().length >= 4,
                 modifier = Modifier.testTag("submit_pending_report_button")
@@ -783,4 +799,5 @@ fun PendingSubscriptionReportDialog(
         }
     )
 }
+
 

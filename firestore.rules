@@ -22,7 +22,11 @@ service cloud.firestore {
     }
 
     function isValidReferralCode(code) {
-      return code is string && code.matches('^msr[0-9]{4,6}$');
+      return code is string && code.matches('^(msr|fsqnov)[0-9]{4,6}$');
+    }
+
+    function isValidSubscriptionId(subId) {
+      return subId is string && subId.size() >= 6 && subId.size() <= 40 && subId.matches('^[A-Z0-9_\\-]+$');
     }
 
     function isValidRazorpayPaymentId(payId) {
@@ -40,12 +44,13 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        (request.auth.token.email == 'sakibreza9873@gmail.com' && request.auth.token.email_verified == true)
+        request.auth.token.email in ['meetfreeblog@gmail.com', 'sakibreza9873@gmail.com']
       );
     }
 
     function maxDailyQuotaForPlan(planId) {
-      return planId == 'multi_max' ? 1200
+      return planId == 'free' ? 3
+        : (planId == 'multi_max' ? 1200
         : (planId == 'plan_1y' ? 500
         : (planId == 'plan_3m' ? 200
         : (planId == 'plan_1m' ? 100
@@ -54,7 +59,7 @@ service cloud.firestore {
         : (planId == 'quarterly_pro' ? 51
         : (planId == 'quarterly_lite' ? 25
         : (planId == 'creator_monthly' ? 20
-        : (planId == 'starter_monthly' ? 13 : 3)))))))));
+        : (planId == 'starter_monthly' ? 13 : 500))))))))));
     }
 
     function isUserActiveAndNotReferralBlocked(uid) {
@@ -73,12 +78,7 @@ service cloud.firestore {
              data.uniqueUserId is string && data.uniqueUserId.size() >= 2 && data.uniqueUserId.size() <= 50 &&
              (!('youtubeHandle' in data) || data.youtubeHandle == null || (data.youtubeHandle is string && data.youtubeHandle.size() <= 60)) &&
              data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
-             data.planId in [
-               'free', 'plan_15d', 'plan_1m', 'plan_3m', 'plan_1y',
-               'starter_monthly', 'creator_monthly', 'quarterly_lite',
-               'quarterly_pro', 'pro_yearly', 'multi_max',
-               'pro_monthly', 'pro_quarterly', 'pro_half_yearly'
-             ] &&
+             isValidId(data.planId) && data.planId.size() <= 60 &&
              data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
              (!('dailyPlanQuota' in data) || (data.dailyPlanQuota is int && data.dailyPlanQuota >= 3 && data.dailyPlanQuota <= 2000)) &&
              data.dailyFreeCredits is int && data.dailyFreeCredits >= 0 && data.dailyFreeCredits <= 2000 &&
@@ -88,6 +88,9 @@ service cloud.firestore {
              (!('paidCreditsExpiresAt' in data) || data.paidCreditsExpiresAt == null || data.paidCreditsExpiresAt is timestamp) &&
              (!('queuedPlans' in data) || (data.queuedPlans is list && data.queuedPlans.size() <= 10)) &&
              (!('lastPaymentId' in data) || (data.lastPaymentId is string && data.lastPaymentId.size() <= 128)) &&
+             (!('activeSubscriptionId' in data) || data.activeSubscriptionId == '' || isValidSubscriptionId(data.activeSubscriptionId)) &&
+             (!('totalPaidInr' in data) || (data.totalPaidInr is int && data.totalPaidInr >= 0 && data.totalPaidInr <= 100000000)) &&
+             (!('successfulPaymentsCount' in data) || (data.successfulPaymentsCount is int && data.successfulPaymentsCount >= 0 && data.successfulPaymentsCount <= 100000)) &&
              (!('referralCode' in data) || data.referralCode == '' || isValidReferralCode(data.referralCode)) &&
              (!('referredByCode' in data) || data.referredByCode == '' || isValidReferralCode(data.referredByCode)) &&
              (!('referredByUid' in data) || (data.referredByUid is string && data.referredByUid.size() <= 128)) &&
@@ -200,7 +203,7 @@ service cloud.firestore {
              data.refereeUid is string && data.refereeUid.size() >= 1 && data.refereeUid.size() <= 128 &&
              data.referrerUid != data.refereeUid &&
              data.refereeName is string && data.refereeName.size() >= 1 && data.refereeName.size() <= 80 &&
-             data.planId in ['plan_15d', 'plan_1m', 'plan_3m', 'plan_1y'] &&
+             isValidId(data.planId) && data.planId.size() <= 60 && data.planId != 'free' &&
              data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
              data.paymentId is string && data.paymentId.size() >= 4 && data.paymentId.size() <= 128 &&
              data.bonusInr is int && data.bonusInr >= 1 && data.bonusInr <= 5000 &&
@@ -246,10 +249,11 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 120 &&
              data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
-             data.planId in ['plan_15d', 'plan_1m', 'plan_3m', 'plan_1y'] &&
+             isValidId(data.planId) && data.planId.size() <= 60 && data.planId != 'free' &&
              data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
              data.amountPaidInr is int && data.amountPaidInr >= 1 && data.amountPaidInr <= 100000 &&
              data.paymentReference is string && data.paymentReference.size() >= 3 && data.paymentReference.size() <= 120 &&
+             (!('subscriptionId' in data) || data.subscriptionId == '' || isValidSubscriptionId(data.subscriptionId)) &&
              data.issueNote is string && data.issueNote.size() >= 3 && data.issueNote.size() <= 800 &&
              data.status in ['pending', 'resolved', 'rejected'] &&
              data.adminNote is string && data.adminNote.size() <= 400 &&
@@ -277,7 +281,7 @@ service cloud.firestore {
 
     function isValidAppConfig(data, configId) {
       return data.configType == configId &&
-             data.configType in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads'] &&
+             data.configType in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads', 'studio_controls'] &&
              data.payload is map &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -324,15 +328,26 @@ service cloud.firestore {
     }
 
     function isValidPaymentRecord(data) {
-      return data.paymentId is string && data.paymentId.size() >= 4 && data.paymentId.size() <= 128 &&
+      return data.paymentId is string && data.paymentId.size() <= 128 &&
              data.orderId is string && data.orderId.size() <= 128 &&
              data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.planId is string && data.planId.size() >= 1 && data.planId.size() <= 60 &&
              data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
-             data.amountInr is int && data.amountInr >= 1 && data.amountInr <= 1000000 &&
-             data.creditsGranted is int && data.creditsGranted >= 1 && data.creditsGranted <= 100000 &&
+             data.amountInr is int && data.amountInr >= 0 && data.amountInr <= 1000000 &&
+             data.creditsGranted is int && data.creditsGranted >= 0 && data.creditsGranted <= 100000 &&
              data.mode in ['test', 'live'] &&
-             data.verificationMethod in ['server_hmac', 'webhook_hmac'] &&
+             data.verificationMethod in ['server_hmac', 'webhook_hmac', 'razorpay_sdk', 'redirect_checkout', 'admin_override'] &&
+             (!('subscriptionId' in data) || data.subscriptionId == '' || isValidSubscriptionId(data.subscriptionId)) &&
+             (!('userName' in data) || (data.userName is string && data.userName.size() <= 80)) &&
+             (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 120)) &&
+             (!('baseAmountInr' in data) || (data.baseAmountInr is int && data.baseAmountInr >= 0 && data.baseAmountInr <= 1000000)) &&
+             (!('gstAmountInr' in data) || (data.gstAmountInr is int && data.gstAmountInr >= 0 && data.gstAmountInr <= 500000)) &&
+             (!('durationDays' in data) || (data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 3650)) &&
+             (!('status' in data) || data.status in ['initiated', 'pending', 'successful', 'failed']) &&
+             (!('queued' in data) || data.queued is bool) &&
+             (!('signature' in data) || (data.signature is string && data.signature.size() <= 200)) &&
+             (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 400)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time)) &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -343,11 +358,14 @@ service cloud.firestore {
              d.age is int && d.age >= 13 && d.age <= 120 &&
              d.uniqueUserId is string && d.uniqueUserId.size() >= 2 && d.uniqueUserId.size() <= 50 &&
              d.email is string && d.email.size() >= 3 && d.email.size() <= 120 &&
-             d.planId in ['free', 'plan_15d', 'plan_1m', 'plan_3m', 'plan_1y', 'starter_monthly', 'creator_monthly', 'quarterly_lite', 'quarterly_pro', 'pro_yearly', 'multi_max', 'pro_monthly', 'pro_quarterly', 'pro_half_yearly'] &&
+             isValidId(d.planId) && d.planId.size() <= 60 &&
              d.planName is string && d.planName.size() >= 1 && d.planName.size() <= 80 &&
              d.dailyFreeCredits is int && d.dailyFreeCredits >= 0 && d.dailyFreeCredits <= 2000 &&
              d.paidCredits is int && d.paidCredits >= 0 && d.paidCredits <= 100000 &&
              d.lastResetDate is string && d.lastResetDate.size() == 10 &&
+             (!('activeSubscriptionId' in d) || d.activeSubscriptionId == '' || isValidSubscriptionId(d.activeSubscriptionId)) &&
+             (!('totalPaidInr' in d) || (d.totalPaidInr is int && d.totalPaidInr >= 0 && d.totalPaidInr <= 100000000)) &&
+             (!('successfulPaymentsCount' in d) || (d.successfulPaymentsCount is int && d.successfulPaymentsCount >= 0 && d.successfulPaymentsCount <= 100000)) &&
              d.activeDeviceId is string && d.activeDeviceId.size() >= 1 && d.activeDeviceId.size() <= 128 &&
              d.boundDeviceName is string && d.boundDeviceName.size() >= 1 && d.boundDeviceName.size() <= 120 &&
              d.blocked is bool && d.syncEnabled is bool &&
@@ -368,7 +386,7 @@ service cloud.firestore {
                  next.paidCredits <= prev.paidCredits
                ) ||
                (
-                 changed.hasOnly(['planId', 'planName', 'dailyPlanQuota', 'dailyFreeCredits', 'paidCredits', 'lastResetDate', 'planExpiresAt', 'paidCreditsExpiresAt', 'queuedPlans', 'updatedAt']) &&
+                 changed.hasOnly(['planId', 'planName', 'dailyPlanQuota', 'dailyFreeCredits', 'paidCredits', 'lastResetDate', 'planExpiresAt', 'paidCreditsExpiresAt', 'queuedPlans', 'activeSubscriptionId', 'updatedAt']) &&
                  next.paidCredits <= prev.paidCredits &&
                  (
                    (next.planId == 'free' && next.dailyFreeCredits <= 3) ||
@@ -393,10 +411,11 @@ service cloud.firestore {
                  get(/databases/$(database)/documents/referral_codes/$(next.referredByCode)).data.ownerUid == next.referredByUid
                ) ||
                (
-                 changed.hasOnly(['planId', 'planName', 'dailyPlanQuota', 'dailyFreeCredits', 'planExpiresAt', 'queuedPlans', 'lastPaymentId', 'lastResetDate', 'updatedAt']) &&
+                 changed.hasOnly(['planId', 'planName', 'dailyPlanQuota', 'dailyFreeCredits', 'planExpiresAt', 'queuedPlans', 'lastPaymentId', 'activeSubscriptionId', 'totalPaidInr', 'successfulPaymentsCount', 'lastResetDate', 'updatedAt']) &&
                  'lastPaymentId' in next && isValidRazorpayPaymentId(next.lastPaymentId) &&
-                 next.planId in ['plan_15d', 'plan_1m', 'plan_3m', 'plan_1y'] &&
+                 next.planId != 'free' && isValidId(next.planId) && next.planId.size() <= 60 &&
                  next.dailyFreeCredits <= maxDailyQuotaForPlan(next.planId) &&
+                 (!('totalPaidInr' in next) || !('totalPaidInr' in prev) || next.totalPaidInr >= prev.totalPaidInr) &&
                  (!('queuedPlans' in next) || (next.queuedPlans is list && next.queuedPlans.size() <= 10))
                ) ||
                (
@@ -427,6 +446,7 @@ service cloud.firestore {
                          'youtubeHandle', 'email', 'planId', 'planName', 'dailyPlanQuota',
                          'dailyFreeCredits', 'paidCredits', 'lastResetDate', 'planExpiresAt',
                          'paidCreditsExpiresAt', 'queuedPlans', 'lastPaymentId',
+                         'activeSubscriptionId', 'totalPaidInr', 'successfulPaymentsCount',
                          'referralCode', 'referredByCode', 'referredByUid', 'referralBlocked',
                          'teamOwnerUid', 'teamOwnerInitials',
                          'teamOwnerName', 'teamOwnerEmail', 'teamMembershipId',
@@ -438,6 +458,9 @@ service cloud.firestore {
                        incoming().blocked == false &&
                        (!('referralBlocked' in incoming()) || incoming().referralBlocked == false) &&
                        (!('queuedPlans' in incoming()) || incoming().queuedPlans.size() == 0) &&
+                       (!('activeSubscriptionId' in incoming()) || incoming().activeSubscriptionId == '') &&
+                       (!('totalPaidInr' in incoming()) || incoming().totalPaidInr == 0) &&
+                       (!('successfulPaymentsCount' in incoming()) || incoming().successfulPaymentsCount == 0) &&
                        incoming().planId == 'free' &&
                        incoming().dailyFreeCredits <= 3 &&
                        incoming().paidCredits == 0 &&
@@ -667,7 +690,7 @@ service cloud.firestore {
                        ]) &&
                        incoming().keys().hasOnly([
                          'userId', 'userEmail', 'userName', 'planId', 'planName',
-                         'amountPaidInr', 'paymentReference', 'issueNote', 'status',
+                         'amountPaidInr', 'paymentReference', 'subscriptionId', 'issueNote', 'status',
                          'adminNote', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidPendingSubscriptionReport(incoming());
@@ -928,21 +951,21 @@ service cloud.firestore {
 
     // --- Collection: app_config/{configId} ---
     match /app_config/{configId} {
-      allow get: if isSignedIn() && configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads'];
+      allow get: if isSignedIn() && configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads', 'studio_controls'];
       allow list: if isAdmin();
 
       allow create: if isAdmin() &&
-                       configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads'] &&
+                       configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads', 'studio_controls'] &&
                        incoming().keys().hasAll(['configType', 'payload', 'updatedAt']) &&
                        incoming().keys().hasOnly(['configType', 'payload', 'updatedAt']) &&
                        isValidAppConfig(incoming(), configId);
 
       allow update: if isAdmin() &&
-                       configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads'] &&
+                       configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads', 'studio_controls'] &&
                        isValidAppConfig(incoming(), configId) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedAt']);
 
-      allow delete: if isAdmin() && configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads'];
+      allow delete: if isAdmin() && configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads', 'studio_controls'];
     }
 
     // --- Collection: admins/{adminUid} ---
@@ -1052,20 +1075,63 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(paymentId) && (resource == null || existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
 
-      allow create: if isAdmin() &&
+      allow create: if isSignedIn() &&
                        isValidId(paymentId) &&
-                       incoming().paymentId == paymentId &&
                        incoming().keys().hasAll([
                          'paymentId', 'orderId', 'userId', 'planId', 'planName',
                          'amountInr', 'creditsGranted', 'mode', 'verificationMethod', 'createdAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'paymentId', 'orderId', 'userId', 'planId', 'planName',
-                         'amountInr', 'creditsGranted', 'mode', 'verificationMethod', 'createdAt'
+                         'paymentId', 'orderId', 'userId', 'userName', 'userEmail',
+                         'subscriptionId', 'planId', 'planName', 'durationDays',
+                         'baseAmountInr', 'gstAmountInr', 'amountInr', 'creditsGranted',
+                         'mode', 'status', 'queued', 'signature', 'verificationMethod',
+                         'adminNote', 'createdAt', 'updatedAt'
                        ]) &&
-                       isValidPaymentRecord(incoming());
+                       isValidPaymentRecord(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (
+                           incoming().userId == request.auth.uid &&
+                           incoming().verificationMethod in ['razorpay_sdk', 'redirect_checkout'] &&
+                           ('subscriptionId' in incoming()) && isValidSubscriptionId(incoming().subscriptionId) &&
+                           ('status' in incoming()) &&
+                           (
+                             incoming().status in ['initiated', 'pending', 'failed'] ||
+                             (incoming().status == 'successful' && isValidRazorpayPaymentId(incoming().paymentId))
+                           )
+                         )
+                       );
 
-      allow update: if false;
+      allow update: if isSignedIn() &&
+                       isValidId(paymentId) &&
+                       isValidPaymentRecord(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().amountInr == existing().amountInr &&
+                       incoming().creditsGranted == existing().creditsGranted &&
+                       (
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'status', 'adminNote', 'verificationMethod', 'paymentId', 'orderId', 'queued', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           existing().userId == request.auth.uid &&
+                           (!('status' in existing()) || existing().status in ['initiated', 'pending']) &&
+                           ('status' in incoming()) &&
+                           incoming().verificationMethod in ['razorpay_sdk', 'redirect_checkout'] &&
+                           (
+                             incoming().status == 'failed' ||
+                             (incoming().status == 'successful' && isValidRazorpayPaymentId(incoming().paymentId))
+                           ) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'paymentId', 'orderId', 'signature', 'status', 'queued', 'verificationMethod', 'adminNote', 'updatedAt'
+                           ])
+                         )
+                       );
+
       allow delete: if false;
     }
   }

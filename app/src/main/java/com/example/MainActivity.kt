@@ -3,6 +3,8 @@ package com.example
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -41,16 +43,20 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.WorkspacePremium
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -77,6 +83,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -114,10 +121,12 @@ import com.example.ui.tools.ToolsScreen
 import com.example.viewmodel.AuthGateState
 import com.example.viewmodel.AuthViewModel
 import com.example.viewmodel.MinesafMainViewModel
+import com.example.viewmodel.StudioWizardStep
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import com.razorpay.ExternalWalletListener
 import com.razorpay.PaymentData
 import com.razorpay.PaymentResultWithDataListener
 import kotlinx.coroutines.channels.awaitClose
@@ -147,7 +156,7 @@ private fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     awaitClose { removeAuthStateListener(listener) }
 }
 
-class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
+class MainActivity : ComponentActivity(), PaymentResultWithDataListener, ExternalWalletListener {
 
     private var wasBackgrounded: Boolean = false
 
@@ -170,12 +179,9 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
             }
         }
 
-        // Defer non-critical SDK warm-ups until after the first Compose frame draws (<300ms startup)
+        // Defer non-critical AdMob warm-up until after the first Compose frame draws (<300ms startup)
         window.decorView.post {
             MinesafAdManager.initialize(applicationContext)
-            if (!isFinishing && !isDestroyed) {
-                RazorpayCheckoutBridge.preload(this@MainActivity)
-            }
         }
     }
 
@@ -185,6 +191,11 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
             wasBackgrounded = false
             MinesafAdManager.showAppOpenIfAvailable(this, forceInitialLaunch = false)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        RazorpayCheckoutBridge.onHostActivityResumed()
     }
 
     override fun onStop() {
@@ -208,6 +219,10 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
 
     override fun onPaymentError(code: Int, response: String?, paymentData: PaymentData?) {
         RazorpayCheckoutBridge.onPaymentError(code, response, paymentData)
+    }
+
+    override fun onExternalWalletSelected(walletName: String?, paymentData: PaymentData?) {
+        RazorpayCheckoutBridge.onExternalWalletSelected(walletName, paymentData)
     }
 }
 
@@ -340,17 +355,94 @@ private fun MinesafAuthenticatedShell(
     val plansConfig by mainViewModel.plansConfig.collectAsStateWithLifecycle()
     val isProcessingCommerce by mainViewModel.isProcessingCommerce.collectAsStateWithLifecycle()
     val adsConfig by mainViewModel.adsConfig.collectAsStateWithLifecycle()
+    val studioControls by mainViewModel.studioControls.collectAsStateWithLifecycle()
+    val adminState by mainViewModel.adminState.collectAsStateWithLifecycle()
+    val myPaymentRecords by mainViewModel.myPaymentRecords.collectAsStateWithLifecycle()
     val isAdFreeUser by mainViewModel.isAdFreeUser.collectAsStateWithLifecycle()
     val userProfile by mainViewModel.userProfile.collectAsStateWithLifecycle()
+    val studioState by mainViewModel.studioState.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(MainTab.STUDIO) }
     var showToolsScreen by rememberSaveable { mutableStateOf(false) }
     var showNotificationsSheet by rememberSaveable { mutableStateOf(false) }
     var showPendingReportDialog by rememberSaveable { mutableStateOf(false) }
     var initialAppOpenAttempted by rememberSaveable { mutableStateOf(false) }
+    var dismissedAnnouncement by rememberSaveable { mutableStateOf("") }
+
+    val visibleTabs = remember(studioControls.plansSectionEnabled, studioControls.referralSectionEnabled) {
+        MainTab.entries.filter { tab ->
+            when (tab) {
+                MainTab.PLANS -> studioControls.plansSectionEnabled
+                MainTab.REFER -> studioControls.referralSectionEnabled
+                else -> true
+            }
+        }
+    }
+
+    LaunchedEffect(visibleTabs, studioControls.toolsSectionEnabled) {
+        if (currentTab !in visibleTabs) {
+            currentTab = MainTab.STUDIO
+        }
+        if (showToolsScreen && !studioControls.toolsSectionEnabled) {
+            showToolsScreen = false
+        }
+    }
 
     val activity = remember(context) { context.findMainActivity() }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    if (studioControls.maintenanceMode && !adminState.isAdmin) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Build,
+                        contentDescription = "Scheduled Maintenance",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(44.dp)
+                    )
+                    Text(
+                        text = "Scheduled Maintenance",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = studioControls.maintenanceMessage.ifBlank {
+                            "Minesaf AI Studio is undergoing quick maintenance. We will be right back shortly."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Sign Out")
+                    }
+                }
+            }
+        }
+        return
+    }
 
     LaunchedEffect(adsConfig, isAdFreeUser) {
         MinesafAdManager.updateState(context, adsConfig, isAdFreeUser)
@@ -419,16 +511,34 @@ private fun MinesafAuthenticatedShell(
     } else {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 600.dp
+            val isResultsDockVisible = currentTab == MainTab.STUDIO &&
+                studioState.currentStep == StudioWizardStep.RESULTS &&
+                studioState.result != null &&
+                !studioState.isGenerating
 
             Scaffold(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                bottomBar = {
+                    if (!useRail) {
+                        MinesafDockedBottomBar(
+                            tabs = visibleTabs,
+                            currentTab = currentTab,
+                            onSelectTab = { currentTab = it }
+                        )
+                    }
+                },
                 snackbarHost = {
                     SnackbarHost(
                         hostState = snackbarHostState,
                         modifier = Modifier
-                            .navigationBarsPadding()
-                            .padding(bottom = if (useRail) 8.dp else 62.dp)
+                            .padding(
+                                bottom = when {
+                                    useRail -> 16.dp
+                                    isResultsDockVisible -> 64.dp
+                                    else -> 8.dp
+                                }
+                            )
                     )
                 }
             ) { innerPadding ->
@@ -446,7 +556,7 @@ private fun MinesafAuthenticatedShell(
                                     .statusBarsPadding()
                                     .navigationBarsPadding()
                             ) {
-                                MainTab.entries.forEach { tab ->
+                                visibleTabs.forEach { tab ->
                                     val selected = currentTab == tab
                                     NavigationRailItem(
                                         selected = selected,
@@ -487,7 +597,13 @@ private fun MinesafAuthenticatedShell(
                                 MainTab.STUDIO -> StudioScreen(
                                     viewModel = mainViewModel,
                                     onOpenNotifications = { showNotificationsSheet = true },
-                                    onOpenPlans = { currentTab = MainTab.PLANS }
+                                    onOpenPlans = {
+                                        if (studioControls.plansSectionEnabled) {
+                                            currentTab = MainTab.PLANS
+                                        } else {
+                                            mainViewModel.showToast("Plans section is temporarily paused by Admin.")
+                                        }
+                                    }
                                 )
 
                                 MainTab.PROJECTS -> ProjectsScreen(
@@ -507,19 +623,78 @@ private fun MinesafAuthenticatedShell(
                                 MainTab.PROFILE -> ProfileScreen(
                                     viewModel = mainViewModel,
                                     onOpenTools = {
-                                        MinesafAdManager.showInterstitialIfReady(
-                                            activity = activity,
-                                            placement = AdPlacement.TOOLS_TRANSITION_INTERSTITIAL
-                                        ) {
-                                            showToolsScreen = true
+                                        if (!studioControls.toolsSectionEnabled) {
+                                            mainViewModel.showToast("Creator Tools are temporarily paused by Admin.")
+                                        } else {
+                                            MinesafAdManager.showInterstitialIfReady(
+                                                activity = activity,
+                                                placement = AdPlacement.TOOLS_TRANSITION_INTERSTITIAL
+                                            ) {
+                                                showToolsScreen = true
+                                            }
                                         }
                                     },
-                                    onOpenPlans = { currentTab = MainTab.PLANS },
+                                    onOpenPlans = {
+                                        if (studioControls.plansSectionEnabled) {
+                                            currentTab = MainTab.PLANS
+                                        } else {
+                                            mainViewModel.showToast("Plans section is temporarily paused by Admin.")
+                                        }
+                                    },
                                     onOpenNotifications = { showNotificationsSheet = true },
                                     onOpenPendingReport = { showPendingReportDialog = true },
                                     onSignOut = onSignOut,
                                     onAccountDeleted = onSignOut
                                 )
+                            }
+
+                            val bannerText = studioControls.announcementBanner.trim()
+                            if (bannerText.isNotBlank() && bannerText != dismissedAnnouncement && errorBanner.isNullOrBlank()) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .statusBarsPadding()
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                        .clickable(enabled = studioControls.announcementUrl.startsWith("https://") || studioControls.announcementUrl.startsWith("http://")) {
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(studioControls.announcementUrl.trim())))
+                                            }
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Notifications,
+                                            contentDescription = "Announcement",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = bannerText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(onClick = { dismissedAnnouncement = bannerText }) {
+                                            Icon(
+                                                Icons.Default.Close,
+                                                contentDescription = "Dismiss Announcement",
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             // Non-blocking floating top error banner (auto-dismisses after 3s)
@@ -560,16 +735,6 @@ private fun MinesafAuthenticatedShell(
                             }
                         }
                     }
-
-                    // Compact Floating Luminous / Neon Glass Bottom Pill Overlay (zero opaque bottom partition)
-                    if (!useRail) {
-                        Box(modifier = Modifier.align(Alignment.BottomCenter)) {
-                            MinesafFloatingGlassBottomBar(
-                                currentTab = currentTab,
-                                onSelectTab = { currentTab = it }
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -584,16 +749,22 @@ private fun MinesafAuthenticatedShell(
     }
 
     if (showPendingReportDialog) {
+        val latestIssueRecord = remember(myPaymentRecords) {
+            myPaymentRecords.firstOrNull { it.status == "pending" || it.status == "failed" || it.status == "initiated" }
+        }
         PendingSubscriptionReportDialog(
             plans = plansConfig.plans,
-            gstPercent = plansConfig.gstPercent,
+            gstPercent = plansConfig.effectiveGstPercent,
             isSubmitting = isProcessingCommerce,
-            onSubmit = { plan, amt, ref, note ->
+            defaultSubscriptionId = latestIssueRecord?.subscriptionId.orEmpty(),
+            defaultPaymentReference = latestIssueRecord?.paymentId.orEmpty(),
+            onSubmit = { plan, amt, ref, note, subId ->
                 mainViewModel.submitPendingSubscriptionReport(
                     plan = plan,
                     amountPaidInr = amt,
                     paymentReference = ref,
-                    issueNote = note
+                    issueNote = note,
+                    subscriptionId = subId
                 ) {
                     showPendingReportDialog = false
                 }
@@ -611,142 +782,102 @@ private fun MinesafAuthenticatedShell(
 }
 
 /**
- * Compact Floating Pill-Shaped Luminous / Neon Glass Bottom Navigation Bar.
- * - Sleek 54dp height pill inset from screen edges with glowing neon glass rim + top specular reflection
- * - Active tab features a translucent frosted glass capsule highlight + glowing cyan-indigo-emerald underline
- * - Respects system gesture/navigation bar insets cleanly via navigationBarsPadding()
+ * Crisp Docked Google / YouTube Studio Material 3 Bottom Navigation Bar.
+ * Pure elevated surface with top hairline divider, clean active pill behind icon,
+ * generous 48dp+ touch targets, and proper navigationBarsPadding().
  */
 @Composable
-private fun MinesafFloatingGlassBottomBar(
+private fun MinesafDockedBottomBar(
+    tabs: List<MainTab>,
     currentTab: MainTab,
     onSelectTab: (MainTab) -> Unit
 ) {
-    val isDark = LocalMinesafDarkTheme.current
-    val pillShape = RoundedCornerShape(25.dp)
-    val glassBg = if (isDark) Color(0xE60B1222) else Color(0xF2FFFDF9)
-    val glowShadowColor = if (isDark) Color(0x7038BDF8) else Color(0x330284C7)
-    val glowBrush = remember { minesafGlowUnderlineBrush() }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 5.dp),
-        contentAlignment = Alignment.Center
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Surface(
-            shape = pillShape,
-            color = glassBg,
-            border = BorderStroke(0.9.dp, minesafNavPillRimBrush(isDark)),
-            shadowElevation = 0.dp,
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
-                .shadow(
-                    elevation = if (isDark) 10.dp else 8.dp,
-                    shape = pillShape,
-                    ambientColor = glowShadowColor,
-                    spotColor = glowShadowColor
-                )
+                .navigationBarsPadding()
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                // Subtle glass specular highlight across the upper rim of the pill
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.86f)
-                        .height(1.dp)
-                        .align(Alignment.TopCenter)
-                        .background(minesafSpecularTopHighlight(isDark))
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.75.dp)
+                    .background(MaterialTheme.colorScheme.outline)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(62.dp)
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEach { tab ->
+                    val selected = currentTab == tab
+                    val activeTint by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = tween(100),
+                        label = "nav_tab_tint_${tab.route}"
+                    )
+                    val indicatorBg by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            Color.Transparent
+                        },
+                        animationSpec = tween(100),
+                        label = "nav_indicator_bg_${tab.route}"
+                    )
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    MainTab.entries.forEach { tab ->
-                        val selected = currentTab == tab
-                        val activeTint by animateColorAsState(
-                            targetValue = if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            animationSpec = tween(160),
-                            label = "nav_tab_tint_${tab.route}"
-                        )
-                        val capsuleBg by animateColorAsState(
-                            targetValue = if (selected) {
-                                if (isDark) Color(0x2E38BDF8) else Color(0x200284C7)
-                            } else {
-                                Color.Transparent
-                            },
-                            animationSpec = tween(160),
-                            label = "nav_capsule_bg_${tab.route}"
-                        )
-                        val capsuleShape = RoundedCornerShape(21.dp)
-
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = ripple(bounded = true, color = MaterialTheme.colorScheme.primary),
+                                onClick = { onSelectTab(tab) }
+                            )
+                            .testTag("nav_tab_${tab.route}"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(capsuleShape)
-                                .background(capsuleBg)
-                                .then(
-                                    if (selected) {
-                                        Modifier.border(
-                                            width = 0.9.dp,
-                                            color = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.50f else 0.34f),
-                                            shape = capsuleShape
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = ripple(bounded = true, color = MaterialTheme.colorScheme.primary),
-                                    onClick = { onSelectTab(tab) }
-                                )
-                                .testTag("nav_tab_${tab.route}"),
+                                .width(52.dp)
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(indicatorBg),
                             contentAlignment = Alignment.Center
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 2.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = tab.label,
-                                    tint = activeTint,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                                Spacer(Modifier.height(1.dp))
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        lineHeight = 12.sp
-                                    ),
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = activeTint,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .width(if (selected) 22.dp else 0.dp)
-                                        .height(2.5.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(if (selected) glowBrush else minesafGlassBorderBrush(isDark, false))
-                                )
-                            }
+                            Icon(
+                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                contentDescription = tab.label,
+                                tint = activeTint,
+                                modifier = Modifier.size(21.dp)
+                            )
                         }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                lineHeight = 13.sp
+                            ),
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = activeTint,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

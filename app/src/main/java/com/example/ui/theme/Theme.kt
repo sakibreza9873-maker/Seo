@@ -17,14 +17,14 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.example.data.model.ThemeMode
 
-val LocalMinesafDarkTheme = staticCompositionLocalOf { true }
+val LocalMinesafDarkTheme = staticCompositionLocalOf { false }
 
 private val MinesafLightColorScheme = lightColorScheme(
-    primary = BrandCobalt,
+    primary = MinesafPrimaryRed,                  // Signature crimson accent
     onPrimary = Color.White,
-    primaryContainer = ElectricVioletContainer,
-    onPrimaryContainer = OnElectricVioletContainer,
-    secondary = CrispMint,
+    primaryContainer = LightHighlightTint,        // Clean soft rose highlight (#FFF1F2)
+    onPrimaryContainer = MinesafOnHighlight,
+    secondary = CrispMint,                        // Emerald verified / ad-free accent
     onSecondary = Color.White,
     secondaryContainer = CrispMintContainer,
     onSecondaryContainer = OnCrispMintContainer,
@@ -32,18 +32,18 @@ private val MinesafLightColorScheme = lightColorScheme(
     onTertiary = Color.White,
     tertiaryContainer = CrispCyanContainer,
     onTertiaryContainer = Color(0xFF78350F),
-    background = LightBackground,
-    onBackground = DeepInk,
-    surface = LightCardSurface,
+    background = LightBackground,                 // #F7F8FA crisp neutral canvas
+    onBackground = DeepInk,                       // #0F172A crisp primary ink
+    surface = LightCardSurface,                   // #FFFFFF pure elevated surface
     onSurface = DeepInk,
-    surfaceVariant = LightSurfaceVariant,
-    onSurfaceVariant = MutedSlate,
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = SoftCanvasTint,
-    surfaceContainer = LightSurfaceVariant,
-    surfaceContainerHigh = Color(0xFFDCE5F2),
-    outline = LightBorder,
-    outlineVariant = SoftGray,
+    surfaceVariant = LightSurfaceVariant,         // #F1F3F6 subtle tonal container
+    onSurfaceVariant = MutedSlate,                // #475569 clean secondary ink
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFAFAFC),
+    surfaceContainer = SoftCanvasTint,            // #F1F3F6
+    surfaceContainerHigh = Color(0xFFE9ECEF),
+    outline = LightBorder,                        // #E5E7EB crisp neutral border
+    outlineVariant = Color(0xFFE2E8F0),
     error = DangerRed,
     onError = Color.White,
     errorContainer = DangerContainer,
@@ -52,7 +52,7 @@ private val MinesafLightColorScheme = lightColorScheme(
 
 private val MinesafDarkColorScheme = darkColorScheme(
     primary = ObsidianCyan,
-    onPrimary = Color(0xFF041322),
+    onPrimary = Color.White,
     primaryContainer = DarkVioletContainer,
     onPrimaryContainer = OnDarkVioletContainer,
     secondary = ObsidianEmerald,
@@ -81,17 +81,16 @@ private val MinesafDarkColorScheme = darkColorScheme(
     onErrorContainer = Color(0xFFFECACA)
 )
 
-// Sleek Obsidian Glassmorphism rounded geometry
 val MinesafShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(22.dp)
 )
 
 @Composable
 fun MinesafTheme(
-    themeMode: ThemeMode = ThemeMode.DARK,
+    themeMode: ThemeMode = ThemeMode.LIGHT,
     content: @Composable () -> Unit
 ) {
     val isDark = when (themeMode) {

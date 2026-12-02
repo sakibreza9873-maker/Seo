@@ -1,23 +1,20 @@
 package com.example.ui.projects
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -36,8 +34,6 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,20 +61,21 @@ import com.example.data.local.ProjectEntity
 import com.example.ui.components.MinesafCard
 import com.example.ui.components.MinesafGradientButton
 import com.example.ui.components.MinesafIconBadge
+import com.example.ui.components.MinesafKpiItem
+import com.example.ui.components.MinesafKpiStrip
 import com.example.ui.components.MinesafNativeAdCard
+import com.example.ui.components.MinesafStudioTopBar
+import com.example.ui.components.MinesafTabSpec
+import com.example.ui.components.MinesafUnderlineTabBar
 import com.example.ui.components.minesafGlassTextFieldColors
-import com.example.ui.theme.LocalMinesafDarkTheme
-import com.example.ui.theme.minesafSpecularTopHighlight
-import com.example.ui.theme.minesafSubtleHeaderGradient
 import com.example.viewmodel.MinesafMainViewModel
 
 private enum class ProjectFilter(val label: String) {
-    ALL("All SEO Packs"),
+    ALL("All Packs"),
     FAVORITES("Favorites"),
-    VERSIONS("Version History")
+    VERSIONS("Versions")
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProjectsScreen(
     viewModel: MinesafMainViewModel,
@@ -91,6 +88,7 @@ fun ProjectsScreen(
     val isAdFree by viewModel.isAdFreeUser.collectAsStateWithLifecycle()
 
     var selectedFilter by remember { mutableStateOf(ProjectFilter.ALL) }
+    var searchExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
     val filteredProjects = remember(projects, selectedFilter, searchQuery) {
@@ -108,122 +106,113 @@ fun ProjectsScreen(
         }
     }
 
-    val isDark = LocalMinesafDarkTheme.current
     val favoriteCount = remember(projects) { projects.count { it.favorite } }
+    val tabs = remember(projects.size, favoriteCount, versions.size) {
+        listOf(
+            MinesafTabSpec(ProjectFilter.ALL.name, "All (${projects.size})", "projects_filter_all"),
+            MinesafTabSpec(ProjectFilter.FAVORITES.name, "Favorites ($favoriteCount)", "projects_filter_favorites"),
+            MinesafTabSpec(ProjectFilter.VERSIONS.name, "Versions (${versions.size})", "projects_filter_versions")
+        )
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(minesafSubtleHeaderGradient(isDark))
-                .statusBarsPadding()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+        // Crisp YouTube Studio Top Bar with inline search toggle + sync status pill
+        MinesafStudioTopBar(
+            title = "Projects",
+            subtitle = "${projects.size} saved local-first SEO packs",
+            actions = {
+                IconButton(
+                    onClick = {
+                        searchExpanded = !searchExpanded
+                        if (!searchExpanded) searchQuery = ""
+                    },
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Projects Workspace",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${projects.size} saved local-first SEO packs",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (prefs.cloudSyncEnabled) MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
-                            else MaterialTheme.colorScheme.outline
-                        )
+                    Icon(
+                        imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
+                        contentDescription = if (searchExpanded) "Close Search" else "Search Projects",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (prefs.cloudSyncEnabled) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(
+                        0.75.dp,
+                        if (prefs.cloudSyncEnabled) MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
+                        else MaterialTheme.colorScheme.outline
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (prefs.cloudSyncEnabled) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff,
-                                contentDescription = null,
-                                tint = if (prefs.cloudSyncEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = if (prefs.cloudSyncEnabled) "Sync ON" else "Local Only",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (prefs.cloudSyncEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Icon(
+                            imageVector = if (prefs.cloudSyncEnabled) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff,
+                            contentDescription = null,
+                            tint = if (prefs.cloudSyncEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (prefs.cloudSyncEnabled) "Sync" else "Local",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (prefs.cloudSyncEnabled) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
-                Box(
+            }
+        )
+
+        // Expandable Google-style Search Bar
+        AnimatedVisibility(visible = searchExpanded) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search SEO projects, scripts, or platforms...") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = minesafGlassTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(0.75.dp)
-                        .background(minesafSpecularTopHighlight(isDark))
+                        .testTag("projects_search_input")
                 )
             }
         }
 
+        // Crisp Underline Tab Bar
+        MinesafUnderlineTabBar(
+            tabs = tabs,
+            selectedKey = selectedFilter.name,
+            onSelect = { key ->
+                ProjectFilter.entries.firstOrNull { it.name == key }?.let { selectedFilter = it }
+            }
+        )
+
+        // Compact Fluent KPI Strip + Focused List Viewport
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ProjectMiniStatTile(label = "SEO Packs", value = "${projects.size}", modifier = Modifier.weight(1f))
-                ProjectMiniStatTile(label = "Favorites", value = "$favoriteCount", modifier = Modifier.weight(1f))
-                ProjectMiniStatTile(label = "Versions", value = "${versions.size}", modifier = Modifier.weight(1f))
-            }
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Search SEO projects, scripts, or platforms...") },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = minesafGlassTextFieldColors(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("projects_search_input")
+            MinesafKpiStrip(
+                items = listOf(
+                    MinesafKpiItem("SEO Packs", "${projects.size}"),
+                    MinesafKpiItem("Favorites", "$favoriteCount", highlight = favoriteCount > 0),
+                    MinesafKpiItem("Versions", "${versions.size}")
+                )
             )
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ProjectFilter.entries.forEach { tab ->
-                    FilterChip(
-                        selected = selectedFilter == tab,
-                        onClick = { selectedFilter = tab },
-                        label = { Text(tab.label, maxLines = 1) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ),
-                        modifier = Modifier.testTag("projects_filter_${tab.name.lowercase()}")
-                    )
-                }
-            }
 
             if (selectedFilter == ProjectFilter.VERSIONS) {
                 if (versions.isEmpty()) {
@@ -233,15 +222,15 @@ fun ProjectsScreen(
                     )
                 } else {
                     LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(bottom = 86.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 12.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         items(versions, key = { it.versionId }) { ver ->
-                            MinesafCard(contentPadding = 14.dp) {
+                            MinesafCard(contentPadding = 12.dp) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     MinesafIconBadge(icon = Icons.Outlined.History)
                                     Column(modifier = Modifier.weight(1f)) {
@@ -260,7 +249,6 @@ fun ProjectsScreen(
                                 }
                             }
                         }
-                        item { Spacer(Modifier.navigationBarsPadding()) }
                     }
                 }
             } else if (filteredProjects.isEmpty()) {
@@ -271,12 +259,12 @@ fun ProjectsScreen(
             } else {
                 val nativeInterval = adsConfig.nativeInterval.coerceIn(2, 20)
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 86.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     itemsIndexed(filteredProjects, key = { _, project -> project.id }) { index, project ->
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             ProjectCardItem(
                                 project = project,
                                 onOpen = {
@@ -297,7 +285,6 @@ fun ProjectsScreen(
                             }
                         }
                     }
-                    item { Spacer(Modifier.navigationBarsPadding()) }
                 }
             }
         }
@@ -314,21 +301,20 @@ private fun ProjectCardItem(
     onDelete: () -> Unit
 ) {
     MinesafCard(
-        contentPadding = 14.dp,
-        contentSpacing = 12.dp,
-        showTopAccentStrip = true,
+        contentPadding = 12.dp,
+        contentSpacing = 10.dp,
         modifier = Modifier
             .clickable(onClick = onOpen)
             .testTag("project_card_${project.id}")
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(50.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
@@ -336,14 +322,15 @@ private fun ProjectCardItem(
                     imageVector = Icons.Outlined.FolderOpen,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
 
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = project.projectTitle,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -353,14 +340,14 @@ private fun ProjectCardItem(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
                             text = "${project.platform} • v${project.versionNumber}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                     Text(
@@ -374,7 +361,7 @@ private fun ProjectCardItem(
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -384,36 +371,39 @@ private fun ProjectCardItem(
             OutlinedButton(
                 onClick = onExport,
                 shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier
                     .height(40.dp)
                     .testTag("export_project_${project.id}")
             ) {
-                Icon(Icons.Outlined.IosShare, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Export SEO Pack", style = MaterialTheme.typography.labelMedium)
+                Icon(Icons.Outlined.IosShare, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Export Pack", style = MaterialTheme.typography.labelMedium)
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onToggleFavorite) {
+                IconButton(onClick = onToggleFavorite, modifier = Modifier.size(40.dp)) {
                     Icon(
                         imageVector = if (project.favorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
                         contentDescription = "Favorite Project",
-                        tint = if (project.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (project.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
-                IconButton(onClick = onDuplicate) {
+                IconButton(onClick = onDuplicate, modifier = Modifier.size(40.dp)) {
                     Icon(
                         imageVector = Icons.Outlined.ContentCopy,
                         contentDescription = "Duplicate Project",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-                IconButton(onClick = onDelete) {
+                IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
                     Icon(
                         imageVector = Icons.Outlined.Delete,
                         contentDescription = "Delete Project",
-                        tint = MaterialTheme.colorScheme.error
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -426,15 +416,15 @@ private fun EmptyProjectsState(
     message: String,
     onOpenStudio: () -> Unit
 ) {
-    MinesafCard(contentPadding = 28.dp) {
+    MinesafCard(contentPadding = 24.dp) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(64.dp)
+                    .size(56.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
@@ -443,17 +433,18 @@ private fun EmptyProjectsState(
                     imageVector = Icons.Outlined.FolderOpen,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(26.dp)
                 )
             }
             Text(
                 text = "Your SEO Workspace Is Ready",
                 style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = message,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
@@ -461,41 +452,9 @@ private fun EmptyProjectsState(
             MinesafGradientButton(
                 text = "Create in Studio",
                 leadingIcon = Icons.Outlined.AutoAwesome,
-                height = 48.dp,
+                height = 46.dp,
                 onClick = onOpenStudio,
                 modifier = Modifier.testTag("empty_projects_open_studio_button")
-            )
-        }
-    }
-}
-
-@Composable
-private fun ProjectMiniStatTile(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    val isDark = LocalMinesafDarkTheme.current
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.78f),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

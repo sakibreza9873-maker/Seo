@@ -33,6 +33,14 @@ data class SeoBundleResponse(
     val syncBadgeNote: String
 )
 
+data class ChatRefinementResponse(
+    val reply: String,
+    val previewHeadline: String,
+    val previewBody: String,
+    val proposedItems: List<String>,
+    val applyKind: String = "replace_target"
+)
+
 class MinesafAiRepository(
     private val serverApi: ServerAiApiService = ServerAiApiService()
 ) {
@@ -90,7 +98,7 @@ class MinesafAiRepository(
         currentHashtags: List<String> = emptyList(),
         currentKeywords: List<String> = emptyList(),
         @Suppress("UNUSED_PARAMETER") apiProvidersConfig: ApiProvidersConfig = ApiProvidersConfig()
-    ): Result<Pair<String, List<String>>> = withContext(Dispatchers.Default) {
+    ): Result<ChatRefinementResponse> = withContext(Dispatchers.Default) {
         LocalMetadataGenerator.editTextAssetLocally(
             target = target,
             currentValue = currentValue,
@@ -277,7 +285,7 @@ class MinesafAiRepository(
                 }
             }
             val model by lazy {
-                Firebase.ai.generativeModel("gemini-3.8-flash")
+                Firebase.ai.generativeModel("gemini-2.5-flash")
             }
 
             onProgress(0.65f)
@@ -292,17 +300,17 @@ class MinesafAiRepository(
             onProgress(1.0f)
             val transcript = response.text?.trim().orEmpty()
             if (transcript.isBlank()) {
-                Result.failure(IllegalStateException("No clear speech detected in the selected clip."))
+                Result.failure(IllegalStateException("No clear speech detected in the selected clip. You can type or paste your talking points below."))
             } else {
-                Result.success(transcript)
+                Result.success(transcript.take(5000))
             }
         } catch (e: TimeoutCancellationException) {
-            Result.failure(IllegalStateException("Video script extraction timed out after 60 seconds."))
+            Result.failure(IllegalStateException("Video script extraction timed out. Try a shorter clip or paste your script manually."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Video-to-script extraction failed", e)
-            Result.failure(IllegalStateException(e.localizedMessage ?: "Failed to extract spoken script from video."))
+            Result.failure(IllegalStateException("Couldn't auto-transcribe this clip (${e.localizedMessage ?: "offline/unsupported"}). Paste or write your script below to continue."))
         }
     }
 

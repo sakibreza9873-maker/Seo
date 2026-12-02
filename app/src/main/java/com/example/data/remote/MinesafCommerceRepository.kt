@@ -3,6 +3,7 @@ package com.example.data.remote
 import com.example.core.DeviceUtils
 import com.example.core.OperationType
 import com.example.core.handleFirestoreError
+import com.example.data.model.PaymentRecord
 import com.example.data.model.PendingSubscriptionReport
 import com.example.data.model.QueuedPlanEntry
 import com.example.data.model.ReferralConfig
@@ -43,19 +44,180 @@ class MinesafCommerceRepository(
     private val db get() = coreRepo.db
     private val auth get() = coreRepo.auth
 
-    // --- 1. Subscriptions & Automatic Plan Queueing ---
+    // --- 1. Subscriptions, Payment Ledger & Automatic Plan Queueing ---
+    suspend fun createInitiatedPaymentRecord(
+        profile: UserProfile,
+        subscriptionId: String,
+        plan: SubscriptionPlanConfig,
+        baseAmountInr: Int,
+        gstAmountInr: Int,
+        totalPaidInr: Int,
+        mode: String,
+        verificationMethod: String,
+        queued: Boolean,
+        initialStatus: String = "initiated",
+        orderId: String = "",
+        adminNote: String = ""
+    ): Result<String> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not authenticated"))
+        val docId = DeviceUtils.sanitizeId("payrec_${subscriptionId.lowercase(Locale.US)}")
+        return try {
+            db.collection("payment_records").document(docId).set(
+                mapOf(
+                    "subscriptionId" to subscriptionId,
+                    "paymentId" to "",
+                    "orderId" to orderId.trim().take(128),
+                    "userId" to uid,
+                    "userName" to profile.fullName.take(80),
+                    "userEmail" to profile.email.take(120).ifBlank { auth.currentUser?.email.orEmpty() },
+                    "planId" to plan.id,
+                    "planName" to plan.name.take(80),
+                    "durationDays" to plan.durationDays.toLong().coerceIn(1L, 3650L),
+                    "baseAmountInr" to baseAmountInr.toLong().coerceAtLeast(0L),
+                    "gstAmountInr" to gstAmountInr.toLong().coerceAtLeast(0L),
+                    "amountInr" to totalPaidInr.toLong().coerceAtLeast(1L),
+                    "creditsGranted" to plan.dailyCredits.toLong().coerceIn(3L, 500L),
+                    "mode" to (if (mode.equals("live", true)) "live" else "test"),
+                    "status" to initialStatus,
+                    "queued" to queued,
+                    "signature" to "",
+                    "verificationMethod" to verificationMethod,
+                    "adminNote" to adminNote.trim().take(400),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(docId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "payment_records/$docId")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun finalizePaymentRecordSuccess(
+        paymentRecordDocId: String,
+        paymentId: String,
+        orderId: String,
+        signature: String,
+        queued: Boolean,
+        verificationMethod: String,
+        adminNote: String = "",
+        fallbackProfile: UserProfile? = null,
+        fallbackPlan: SubscriptionPlanConfig? = null,
+        fallbackSubscriptionId: String = "",
+        fallbackBaseAmountInr: Int = 0,
+        fallbackGstAmountInr: Int = 0,
+        fallbackTotalInr: Int = 0,
+        fallbackMode: String = "test"
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid
+        val cleanDocId = paymentRecordDocId.trim()
+        return try {
+            if (cleanDocId.isNotBlank()) {
+                db.collection("payment_records").document(cleanDocId).update(
+                    mapOf(
+                        "paymentId" to paymentId.trim().take(128),
+                        "orderId" to orderId.trim().take(128),
+                        "signature" to signature.trim().take(200),
+                        "status" to "successful",
+                        "queued" to queued,
+                        "verificationMethod" to verificationMethod,
+                        "adminNote" to adminNote.trim().take(400),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else if (uid != null && fallbackSubscriptionId.isNotBlank() && fallbackPlan != null) {
+                val newDocId = DeviceUtils.sanitizeId("payrec_${fallbackSubscriptionId.lowercase(Locale.US)}")
+                db.collection("payment_records").document(newDocId).set(
+                    mapOf(
+                        "subscriptionId" to fallbackSubscriptionId,
+                        "paymentId" to paymentId.trim().take(128),
+                        "orderId" to orderId.trim().take(128),
+                        "userId" to uid,
+                        "userName" to (fallbackProfile?.fullName.orEmpty().ifBlank { "Creator" }.take(80)),
+                        "userEmail" to (fallbackProfile?.email.orEmpty().ifBlank { auth.currentUser?.email.orEmpty() }.take(120)),
+                        "planId" to fallbackPlan.id,
+                        "planName" to fallbackPlan.name.take(80),
+                        "durationDays" to fallbackPlan.durationDays.toLong().coerceIn(1L, 3650L),
+                        "baseAmountInr" to fallbackBaseAmountInr.toLong().coerceAtLeast(0L),
+                        "gstAmountInr" to fallbackGstAmountInr.toLong().coerceAtLeast(0L),
+                        "amountInr" to fallbackTotalInr.toLong().coerceAtLeast(1L),
+                        "creditsGranted" to fallbackPlan.dailyCredits.toLong().coerceIn(3L, 500L),
+                        "mode" to (if (fallbackMode.equals("live", true)) "live" else "test"),
+                        "status" to "successful",
+                        "queued" to queued,
+                        "signature" to signature.trim().take(200),
+                        "verificationMethod" to verificationMethod,
+                        "adminNote" to adminNote.trim().take(400),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markPaymentRecordFailed(
+        paymentRecordDocId: String,
+        reason: String,
+        verificationMethod: String = "razorpay_sdk"
+    ): Result<Unit> {
+        val cleanDocId = paymentRecordDocId.trim()
+        if (cleanDocId.isBlank()) return Result.success(Unit)
+        return try {
+            db.collection("payment_records").document(cleanDocId).update(
+                mapOf(
+                    "status" to "failed",
+                    "verificationMethod" to verificationMethod,
+                    "adminNote" to reason.trim().take(400),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    fun observeMyPaymentRecords(uid: String): Flow<List<PaymentRecord>> = flow {
+        emitAll(
+            db.collection("payment_records")
+                .whereEqualTo("userId", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(PaymentRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    emit(emptyList())
+                }
+        )
+    }
+
     suspend fun activateOrQueueSubscriptionPlan(
         profile: UserProfile,
         plan: SubscriptionPlanConfig,
         paymentId: String,
+        subscriptionId: String,
         totalPaidInr: Int,
         referralConfig: ReferralConfig
     ): Result<Pair<UserProfile, Boolean>> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not authenticated"))
         val cleanPayId = paymentId.trim()
-        if (!Regex("^pay_[a-zA-Z0-9]+$").matches(cleanPayId)) {
+        if (!Regex("^pay_[A-Za-z0-9]{10,}$").matches(cleanPayId)) {
             return Result.failure(IllegalArgumentException("Invalid Razorpay payment reference."))
         }
+        val cleanSubId = subscriptionId.trim().ifBlank { DeviceUtils.generateSubscriptionId() }
 
         val path = "users/$uid"
         return try {
@@ -63,6 +225,8 @@ class MinesafCommerceRepository(
             val todayKey = DeviceUtils.formatDateKey(Date(nowMillis))
             val currentlyActivePaid = profile.hasActivePaidPlan(nowMillis)
             val planQuota = plan.dailyCredits.toLong().coerceIn(3L, 500L)
+            val newTotalPaid = profile.totalPaidInr + totalPaidInr.toLong().coerceAtLeast(0L)
+            val newSuccessCount = profile.successfulPaymentsCount + 1L
 
             val updatedProfile: UserProfile
             val wasQueued: Boolean
@@ -77,6 +241,7 @@ class MinesafCommerceRepository(
                     durationDays = plan.durationDays.toLong(),
                     dailyCredits = planQuota,
                     paymentId = cleanPayId,
+                    subscriptionId = cleanSubId,
                     amountInr = totalPaidInr.toLong(),
                     queuedAtMillis = nowMillis
                 )
@@ -90,6 +255,8 @@ class MinesafCommerceRepository(
                         "planExpiresAt" to profile.planExpiresAt,
                         "queuedPlans" to updatedQueue.map { it.toFirestoreMap() },
                         "lastPaymentId" to cleanPayId,
+                        "totalPaidInr" to newTotalPaid,
+                        "successfulPaymentsCount" to newSuccessCount,
                         "lastResetDate" to profile.lastResetDate.ifBlank { todayKey },
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -99,12 +266,17 @@ class MinesafCommerceRepository(
                     uid = uid,
                     type = "plan_queued",
                     delta = 0L,
-                    title = "Queued Next Plan: ${plan.name} (starts automatically after ${profile.planName})",
+                    title = "Queued Next Plan: ${plan.name} • $cleanSubId (starts after ${profile.planName})",
                     modelUsed = plan.name,
                     amountInr = totalPaidInr.toLong(),
                     paymentId = cleanPayId
                 )
-                updatedProfile = profile.copy(queuedPlans = updatedQueue, lastPaymentId = cleanPayId)
+                updatedProfile = profile.copy(
+                    queuedPlans = updatedQueue,
+                    lastPaymentId = cleanPayId,
+                    totalPaidInr = newTotalPaid,
+                    successfulPaymentsCount = newSuccessCount
+                )
                 wasQueued = true
             } else {
                 val expiresAt = Timestamp(Date(nowMillis + plan.durationDays.toLong() * 86_400_000L))
@@ -117,6 +289,9 @@ class MinesafCommerceRepository(
                         "planExpiresAt" to expiresAt,
                         "queuedPlans" to profile.queuedPlans.map { it.toFirestoreMap() },
                         "lastPaymentId" to cleanPayId,
+                        "activeSubscriptionId" to cleanSubId,
+                        "totalPaidInr" to newTotalPaid,
+                        "successfulPaymentsCount" to newSuccessCount,
                         "lastResetDate" to todayKey,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -126,7 +301,7 @@ class MinesafCommerceRepository(
                     uid = uid,
                     type = "plan_upgrade",
                     delta = 0L,
-                    title = "Activated ${plan.name} (${plan.durationLabel} • ${DeviceUtils.formatInr(totalPaidInr)} incl. GST)",
+                    title = "Activated ${plan.name} • $cleanSubId (${plan.durationLabel} • ${DeviceUtils.formatInr(totalPaidInr)})",
                     modelUsed = plan.name,
                     amountInr = totalPaidInr.toLong(),
                     paymentId = cleanPayId
@@ -138,7 +313,10 @@ class MinesafCommerceRepository(
                     dailyFreeCredits = planQuota,
                     planExpiresAt = expiresAt,
                     lastResetDate = todayKey,
-                    lastPaymentId = cleanPayId
+                    lastPaymentId = cleanPayId,
+                    activeSubscriptionId = cleanSubId,
+                    totalPaidInr = newTotalPaid,
+                    successfulPaymentsCount = newSuccessCount
                 )
                 wasQueued = false
             }
@@ -188,7 +366,8 @@ class MinesafCommerceRepository(
         plan: SubscriptionPlanConfig,
         amountPaidInr: Int,
         paymentReference: String,
-        issueNote: String
+        issueNote: String,
+        subscriptionId: String = ""
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not authenticated"))
         val cleanRef = paymentReference.trim().take(120)
@@ -201,22 +380,25 @@ class MinesafCommerceRepository(
         }
         val path = "pending_subscription_reports"
         return try {
-            db.collection("pending_subscription_reports").document().set(
-                mapOf(
-                    "userId" to uid,
-                    "userEmail" to profile.email.take(120).ifBlank { auth.currentUser?.email.orEmpty() },
-                    "userName" to profile.fullName.take(80),
-                    "planId" to plan.id,
-                    "planName" to plan.name.take(80),
-                    "amountPaidInr" to amountPaidInr.coerceIn(1, 100000).toLong(),
-                    "paymentReference" to cleanRef,
-                    "issueNote" to cleanNote,
-                    "status" to "pending",
-                    "adminNote" to "",
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val payload = mutableMapOf<String, Any>(
+                "userId" to uid,
+                "userEmail" to profile.email.take(120).ifBlank { auth.currentUser?.email.orEmpty() },
+                "userName" to profile.fullName.take(80),
+                "planId" to plan.id,
+                "planName" to plan.name.take(80),
+                "amountPaidInr" to amountPaidInr.coerceIn(1, 100000).toLong(),
+                "paymentReference" to cleanRef,
+                "issueNote" to cleanNote,
+                "status" to "pending",
+                "adminNote" to "",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val cleanSub = subscriptionId.trim()
+            if (cleanSub.isNotBlank()) {
+                payload["subscriptionId"] = cleanSub
+            }
+            db.collection("pending_subscription_reports").document().set(payload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

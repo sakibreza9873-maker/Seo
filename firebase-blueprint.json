@@ -44,7 +44,10 @@
           "description": "Upcoming subscription plans queued to auto-activate sequentially when the active plan expires."
         },
         "lastPaymentId": { "type": "string", "description": "Most recent Razorpay payment ID applied to this account." },
-        "referralCode": { "type": "string", "description": "Unique auto-generated short referral code (msr + 4 digits, e.g. msr9826)." },
+        "activeSubscriptionId": { "type": "string", "description": "Unique Minesaf Subscription ID (e.g. MSUB-20261129-A1B2C3) for the active paid plan." },
+        "totalPaidInr": { "type": "integer", "description": "Cumulative lifetime INR paid across successful Razorpay subscriptions." },
+        "successfulPaymentsCount": { "type": "integer", "description": "Total number of verified successful subscription payments." },
+        "referralCode": { "type": "string", "description": "Unique auto-generated short referral code (fsqnovXXXX or msrXXXX)." },
         "referredByCode": { "type": "string", "description": "Referral code entered at sign-up or manually before first claim." },
         "referredByUid": { "type": "string", "description": "UID of the referrer whose code was claimed." },
         "referralBlocked": { "type": "boolean", "description": "Admin per-user block flag for the Referral section." },
@@ -244,14 +247,42 @@
     },
     "AppConfig": {
       "title": "AppConfig",
-      "description": "Admin-managed live configuration documents (models, plans, promo, support, cms, api_providers, referral, ads).",
+      "description": "Admin-managed live configuration documents (models, plans, promo, support, cms, api_providers, referral, ads, studio_controls).",
       "type": "object",
       "properties": {
-        "configType": { "type": "string", "enum": ["models", "plans", "promo", "support", "cms", "api_providers", "referral", "ads"] },
+        "configType": { "type": "string", "enum": ["models", "plans", "promo", "support", "cms", "api_providers", "referral", "ads", "studio_controls"] },
         "payload": { "type": "object" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["configType", "payload", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "End-to-end Razorpay checkout & subscription transaction ledger with unique Subscription ID, GST breakdown, and Admin Success/Fail override support.",
+      "type": "object",
+      "properties": {
+        "subscriptionId": { "type": "string" },
+        "paymentId": { "type": "string" },
+        "orderId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string", "format": "email" },
+        "planId": { "type": "string" },
+        "planName": { "type": "string" },
+        "durationDays": { "type": "integer" },
+        "baseAmountInr": { "type": "integer" },
+        "gstAmountInr": { "type": "integer" },
+        "amountInr": { "type": "integer" },
+        "creditsGranted": { "type": "integer" },
+        "mode": { "type": "string", "enum": ["test", "live"] },
+        "status": { "type": "string", "enum": ["initiated", "pending", "successful", "failed"] },
+        "queued": { "type": "boolean" },
+        "verificationMethod": { "type": "string", "enum": ["server_hmac", "webhook_hmac", "razorpay_sdk", "redirect_checkout", "admin_override"] },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["paymentId", "orderId", "userId", "planId", "planName", "amountInr", "creditsGranted", "mode", "verificationMethod", "createdAt"]
     },
     "AdminRecord": {
       "title": "AdminRecord",
@@ -312,7 +343,11 @@
     },
     "/app_config/{configId}": {
       "schema": { "$ref": "#/entities/AppConfig" },
-      "description": "Live real-time config for MSR models, plans (+ GST & Razorpay key), referral bonuses/download link, help link, promo, and CMS."
+      "description": "Live real-time config for MSR models, plans (+ GST & Razorpay key), studio controls, referral bonuses/download link, help link, promo, ads, and CMS."
+    },
+    "/payment_records/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Razorpay payment & unique Subscription ID ledger with per-user spend tracking and admin manual Success/Fail override controls."
     },
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminRecord" },

@@ -5,7 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,19 +17,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalance
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Link
@@ -49,6 +48,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -72,17 +73,30 @@ import com.example.data.model.VOUCHER_BRANDS
 import com.example.data.model.WithdrawalRequest
 import com.example.ui.components.MinesafCard
 import com.example.ui.components.MinesafGradientButton
+import com.example.ui.components.MinesafKpiItem
+import com.example.ui.components.MinesafKpiStrip
 import com.example.ui.components.MinesafSectionHeader
+import com.example.ui.components.MinesafStudioTopBar
+import com.example.ui.components.MinesafTabSpec
+import com.example.ui.components.MinesafUnderlineTabBar
 import com.example.ui.components.minesafGlassTextFieldColors
-import com.example.ui.theme.LocalMinesafDarkTheme
-import com.example.ui.theme.minesafSpecularTopHighlight
-import com.example.ui.theme.minesafSubtleHeaderGradient
 import com.example.viewmodel.MinesafMainViewModel
 
 private enum class WithdrawMethod(val key: String, val label: String) {
     VOUCHER("voucher", "Gift Voucher"),
     UPI("upi", "UPI"),
     BANK("bank", "Bank")
+}
+
+private enum class ReferralSectionTab(val key: String, val label: String) {
+    INVITE("invite", "Invite & Tiers"),
+    WITHDRAW("withdraw", "Withdraw"),
+    HISTORY("history", "History")
+}
+
+private enum class ReferralHistorySubTab(val label: String) {
+    REWARDS("Rewards"),
+    WITHDRAWALS("Withdrawals")
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -97,8 +111,9 @@ fun ReferralScreen(
     val withdrawals by viewModel.withdrawalRequests.collectAsStateWithLifecycle()
     val summary by viewModel.referralWalletSummary.collectAsStateWithLifecycle()
     val isProcessing by viewModel.isProcessingCommerce.collectAsStateWithLifecycle()
-    val isDark = LocalMinesafDarkTheme.current
 
+    var activeTab by remember { mutableStateOf(ReferralSectionTab.INVITE) }
+    var historySubTab by remember { mutableStateOf(ReferralHistorySubTab.REWARDS) }
     var manualCodeInput by remember { mutableStateOf("") }
     var withdrawMethod by remember { mutableStateOf(WithdrawMethod.VOUCHER) }
     var selectedBrand by remember { mutableStateOf(VOUCHER_BRANDS.first()) }
@@ -107,66 +122,37 @@ fun ReferralScreen(
     var accountHolderInput by remember { mutableStateOf("") }
     var bankAccountInput by remember { mutableStateOf("") }
     var ifscInput by remember { mutableStateOf("") }
+    var showAllRewards by remember { mutableStateOf(false) }
+    var showAllWithdrawals by remember { mutableStateOf(false) }
 
     val isSectionBlocked = !config.globalEnabled || profile?.referralBlocked == true
     val myCode = profile?.referralCode?.ifBlank { "msr0000" } ?: "msr0000"
     val myShareLink = config.buildShareLink(myCode)
     val upiBankUnlocked = summary.availableToWithdrawInr >= config.minBankUpiInr
+    val totalHistoryCount = rewards.size + withdrawals.size
 
     val glassInputColors = minesafGlassTextFieldColors()
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Edge-to-Edge Luminous Glass Header
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(minesafSubtleHeaderGradient(isDark))
-                .statusBarsPadding()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+        // Slim Google / YouTube Studio Top Bar
+        MinesafStudioTopBar(
+            title = "Refer & Earn",
+            subtitle = "Earn up to ${DeviceUtils.formatInr(config.bonus1YearInr)}/creator • ${config.holdDays}d unlock",
+            actions = {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(8.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Refer & Earn",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "Share your code • Earn up to ${DeviceUtils.formatInr(config.bonus1YearInr)} per creator • ${config.holdDays}-day unlock",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(
-                            text = "${DeviceUtils.formatInr(summary.availableToWithdrawInr)} Ready",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
+                    Text(
+                        text = "${DeviceUtils.formatInr(summary.availableToWithdrawInr)} Ready",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(0.75.dp)
-                        .background(minesafSpecularTopHighlight(isDark))
-                )
             }
-        }
+        )
 
         if (isSectionBlocked) {
             Box(
@@ -213,91 +199,71 @@ fun ReferralScreen(
             return
         }
 
-        LazyColumn(
+        // Fixed Non-Scrolling Hero: Referral Code Strip + Inline Wallet KPI Strip
+        Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 92.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 1. Referral Identity Card (Copy Code + Copy Link + Share)
-            item {
-                MinesafCard(showTopAccentStrip = true) {
-                    MinesafSectionHeader(
-                        title = "Your Referral Code",
-                        subtitle = "Friends enter this code during account creation or in Refer & Earn.",
-                        icon = Icons.Outlined.CardGiftcard
-                    )
-
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = "UNIQUE CODE",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
-                                )
-                                Text(
-                                    text = myCode,
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.testTag("my_referral_code_text")
-                                )
-                            }
-                            Button(
-                                onClick = {
-                                    copyToClipboard(context, "Referral Code", myCode)
-                                    viewModel.showToast("Referral code '$myCode' copied!")
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("copy_referral_code_button")
-                            ) {
-                                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Copy Code")
-                            }
-                        }
+            MinesafCard(
+                contentPadding = 12.dp,
+                contentSpacing = 8.dp
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "YOUR REFERRAL CODE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = myCode,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("my_referral_code_text")
+                        )
                     }
-
-                    Text(
-                        text = myShareLink,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        OutlinedButton(
+                            onClick = {
+                                copyToClipboard(context, "Referral Code", myCode)
+                                viewModel.showToast("Referral code '$myCode' copied!")
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("copy_referral_code_button")
+                        ) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Copy", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                        }
                         OutlinedButton(
                             onClick = {
                                 copyToClipboard(context, "Minesaf Referral Link", myShareLink)
                                 viewModel.showToast("Referral download link copied!")
                             },
                             shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                             modifier = Modifier
-                                .weight(1f)
                                 .height(48.dp)
                                 .testTag("copy_referral_link_button")
                         ) {
-                            Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Copy Link", maxLines = 1)
+                            Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Link", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                         }
                         Button(
                             onClick = {
@@ -311,413 +277,576 @@ fun ReferralScreen(
                                 }
                             },
                             shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier
-                                .weight(1f)
                                 .height(48.dp)
                                 .testTag("share_referral_button")
                         ) {
-                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Share", maxLines = 1)
+                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Share", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                         }
                     }
                 }
             }
 
-            // 2. Manual Referral Code Entry (if not already linked)
-            item {
-                val linkedCode = profile?.referredByCode.orEmpty()
-                MinesafCard {
-                    if (linkedCode.isNotBlank()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.CheckCircle,
-                                contentDescription = "Linked",
-                                tint = MaterialTheme.colorScheme.secondary
+            MinesafKpiStrip(
+                items = listOf(
+                    MinesafKpiItem(
+                        label = "Pending (${config.holdDays}d)",
+                        value = DeviceUtils.formatInr(summary.pendingHoldInr),
+                        caption = "${summary.totalReferrals} referrals"
+                    ),
+                    MinesafKpiItem(
+                        label = "Available",
+                        value = DeviceUtils.formatInr(summary.availableToWithdrawInr),
+                        caption = "Ready to claim",
+                        highlight = summary.availableToWithdrawInr > 0
+                    ),
+                    MinesafKpiItem(
+                        label = "Withdrawn",
+                        value = DeviceUtils.formatInr(summary.reservedOrPaidInr),
+                        caption = "Total paid"
+                    )
+                )
+            )
+        }
+
+        // Crisp Google / YouTube Underline Tabs
+        MinesafUnderlineTabBar(
+            tabs = ReferralSectionTab.entries.map { tab ->
+                val labelText = if (tab == ReferralSectionTab.HISTORY && totalHistoryCount > 0) {
+                    "${tab.label} ($totalHistoryCount)"
+                } else {
+                    tab.label
+                }
+                MinesafTabSpec(
+                    key = tab.key,
+                    label = labelText,
+                    testTag = "referral_tab_${tab.name.lowercase()}"
+                )
+            },
+            selectedKey = activeTab.key,
+            onSelect = { key ->
+                activeTab = ReferralSectionTab.entries.first { it.key == key }
+            }
+        )
+
+        // Focused Viewport Content Area (No Outer Page Scrolling)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            when (activeTab) {
+                ReferralSectionTab.INVITE -> {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // Bonus Tiers Card
+                        MinesafCard(contentPadding = 12.dp, contentSpacing = 10.dp) {
+                            MinesafSectionHeader(
+                                title = "Referral Bonus Tiers",
+                                subtitle = "Earned per qualifying plan purchase • Unlocks after ${config.holdDays} days",
+                                icon = Icons.Outlined.Schedule
                             )
-                            Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                BonusTierChip("1-Month Plan", DeviceUtils.formatInr(config.bonus1MonthInr), Modifier.weight(1f))
+                                BonusTierChip("3-Month Plan", DeviceUtils.formatInr(config.bonus3MonthInr), Modifier.weight(1f))
+                                BonusTierChip("1-Year Plan", DeviceUtils.formatInr(config.bonus1YearInr), Modifier.weight(1f))
+                            }
+                        }
+
+                        // Friend Referral Code Card
+                        val linkedCode = profile?.referredByCode.orEmpty()
+                        MinesafCard(contentPadding = 12.dp, contentSpacing = 8.dp) {
+                            if (linkedCode.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CheckCircle,
+                                        contentDescription = "Linked",
+                                        tint = MaterialTheme.colorScheme.secondary
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Referral Code Linked",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "Invited by code: $linkedCode",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                }
+                            } else {
                                 Text(
-                                    text = "Referral Code Linked",
+                                    text = "Have a Friend's Referral Code?",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Invited by code: $linkedCode",
+                                    text = "Enter a friend's referral code if you skipped it during sign-up.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.secondary
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = manualCodeInput,
+                                        onValueChange = { manualCodeInput = it.trim().lowercase().take(12) },
+                                        placeholder = { Text("Enter friend's code") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = glassInputColors,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("manual_referral_code_input")
+                                    )
+                                    Button(
+                                        onClick = {
+                                            val entered = manualCodeInput.trim().lowercase()
+                                            if (entered.equals(myCode, ignoreCase = true)) {
+                                                manualCodeInput = ""
+                                                viewModel.showToast("Please enter a friend's code — you cannot apply your own referral code.")
+                                            } else {
+                                                viewModel.claimReferralCodeManually(entered) {
+                                                    manualCodeInput = ""
+                                                }
+                                            }
+                                        },
+                                        enabled = !isProcessing && manualCodeInput.length >= 4,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .height(52.dp)
+                                            .testTag("apply_referral_code_button")
+                                    ) {
+                                        Text("Apply", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ReferralSectionTab.WITHDRAW -> {
+                    MinesafCard(
+                        contentPadding = 12.dp,
+                        contentSpacing = 10.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        MinesafSectionHeader(
+                            title = "Withdraw Unlocked Earnings",
+                            subtitle = "Gift ${DeviceUtils.formatInr(config.minVoucherInr)}+ • UPI/Bank ${DeviceUtils.formatInr(config.minBankUpiInr)}–${DeviceUtils.formatInr(config.maxBankUpiInr)}",
+                            icon = Icons.Outlined.Payments
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            WithdrawMethod.entries.forEach { method ->
+                                val selected = withdrawMethod == method
+                                val weight = if (method == WithdrawMethod.VOUCHER) 1.35f else 0.85f
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { withdrawMethod = method },
+                                    label = {
+                                        Text(
+                                            text = method.label,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    ),
+                                    modifier = Modifier
+                                        .weight(weight)
+                                        .testTag("withdraw_method_${method.key}")
                                 )
                             }
                         }
-                    } else {
-                        Text(
-                            text = "Have a Friend's Referral Code?",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Enter a friend's referral code if you skipped it during sign-up.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+
+                        when (withdrawMethod) {
+                            WithdrawMethod.VOUCHER -> {
+                                Text(
+                                    text = "Select Gift Card Brand (Min ${DeviceUtils.formatInr(config.minVoucherInr)})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    VOUCHER_BRANDS.forEach { brand ->
+                                        FilterChip(
+                                            selected = selectedBrand == brand,
+                                            onClick = { selectedBrand = brand },
+                                            label = { Text(brand) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                            ),
+                                            modifier = Modifier.testTag("voucher_brand_${brand.lowercase()}")
+                                        )
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = amountInput,
+                                    onValueChange = { if (it.all(Char::isDigit) && it.length <= 6) amountInput = it },
+                                    label = { Text("Voucher Amount (${DeviceUtils.formatInr(config.minVoucherInr)}+)") },
+                                    placeholder = { Text("e.g., ${config.minVoucherInr}") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = glassInputColors,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("withdraw_amount_input")
+                                )
+                                MinesafGradientButton(
+                                    text = "Request $selectedBrand Gift Voucher",
+                                    enabled = !isProcessing && summary.availableToWithdrawInr >= config.minVoucherInr,
+                                    height = 48.dp,
+                                    onClick = {
+                                        val amt = amountInput.toIntOrNull() ?: 0
+                                        viewModel.submitWithdrawalRequest(
+                                            type = "voucher",
+                                            amountInr = amt,
+                                            voucherBrand = selectedBrand
+                                        ) {
+                                            amountInput = ""
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("submit_withdraw_voucher_button")
+                                )
+                            }
+
+                            WithdrawMethod.UPI -> {
+                                if (!upiBankUnlocked) {
+                                    LockedThresholdBanner(
+                                        currentInr = summary.availableToWithdrawInr,
+                                        targetInr = config.minBankUpiInr,
+                                        methodName = "UPI Transfer"
+                                    )
+                                } else {
+                                    OutlinedTextField(
+                                        value = upiIdInput,
+                                        onValueChange = { upiIdInput = it.trim() },
+                                        label = { Text("UPI ID") },
+                                        placeholder = { Text("yourname@upi / yourname@okicici") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = glassInputColors,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("withdraw_upi_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = amountInput,
+                                        onValueChange = { if (it.all(Char::isDigit) && it.length <= 6) amountInput = it },
+                                        label = { Text("Amount (${DeviceUtils.formatInr(config.minBankUpiInr)} – ${DeviceUtils.formatInr(config.maxBankUpiInr)})") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = glassInputColors,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("withdraw_amount_input")
+                                    )
+                                    MinesafGradientButton(
+                                        text = "Request UPI Payout",
+                                        enabled = !isProcessing,
+                                        height = 48.dp,
+                                        onClick = {
+                                            val amt = amountInput.toIntOrNull() ?: 0
+                                            viewModel.submitWithdrawalRequest(
+                                                type = "upi",
+                                                amountInr = amt,
+                                                upiId = upiIdInput
+                                            ) {
+                                                amountInput = ""
+                                                upiIdInput = ""
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("submit_withdraw_upi_button")
+                                    )
+                                }
+                            }
+
+                            WithdrawMethod.BANK -> {
+                                if (!upiBankUnlocked) {
+                                    LockedThresholdBanner(
+                                        currentInr = summary.availableToWithdrawInr,
+                                        targetInr = config.minBankUpiInr,
+                                        methodName = "Bank Transfer"
+                                    )
+                                } else {
+                                    OutlinedTextField(
+                                        value = accountHolderInput,
+                                        onValueChange = { accountHolderInput = it },
+                                        label = { Text("Account Holder Name") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = glassInputColors,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("withdraw_holder_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = bankAccountInput,
+                                        onValueChange = { if (it.all(Char::isDigit) && it.length <= 18) bankAccountInput = it },
+                                        label = { Text("Bank Account Number") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = glassInputColors,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("withdraw_bank_account_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = ifscInput,
+                                        onValueChange = { ifscInput = it.trim().uppercase().take(11) },
+                                        label = { Text("IFSC Code (11 characters)") },
+                                        placeholder = { Text("SBIN0001234") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = glassInputColors,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("withdraw_ifsc_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = amountInput,
+                                        onValueChange = { if (it.all(Char::isDigit) && it.length <= 6) amountInput = it },
+                                        label = { Text("Amount (${DeviceUtils.formatInr(config.minBankUpiInr)} – ${DeviceUtils.formatInr(config.maxBankUpiInr)})") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = glassInputColors,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("withdraw_amount_input")
+                                    )
+                                    MinesafGradientButton(
+                                        text = "Request Bank Transfer",
+                                        enabled = !isProcessing,
+                                        height = 48.dp,
+                                        leadingIcon = Icons.Outlined.AccountBalance,
+                                        onClick = {
+                                            val amt = amountInput.toIntOrNull() ?: 0
+                                            viewModel.submitWithdrawalRequest(
+                                                type = "bank",
+                                                amountInr = amt,
+                                                bankAccountNumber = bankAccountInput,
+                                                ifscCode = ifscInput,
+                                                accountHolderName = accountHolderInput
+                                            ) {
+                                                amountInput = ""
+                                                bankAccountInput = ""
+                                                ifscInput = ""
+                                                accountHolderInput = ""
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("submit_withdraw_bank_button")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ReferralSectionTab.HISTORY -> {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // Clean 2-pill inline toggle so Rewards & Withdrawals never stack vertically
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OutlinedTextField(
-                                value = manualCodeInput,
-                                onValueChange = { manualCodeInput = it.trim().lowercase().take(12) },
-                                placeholder = { Text("Enter friend's referral code") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = glassInputColors,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("manual_referral_code_input")
-                            )
-                            Button(
-                                onClick = {
-                                    val entered = manualCodeInput.trim().lowercase()
-                                    if (entered.equals(myCode, ignoreCase = true)) {
-                                        manualCodeInput = ""
-                                        viewModel.showToast("Please enter a friend's code — you cannot apply your own referral code.")
-                                    } else {
-                                        viewModel.claimReferralCodeManually(entered) {
-                                            manualCodeInput = ""
-                                        }
+                            ReferralHistorySubTab.entries.forEach { sub ->
+                                val selected = historySubTab == sub
+                                val count = if (sub == ReferralHistorySubTab.REWARDS) rewards.size else withdrawals.size
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                        else MaterialTheme.colorScheme.outline
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { historySubTab = sub }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "${sub.label} ($count)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
-                                },
-                                enabled = !isProcessing && manualCodeInput.length >= 4,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .height(54.dp)
-                                    .testTag("apply_referral_code_button")
-                            ) {
-                                Text("Apply")
+                                }
                             }
                         }
-                    }
-                }
-            }
 
-            // 3. Live Referral Reward Tiers + 30-Day Hold Rules
-            item {
-                MinesafCard {
-                    MinesafSectionHeader(
-                        title = "Referral Bonus Tiers",
-                        subtitle = "Earned when your referred creator purchases a plan • Unlocks after ${config.holdDays} days",
-                        icon = Icons.Outlined.Schedule
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        BonusTierChip("1-Month", DeviceUtils.formatInr(config.bonus1MonthInr), Modifier.weight(1f))
-                        BonusTierChip("3-Month", DeviceUtils.formatInr(config.bonus3MonthInr), Modifier.weight(1f))
-                        BonusTierChip("1-Year", DeviceUtils.formatInr(config.bonus1YearInr), Modifier.weight(1f))
-                    }
-                }
-            }
-
-            // 4. Referral Wallet Summary
-            item {
-                MinesafCard {
-                    MinesafSectionHeader(
-                        title = "Referral Wallet",
-                        subtitle = "${summary.totalReferrals} qualifying referral(s) recorded",
-                        icon = Icons.Outlined.AccountBalanceWallet,
-                        iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        iconTint = MaterialTheme.colorScheme.secondary
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        WalletTile("Pending (${config.holdDays}d)", DeviceUtils.formatInr(summary.pendingHoldInr), false, Modifier.weight(1f))
-                        WalletTile("Available", DeviceUtils.formatInr(summary.availableToWithdrawInr), true, Modifier.weight(1f))
-                        WalletTile("Withdrawn", DeviceUtils.formatInr(summary.reservedOrPaidInr), false, Modifier.weight(1f))
-                    }
-                }
-            }
-
-            // 5. Withdraw Earnings Card (Gift Voucher ₹200+ | UPI & Bank ₹1,000–₹50,000)
-            item {
-                MinesafCard(showTopAccentStrip = true) {
-                    MinesafSectionHeader(
-                        title = "Withdraw Unlocked Earnings",
-                        subtitle = "Gift Vouchers from ${DeviceUtils.formatInr(config.minVoucherInr)}+ • UPI & Bank unlock at ${DeviceUtils.formatInr(config.minBankUpiInr)} (max ${DeviceUtils.formatInr(config.maxBankUpiInr)})",
-                        icon = Icons.Outlined.Payments
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        WithdrawMethod.entries.forEach { method ->
-                            val selected = withdrawMethod == method
-                            FilterChip(
-                                selected = selected,
-                                onClick = { withdrawMethod = method },
-                                label = { Text(method.label, maxLines = 1) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("withdraw_method_${method.key}")
-                            )
-                        }
-                    }
-
-                    when (withdrawMethod) {
-                        WithdrawMethod.VOUCHER -> {
-                            Text(
-                                text = "Select Gift Card Brand (Min ${DeviceUtils.formatInr(config.minVoucherInr)})",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                VOUCHER_BRANDS.forEach { brand ->
-                                    FilterChip(
-                                        selected = selectedBrand == brand,
-                                        onClick = { selectedBrand = brand },
-                                        label = { Text(brand) },
-                                        modifier = Modifier.testTag("voucher_brand_${brand.lowercase()}")
+                        MinesafCard(
+                            contentPadding = 12.dp,
+                            contentSpacing = 8.dp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            if (historySubTab == ReferralHistorySubTab.REWARDS) {
+                                val displayedRewards = if (showAllRewards) rewards else rewards.take(5)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Referral Rewards (${rewards.size})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
                                     )
-                                }
-                            }
-                            OutlinedTextField(
-                                value = amountInput,
-                                onValueChange = { if (it.all(Char::isDigit) && it.length <= 6) amountInput = it },
-                                label = { Text("Voucher Amount (${DeviceUtils.formatInr(config.minVoucherInr)}+)") },
-                                placeholder = { Text("e.g., ${config.minVoucherInr}") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = glassInputColors,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("withdraw_amount_input")
-                            )
-                            MinesafGradientButton(
-                                text = "Request $selectedBrand Gift Voucher",
-                                enabled = !isProcessing && summary.availableToWithdrawInr >= config.minVoucherInr,
-                                height = 48.dp,
-                                onClick = {
-                                    val amt = amountInput.toIntOrNull() ?: 0
-                                    viewModel.submitWithdrawalRequest(
-                                        type = "voucher",
-                                        amountInr = amt,
-                                        voucherBrand = selectedBrand
-                                    ) {
-                                        amountInput = ""
+                                    if (rewards.size > 5) {
+                                        TextButton(
+                                            onClick = { showAllRewards = !showAllRewards },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                            modifier = Modifier.testTag("toggle_all_rewards_button")
+                                        ) {
+                                            Text(
+                                                text = if (showAllRewards) "Show Fewer" else "View All (${rewards.size})",
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                        }
                                     }
-                                },
-                                modifier = Modifier.testTag("submit_withdraw_voucher_button")
-                            )
-                        }
-
-                        WithdrawMethod.UPI -> {
-                            if (!upiBankUnlocked) {
-                                LockedThresholdBanner(
-                                    currentInr = summary.availableToWithdrawInr,
-                                    targetInr = config.minBankUpiInr,
-                                    methodName = "UPI Transfer"
-                                )
-                            } else {
-                                OutlinedTextField(
-                                    value = upiIdInput,
-                                    onValueChange = { upiIdInput = it.trim() },
-                                    label = { Text("UPI ID") },
-                                    placeholder = { Text("yourname@upi / yourname@okicici") },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = glassInputColors,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("withdraw_upi_input")
-                                )
-                                OutlinedTextField(
-                                    value = amountInput,
-                                    onValueChange = { if (it.all(Char::isDigit) && it.length <= 6) amountInput = it },
-                                    label = { Text("Amount (${DeviceUtils.formatInr(config.minBankUpiInr)} – ${DeviceUtils.formatInr(config.maxBankUpiInr)})") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = glassInputColors,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("withdraw_amount_input")
-                                )
-                                MinesafGradientButton(
-                                    text = "Request UPI Payout",
-                                    enabled = !isProcessing,
-                                    height = 48.dp,
-                                    onClick = {
-                                        val amt = amountInput.toIntOrNull() ?: 0
-                                        viewModel.submitWithdrawalRequest(
-                                            type = "upi",
-                                            amountInr = amt,
-                                            upiId = upiIdInput
-                                        ) {
-                                            amountInput = ""
-                                            upiIdInput = ""
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("submit_withdraw_upi_button")
-                                )
-                            }
-                        }
-
-                        WithdrawMethod.BANK -> {
-                            if (!upiBankUnlocked) {
-                                LockedThresholdBanner(
-                                    currentInr = summary.availableToWithdrawInr,
-                                    targetInr = config.minBankUpiInr,
-                                    methodName = "Bank Transfer"
-                                )
-                            } else {
-                                OutlinedTextField(
-                                    value = accountHolderInput,
-                                    onValueChange = { accountHolderInput = it },
-                                    label = { Text("Account Holder Name") },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = glassInputColors,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("withdraw_holder_input")
-                                )
-                                OutlinedTextField(
-                                    value = bankAccountInput,
-                                    onValueChange = { if (it.all(Char::isDigit) && it.length <= 18) bankAccountInput = it },
-                                    label = { Text("Bank Account Number") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = glassInputColors,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("withdraw_bank_account_input")
-                                )
-                                OutlinedTextField(
-                                    value = ifscInput,
-                                    onValueChange = { ifscInput = it.trim().uppercase().take(11) },
-                                    label = { Text("IFSC Code (11 characters)") },
-                                    placeholder = { Text("SBIN0001234") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = glassInputColors,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("withdraw_ifsc_input")
-                                )
-                                OutlinedTextField(
-                                    value = amountInput,
-                                    onValueChange = { if (it.all(Char::isDigit) && it.length <= 6) amountInput = it },
-                                    label = { Text("Amount (${DeviceUtils.formatInr(config.minBankUpiInr)} – ${DeviceUtils.formatInr(config.maxBankUpiInr)})") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = glassInputColors,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("withdraw_amount_input")
-                                )
-                                MinesafGradientButton(
-                                    text = "Request Bank Transfer",
-                                    enabled = !isProcessing,
-                                    height = 48.dp,
-                                    leadingIcon = Icons.Outlined.AccountBalance,
-                                    onClick = {
-                                        val amt = amountInput.toIntOrNull() ?: 0
-                                        viewModel.submitWithdrawalRequest(
-                                            type = "bank",
-                                            amountInr = amt,
-                                            bankAccountNumber = bankAccountInput,
-                                            ifscCode = ifscInput,
-                                            accountHolderName = accountHolderInput
-                                        ) {
-                                            amountInput = ""
-                                            bankAccountInput = ""
-                                            ifscInput = ""
-                                            accountHolderInput = ""
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("submit_withdraw_bank_button")
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 6. Referral Rewards History
-            item {
-                MinesafCard {
-                    Text(
-                        text = "Referral Rewards (${rewards.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (rewards.isEmpty()) {
-                        Text(
-                            text = "No referral rewards yet. Share your code '$myCode' to start earning!",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        rewards.forEachIndexed { idx, reward ->
-                            ReferralRewardRow(reward)
-                            if (idx < rewards.lastIndex) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 7. Withdrawal Requests History (with copyable Voucher Code / UTR Number)
-            item {
-                MinesafCard {
-                    Text(
-                        text = "Withdrawal Requests (${withdrawals.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (withdrawals.isEmpty()) {
-                        Text(
-                            text = "Your Gift Card Voucher, UPI, and Bank withdrawal requests will appear here with live status, Voucher Codes, and UTR numbers.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        withdrawals.forEachIndexed { idx, req ->
-                            WithdrawalHistoryRow(
-                                request = req,
-                                onCopyCode = { label, value ->
-                                    copyToClipboard(context, label, value)
-                                    viewModel.showToast("$label copied!")
                                 }
-                            )
-                            if (idx < withdrawals.lastIndex) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                                if (rewards.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "No referral rewards yet. Share your code '$myCode' to start earning!",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                } else {
+                                    LazyColumn(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        itemsIndexed(displayedRewards) { idx, reward ->
+                                            ReferralRewardRow(reward)
+                                            if (idx < displayedRewards.lastIndex) {
+                                                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                val displayedWithdrawals = if (showAllWithdrawals) withdrawals else withdrawals.take(5)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Withdrawal Requests (${withdrawals.size})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (withdrawals.size > 5) {
+                                        TextButton(
+                                            onClick = { showAllWithdrawals = !showAllWithdrawals },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                            modifier = Modifier.testTag("toggle_all_withdrawals_button")
+                                        ) {
+                                            Text(
+                                                text = if (showAllWithdrawals) "Show Fewer" else "View All (${withdrawals.size})",
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                        }
+                                    }
+                                }
+                                if (withdrawals.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Your Gift Voucher, UPI, and Bank withdrawal requests will appear here with live status, Voucher Codes, and UTR numbers.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                } else {
+                                    LazyColumn(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        itemsIndexed(displayedWithdrawals) { idx, req ->
+                                            WithdrawalHistoryRow(
+                                                request = req,
+                                                onCopyCode = { label, value ->
+                                                    copyToClipboard(context, label, value)
+                                                    viewModel.showToast("$label copied!")
+                                                }
+                                            )
+                                            if (idx < displayedWithdrawals.lastIndex) {
+                                                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-
-            item { Spacer(Modifier.navigationBarsPadding().height(8.dp)) }
         }
     }
 }
@@ -728,16 +857,16 @@ private fun LockedThresholdBanner(
     targetInr: Int,
     methodName: String
 ) {
-    val isDark = LocalMinesafDarkTheme.current
     val progress = (currentInr.toFloat() / targetInr.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.78f),
-        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -756,10 +885,11 @@ private fun LockedThresholdBanner(
                 progress = { progress },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(4.dp))
             )
             Text(
-                text = "Unlocked Balance: ${DeviceUtils.formatInr(currentInr)} / ${DeviceUtils.formatInr(targetInr)} (Need ${DeviceUtils.formatInr((targetInr - currentInr).coerceAtLeast(0))} more). You can redeem Gift Card Vouchers starting at ${DeviceUtils.formatInr(200)}.",
+                text = "Unlocked Balance: ${DeviceUtils.formatInr(currentInr)} / ${DeviceUtils.formatInr(targetInr)} (Need ${DeviceUtils.formatInr((targetInr - currentInr).coerceAtLeast(0))} more). Gift Vouchers start at ${DeviceUtils.formatInr(200)}.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -872,7 +1002,7 @@ private fun WithdrawalHistoryRow(
         if (request.voucherCode.isNotBlank()) {
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -900,7 +1030,7 @@ private fun WithdrawalHistoryRow(
         if (request.utrNumber.isNotBlank()) {
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -937,10 +1067,10 @@ private fun WithdrawalHistoryRow(
 
 @Composable
 private fun BonusTierChip(planLabel: String, bonusLabel: String, modifier: Modifier = Modifier) {
-    val isDark = LocalMinesafDarkTheme.current
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.78f),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = modifier
     ) {
         Column(
@@ -959,41 +1089,6 @@ private fun BonusTierChip(planLabel: String, bonusLabel: String, modifier: Modif
                 text = planLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-@Composable
-private fun WalletTile(label: String, value: String, highlight: Boolean, modifier: Modifier = Modifier) {
-    val isDark = LocalMinesafDarkTheme.current
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (highlight) {
-            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.78f)
-        },
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = if (highlight) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (highlight) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

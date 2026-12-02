@@ -1262,6 +1262,184 @@ test("v2.1.0 Subscriptions, Plan Queueing, Referral Codes, 30-day Rewards, Withd
   );
 });
 
+test("v3.0 Studio controls, fsqnovXXXX referrals, Razorpay payment lifecycle, unique Subscription IDs & Admin Success/Fail overrides", async () => {
+  const now = new Date(Date.now() - 3000);
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@gmail.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@gmail.com", email_verified: true }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+
+  // 1. Studio controls config: Admin writes, signed-in reads, regular user writes blocked
+  await assertSucceeds(
+    adminDb.collection("app_config").doc("studio_controls").set({
+      configType: "studio_controls",
+      payload: {
+        dailyFreeLimit: 3,
+        midnightResetEnabled: true,
+        minHashtags: 1,
+        maxHashtags: 50,
+        defaultHashtags: 15,
+        allowTitleOutput: true,
+        allowDescriptionOutput: true,
+        allowKeywordsOutput: true,
+        allowHashtagsOutput: true,
+        pasteLinkEnabled: true,
+        uploadVideoEnabled: true,
+        maintenanceMode: false,
+        announcementBanner: "Welcome to Minesaf AI!",
+      },
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("app_config").doc("studio_controls").get());
+  await assertFails(
+    aliceDb.collection("app_config").doc("studio_controls").update({
+      payload: { maintenanceMode: true },
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // 2. fsqnovXXXX referral code creation and profile initialization with activeSubscriptionId & totalPaidInr
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(
+      validUserPayload(ALICE_UID, "alice@gmail.com", "dev_alice_v3", {
+        referralCode: "fsqnov4821",
+        activeSubscriptionId: "",
+        totalPaidInr: 0,
+        successfulPaymentsCount: 0,
+      })
+    )
+  );
+  await assertSucceeds(
+    aliceDb.collection("referral_codes").doc("fsqnov4821").set({
+      code: "fsqnov4821",
+      ownerUid: ALICE_UID,
+      ownerDisplayName: "Aarav Sharma",
+      createdAt: now,
+    })
+  );
+
+  // 3. Client initiates Razorpay payment record with unique Subscription ID
+  const subId = "MSUB-20261129-A7F9C2";
+  const recId = "payrec_msub_20261129_a7f9c2";
+  await assertSucceeds(
+    aliceDb.collection("payment_records").doc(recId).set({
+      subscriptionId: subId,
+      paymentId: "",
+      orderId: "",
+      userId: ALICE_UID,
+      userName: "Aarav Sharma",
+      userEmail: "alice@gmail.com",
+      planId: "plan_1m",
+      planName: "1-Month Creator",
+      durationDays: 30,
+      baseAmountInr: 149,
+      gstAmountInr: 27,
+      amountInr: 176,
+      creditsGranted: 100,
+      mode: "test",
+      status: "initiated",
+      queued: false,
+      signature: "",
+      verificationMethod: "razorpay_sdk",
+      adminNote: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Cross-user isolation: Bob CANNOT read or mutate Alice's payment record
+  await assertFails(bobDb.collection("payment_records").doc(recId).get());
+  await assertFails(
+    bobDb.collection("payment_records").doc(recId).update({
+      status: "failed",
+      updatedAt: new Date(Date.now() - 1500),
+    })
+  );
+
+  // Client CANNOT mark successful without a valid pay_... Razorpay paymentId or tamper with amountInr
+  await assertFails(
+    aliceDb.collection("payment_records").doc(recId).update({
+      status: "successful",
+      paymentId: "fake_id",
+      updatedAt: new Date(Date.now() - 1400),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("payment_records").doc(recId).update({
+      status: "failed",
+      amountInr: 1,
+      updatedAt: new Date(Date.now() - 1400),
+    })
+  );
+
+  // Client finalizes payment as successful with valid pay_... ID and updates own profile with Subscription ID & spend
+  await assertSucceeds(
+    aliceDb.collection("payment_records").doc(recId).update({
+      paymentId: "pay_RzpLive987654",
+      status: "successful",
+      queued: false,
+      verificationMethod: "razorpay_sdk",
+      updatedAt: new Date(Date.now() - 1200),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      planId: "plan_1m",
+      planName: "1-Month Creator",
+      dailyPlanQuota: 100,
+      dailyFreeCredits: 100,
+      planExpiresAt: new Date(Date.now() + 30 * 86400000),
+      queuedPlans: [],
+      lastPaymentId: "pay_RzpLive987654",
+      activeSubscriptionId: subId,
+      totalPaidInr: 176,
+      successfulPaymentsCount: 1,
+      lastResetDate: "2026-11-29",
+      updatedAt: new Date(Date.now() - 1100),
+    })
+  );
+
+  // Once finalized as successful, client CANNOT mutate the payment record again
+  await assertFails(
+    aliceDb.collection("payment_records").doc(recId).update({
+      status: "failed",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // 4. Admin CAN manually override payment status to Failed or back to Successful with adminNote
+  await assertSucceeds(
+    adminDb.collection("payment_records").doc(recId).update({
+      status: "failed",
+      verificationMethod: "admin_override",
+      adminNote: "Chargeback/refund processed by admin.",
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).update({
+      planId: "free",
+      planName: "Free + Ads",
+      dailyPlanQuota: 3,
+      dailyFreeCredits: 3,
+      planExpiresAt: null,
+      activeSubscriptionId: "",
+      totalPaidInr: 0,
+      successfulPaymentsCount: 0,
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("payment_records").doc(recId).update({
+      status: "successful",
+      verificationMethod: "admin_override",
+      adminNote: "Verified settlement in Razorpay dashboard.",
+      updatedAt: new Date(Date.now() - 700),
+    })
+  );
+});
+
+
 
 
 

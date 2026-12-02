@@ -20,11 +20,12 @@ enum class PlatformPreset(val label: String) {
     GENERAL("General")
 }
 
-enum class EditTarget(val label: String) {
-    TITLE("Title"),
-    DESCRIPTION("Description"),
-    HASHTAGS("Hashtags"),
-    KEYWORDS("Keywords")
+enum class EditTarget(val label: String, val shortLabel: String) {
+    TITLE("Title", "Title"),
+    DESCRIPTION("Description", "Desc"),
+    HASHTAGS("Hashtags", "Tags"),
+    KEYWORDS("Keywords", "Keys"),
+    SCRIPT("Script", "Script")
 }
 
 @Keep
@@ -35,6 +36,7 @@ data class QueuedPlanEntry(
     val durationDays: Long = 30L,
     val dailyCredits: Long = 40L,
     val paymentId: String = "",
+    val subscriptionId: String = "",
     val amountInr: Long = 0L,
     val queuedAtMillis: Long = 0L
 )
@@ -60,6 +62,9 @@ data class UserProfile(
     val paidCreditsExpiresAt: Timestamp? = null,
     val queuedPlans: List<QueuedPlanEntry> = emptyList(),
     val lastPaymentId: String = "",
+    val activeSubscriptionId: String = "",
+    val totalPaidInr: Long = 0L,
+    val successfulPaymentsCount: Long = 0L,
     val referralCode: String = "",
     val referredByCode: String = "",
     val referredByUid: String = "",
@@ -139,19 +144,128 @@ data class SubscriptionPlanConfig(
 }
 
 data class PlansConfig(
+    val razorpayEnabled: Boolean = true,
     val razorpayKeyId: String = "",
     val razorpayMode: String = "test", // "test" or "live"
-    val razorpayCheckoutMode: String = "sdk", // "sdk" or "redirect"
+    val razorpayCheckoutMode: String = "sdk", // Enforced 100% In-App SDK
     val razorpayCheckoutUrl: String = "",
+    val gstEnabled: Boolean = true,
     val gstPercent: Int = 18,
     val plans: List<SubscriptionPlanConfig> = defaultSubscriptionPlans()
 ) {
-    val useRedirectCheckout: Boolean
-        get() = (razorpayCheckoutMode.equals("redirect", ignoreCase = true) && hasValidCheckoutUrl) ||
-            (razorpayKeyId.isBlank() && hasValidCheckoutUrl)
+    val effectiveGstPercent: Int
+        get() = if (gstEnabled) gstPercent.coerceIn(0, 30) else 0
 
-    val hasValidCheckoutUrl: Boolean
-        get() = razorpayCheckoutUrl.trim().startsWith("https://", ignoreCase = true)
+    val sanitizedRazorpayKeyId: String
+        get() = razorpayKeyId.replace(Regex("\\s+"), "").trim()
+
+    val effectiveMode: String
+        get() {
+            val clean = sanitizedRazorpayKeyId
+            return when {
+                clean.startsWith("rzp_live_") -> "live"
+                clean.startsWith("rzp_test_") -> "test"
+                razorpayMode.equals("live", ignoreCase = true) -> "live"
+                else -> "test"
+            }
+        }
+
+    val hasValidRazorpayKey: Boolean
+        get() {
+            val clean = sanitizedRazorpayKeyId
+            return Regex("^rzp_(test|live)_[A-Za-z0-9]{10,}$").matches(clean) &&
+                clean != "rzp_test_MinesafAI123456"
+        }
+
+    val maskedRazorpayKeyId: String
+        get() {
+            val clean = sanitizedRazorpayKeyId
+            if (clean.length <= 12) return clean
+            return "${clean.take(10)}••••${clean.takeLast(4)}"
+        }
+
+    // In-app Razorpay SDK Checkout only — never redirect users to external checkout websites
+    val useRedirectCheckout: Boolean
+        get() = false
+}
+
+data class PaymentCheckoutReceipt(
+    val success: Boolean,
+    val subscriptionId: String,
+    val paymentId: String,
+    val planId: String,
+    val planName: String,
+    val baseAmountInr: Int,
+    val gstAmountInr: Int,
+    val totalAmountInr: Int,
+    val queued: Boolean,
+    val mode: String,
+    val message: String,
+    val cancelled: Boolean = false
+)
+
+/**
+ * Live Admin-configurable payment & subscription ledger record stored in `payment_records/{docId}`.
+ */
+@Keep
+@IgnoreExtraProperties
+data class PaymentRecord(
+    @DocumentId val id: String = "",
+    val subscriptionId: String = "",
+    val paymentId: String = "",
+    val orderId: String = "",
+    val userId: String = "",
+    val userName: String = "",
+    val userEmail: String = "",
+    val planId: String = "",
+    val planName: String = "",
+    val durationDays: Long = 30L,
+    val baseAmountInr: Long = 0L,
+    val gstAmountInr: Long = 0L,
+    val amountInr: Long = 0L,
+    val creditsGranted: Long = 0L,
+    val mode: String = "test",
+    val status: String = "initiated", // initiated, pending, successful, failed
+    val queued: Boolean = false,
+    val signature: String = "",
+    val verificationMethod: String = "razorpay_sdk",
+    val adminNote: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val isCancelledAttempt: Boolean
+        get() = status.equals("failed", ignoreCase = true) &&
+            adminNote.contains("cancel", ignoreCase = true)
+}
+
+/**
+ * Live centralized Studio, Usage Limits, Hashtag Slider & App Feature Controls synced from `app_config/studio_controls`.
+ */
+data class StudioControlsConfig(
+    val dailyLimitEnabled: Boolean = false,
+    val dailyFreeLimit: Int = 10,
+    val dailyPaidLimit: Int = 100,
+    val midnightResetEnabled: Boolean = true,
+    val minHashtags: Int = 1,
+    val maxHashtags: Int = 50,
+    val defaultHashtags: Int = 15,
+    val allowTitleOutput: Boolean = true,
+    val allowDescriptionOutput: Boolean = true,
+    val allowKeywordsOutput: Boolean = true,
+    val allowHashtagsOutput: Boolean = true,
+    val pasteLinkEnabled: Boolean = true,
+    val uploadVideoEnabled: Boolean = true,
+    val plansSectionEnabled: Boolean = true,
+    val referralSectionEnabled: Boolean = true,
+    val toolsSectionEnabled: Boolean = true,
+    val maintenanceMode: Boolean = false,
+    val maintenanceMessage: String = "Minesaf AI Studio is undergoing quick maintenance. We will be right back shortly.",
+    val announcementBanner: String = "",
+    val announcementUrl: String = ""
+) {
+    val safeMinHashtags: Int get() = minHashtags.coerceIn(1, 50)
+    val safeMaxHashtags: Int get() = maxHashtags.coerceIn(safeMinHashtags, 50)
+    val safeDefaultHashtags: Int get() = defaultHashtags.coerceIn(safeMinHashtags, safeMaxHashtags)
 }
 
 /**
@@ -232,6 +346,7 @@ fun defaultSubscriptionPlans(gstPercent: Int = 18): List<SubscriptionPlanConfig>
 
 data class ReferralConfig(
     val globalEnabled: Boolean = true,
+    val codePrefix: String = "fsqnov",
     val downloadPageUrl: String = "https://minesaf.in/download",
     val bonus15DayInr: Int = 0,
     val bonus1MonthInr: Int = 29,
@@ -473,7 +588,7 @@ data class AdminAuditLog(
 
 data class PromoConfig(
     val enabled: Boolean = false,
-    val title: String = "Minesaf AI v2.1",
+    val title: String = "Minesaf AI Update 2.2",
     val subtitle: String = "Local Script-to-SEO engines, GST-transparent subscription queueing, and Referral Rewards.",
     val imageUrl: String = "",
     val actionLabel: String = "Learn More",
@@ -496,6 +611,7 @@ data class CmsConfig(
     val aboutUs: String = defaultAboutUs(),
     val terms: String = defaultTerms(),
     val privacy: String = defaultPrivacy(),
+    val refundPolicy: String = defaultRefundPolicy(),
     val disclaimer: String = defaultDisclaimer(),
     val contactUs: String = defaultContactUs(),
     val faq: String = defaultFaq()
@@ -529,6 +645,12 @@ data class ChatEditMessage(
     val fromUser: Boolean,
     val target: EditTarget,
     val text: String,
+    val previewHeadline: String = "",
+    val previewBody: String = "",
+    val proposedItems: List<String> = emptyList(),
+    val applyKind: String = "replace_target",
+    val sourceInstruction: String = "",
+    val applied: Boolean = false,
     val timestampMillis: Long = System.currentTimeMillis()
 )
 
@@ -658,4 +780,13 @@ A: Tap 'Report Pending Subscription' on the Plans screen or in the Help section 
 
 Q: Does SEO metadata generation require external text AI API keys?
 A: No. Titles, structured Descriptions, Hashtags, and Keywords run 100% locally on your device using Minesaf's N-gram SEO engine.
+""".trimIndent()
+
+fun defaultRefundPolicy() = """
+Minesaf AI Subscription Refund & Cancellation Policy:
+
+1. Subscription payments processed via Razorpay (+18% GST) activate immediately or queue automatically behind your active plan with a unique Subscription ID (MSUB-...).
+2. If a payment was debited from your UPI/bank account but your plan did not activate, submit a Pending Subscription Report from the Plans screen with your Subscription ID or Razorpay Payment ID for priority manual verification.
+3. Duplicate charges or verified billing errors are eligible for review and refund within 7 business days after Admin verification. Once approved or reversed by Admin, your payment status and subscription access update automatically in real time.
+4. For billing assistance, contact support@minesaf.in with your Subscription ID and registered email address.
 """.trimIndent()
