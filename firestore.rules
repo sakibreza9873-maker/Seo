@@ -203,12 +203,12 @@ service cloud.firestore {
              data.refereeUid is string && data.refereeUid.size() >= 1 && data.refereeUid.size() <= 128 &&
              data.referrerUid != data.refereeUid &&
              data.refereeName is string && data.refereeName.size() >= 1 && data.refereeName.size() <= 80 &&
-             isValidId(data.planId) && data.planId.size() <= 60 && data.planId != 'free' &&
-             data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
-             data.paymentId is string && data.paymentId.size() >= 4 && data.paymentId.size() <= 128 &&
              data.bonusInr is int && data.bonusInr >= 1 && data.bonusInr <= 5000 &&
-             data.status in ['pending_hold', 'unlocked', 'cancelled'] &&
-             data.unlocksAtMillis is int && data.unlocksAtMillis > 0 &&
+             data.status in ['in_progress', 'pending_hold', 'unlocked', 'cancelled'] &&
+             (
+               (data.status == 'in_progress' && data.planId == '' && data.paymentId == '' && data.unlocksAtMillis == 0) ||
+               (data.status in ['pending_hold', 'unlocked'] && isValidId(data.planId) && data.planId != 'free' && data.paymentId is string && data.paymentId.size() >= 4 && data.unlocksAtMillis >= 0)
+             ) &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -221,13 +221,13 @@ service cloud.firestore {
              data.amountInr is int &&
              (
                (data.type == 'voucher' &&
-                data.amountInr >= 200 && data.amountInr <= 50000 &&
+                data.amountInr >= 51 && data.amountInr <= 50000 &&
                 data.voucherBrand in ['Flipkart', 'Amazon', 'Zomato', 'Swiggy', 'PhonePe']) ||
                (data.type == 'upi' &&
-                data.amountInr >= 1000 && data.amountInr <= 50000 &&
+                data.amountInr >= 100 && data.amountInr <= 50000 &&
                 data.upiId is string && data.upiId.size() >= 5 && data.upiId.size() <= 100) ||
                (data.type == 'bank' &&
-                data.amountInr >= 1000 && data.amountInr <= 50000 &&
+                data.amountInr >= 100 && data.amountInr <= 50000 &&
                 data.bankAccountNumber is string && data.bankAccountNumber.size() >= 6 && data.bankAccountNumber.size() <= 32 &&
                 data.ifscCode is string && data.ifscCode.size() == 11 &&
                 data.accountHolderName is string && data.accountHolderName.size() >= 2 && data.accountHolderName.size() <= 80)
@@ -355,7 +355,7 @@ service cloud.firestore {
       return d.userId is string && d.userId.size() >= 1 && d.userId.size() <= 128 &&
              d.firstName is string && d.firstName.size() >= 1 && d.firstName.size() <= 60 &&
              d.lastName is string && d.lastName.size() <= 60 &&
-             d.age is int && d.age >= 13 && d.age <= 120 &&
+             d.age is int && d.age >= 16 && d.age <= 120 &&
              d.uniqueUserId is string && d.uniqueUserId.size() >= 2 && d.uniqueUserId.size() <= 50 &&
              d.email is string && d.email.size() >= 3 && d.email.size() <= 120 &&
              isValidId(d.planId) && d.planId.size() <= 60 &&

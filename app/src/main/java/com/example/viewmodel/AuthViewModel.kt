@@ -58,7 +58,11 @@ class AuthViewModel(
         fun provideFactory(context: Context): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val appContext = context.applicationContext
-                val db = FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
+                val db = runCatching {
+                    FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
+                }.getOrElse {
+                    FirebaseFirestore.getInstance()
+                }
                 AuthViewModel(
                     firestoreRepository = MinesafFirestoreRepository(db),
                     sessionStore = CachedSessionStore(appContext),
@@ -275,8 +279,8 @@ class AuthViewModel(
             _errorMessage.value = "Please enter your First Name."
             return
         }
-        if (age < 13 || age > 120) {
-            _errorMessage.value = "Please enter a valid Age (13–120)."
+        if (age < 16 || age > 120) {
+            _errorMessage.value = "You must be at least 16 years old to create an account."
             return
         }
         if (uniqueId.length < 2) {

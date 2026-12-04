@@ -54,9 +54,13 @@ class MinesafFirestoreRepository(
     val auth: FirebaseAuth = Firebase.auth
 ) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        runCatching {
+            FirebaseFirestore.getInstance(
+                context.applicationContext.getString(R.string.firestore_database_id)
+            )
+        }.getOrElse {
+            FirebaseFirestore.getInstance()
+        }
     )
 
     companion object {
@@ -186,10 +190,13 @@ class MinesafFirestoreRepository(
             ?: return Result.failure(IllegalStateException("Not authenticated"))
         val path = "users/$uid"
         return try {
+            if (age < 16) {
+                return Result.failure(IllegalArgumentException("You must be at least 16 years old to create an account."))
+            }
             val todayKey = DeviceUtils.formatDateKey()
             val safeFirst = firstName.trim().ifBlank { "Creator" }.take(60)
             val safeLast = lastName.trim().take(60)
-            val safeAge = age.coerceIn(13, 120).toLong()
+            val safeAge = age.coerceIn(16, 120).toLong()
             val safeUniqueId = uniqueUserId.trim().ifBlank {
                 email.substringBefore("@").take(24).ifBlank { "creator_${uid.take(6)}" }
             }.take(50)
@@ -198,16 +205,18 @@ class MinesafFirestoreRepository(
             val safeDeviceName = deviceName.take(120).ifBlank { "Android Device" }
             val fullName = listOf(safeFirst, safeLast).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Creator" }
 
-            val configuredPrefix = runCatching {
-                val refSnap = db.collection("app_config").document("referral").get().await()
-                val pMap = refSnap.get("payload") as? Map<*, *>
-                (pMap?.get("codePrefix") as? String)?.trim()?.lowercase()
-            }.getOrNull().orEmpty().ifBlank { "fsqnov" }
+            val referralConfigSnapshot = runCatching {
+                db.collection("app_config").document("referral").get().await()
+            }.getOrNull()
+            val pMap = referralConfigSnapshot?.get("payload") as? Map<*, *>
+            val configuredPrefix = (pMap?.get("codePrefix") as? String)?.trim()?.lowercase().orEmpty().ifBlank { "fsqnov" }
+            val configuredRewardInr = ((pMap?.get("firstSubRewardInr") as? Number)?.toInt() ?: 30).coerceIn(1, 5000)
 
             val ownReferralCode = reserveUniqueReferralCode(uid, fullName, configuredPrefix)
 
             var claimedCode = ""
             var claimedReferrerUid = ""
+            var claimedReferrerName = ""
             val normalizedInputRef = DeviceUtils.normalizeReferralCode(optionalReferralCode)
             if (normalizedInputRef.isNotBlank()) {
                 if (!DeviceUtils.isValidReferralCodeFormat(normalizedInputRef)) {
@@ -218,11 +227,19 @@ class MinesafFirestoreRepository(
                     return Result.failure(IllegalArgumentException("Referral code '$normalizedInputRef' was not found. Check the code or leave it blank."))
                 }
                 val ownerUid = lookup.getString("ownerUid").orEmpty()
+                val ownerName = lookup.getString("ownerDisplayName").orEmpty().ifBlank { "Creator" }
                 if (ownerUid.isBlank() || ownerUid == uid) {
                     return Result.failure(IllegalArgumentException("You cannot use your own referral code."))
                 }
+                // Check reverse / mutual referral: ownerUid cannot have referredByUid == uid
+                val ownerUserSnap = runCatching { db.collection("users").document(ownerUid).get().await() }.getOrNull()
+                val ownerReferredByUid = ownerUserSnap?.getString("referredByUid").orEmpty()
+                if (ownerReferredByUid == uid) {
+                    return Result.failure(IllegalArgumentException("Mutual or reverse referral is not allowed between these accounts."))
+                }
                 claimedCode = normalizedInputRef
                 claimedReferrerUid = ownerUid
+                claimedReferrerName = ownerName
             }
 
             val payload = mutableMapOf<String, Any>(
@@ -246,6 +263,7 @@ class MinesafFirestoreRepository(
                 "referralCode" to ownReferralCode,
                 "referredByCode" to claimedCode,
                 "referredByUid" to claimedReferrerUid,
+                "referredByName" to claimedReferrerName,
                 "referralBlocked" to false,
                 "teamAccessActive" to false,
                 "activeDeviceId" to safeDeviceId,
@@ -260,6 +278,28 @@ class MinesafFirestoreRepository(
             }
 
             db.collection("users").document(uid).set(payload).await()
+
+            if (claimedReferrerUid.isNotBlank()) {
+                runCatching {
+                    db.collection("referral_rewards").document("ref_$uid").set(
+                        mapOf(
+                            "referrerUid" to claimedReferrerUid,
+                            "referrerCode" to claimedCode,
+                            "referrerName" to claimedReferrerName,
+                            "refereeUid" to uid,
+                            "refereeName" to fullName,
+                            "planId" to "",
+                            "planName" to "Awaiting first subscription",
+                            "paymentId" to "",
+                            "bonusInr" to configuredRewardInr.toLong(),
+                            "status" to "in_progress",
+                            "unlocksAtMillis" to 0L,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
 
             logCreditTransaction(
                 uid = uid,
@@ -1372,6 +1412,33 @@ class MinesafFirestoreRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.LIST, "database_snapshot")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminSendBroadcast(
+        title: String,
+        message: String,
+        targetPlan: String = "all",
+        category: String = "general",
+        actionUrl: String = ""
+    ): Result<Unit> {
+        return try {
+            val user = auth.currentUser
+            val payload = mapOf(
+                "title" to title.trim(),
+                "message" to message.trim(),
+                "targetPlan" to targetPlan.trim().lowercase(),
+                "category" to category.trim(),
+                "actionUrl" to actionUrl.trim(),
+                "sentBy" to (user?.email ?: "admin"),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("broadcast_notifications").document().set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             Result.failure(e)
         }
     }

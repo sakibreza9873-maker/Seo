@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_minesaf_logo_1795108928408"
+        android:drawable="@drawable/minesaf_app_icon_1796281815204"
         android:gravity="center" />
 </layer-list>

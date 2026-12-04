@@ -321,33 +321,32 @@ class MinesafCommerceRepository(
                 wasQueued = false
             }
 
-            // Record 30-day held Referral Reward for User A if this user was referred & plan qualifies
+            // Record instant Referral Reward for User A when referee buys first subscription
             if (referralConfig.globalEnabled &&
                 profile.referredByUid.isNotBlank() &&
                 profile.referredByUid != uid &&
                 DeviceUtils.isValidReferralCodeFormat(profile.referredByCode)
             ) {
-                val bonusInr = referralConfig.bonusForPlan(plan.id)
-                if (bonusInr > 0) {
-                    val holdMillis = referralConfig.holdDays.coerceIn(1, 90).toLong() * 86_400_000L
-                    val rewardDocId = DeviceUtils.sanitizeId("rew_${cleanPayId}_${uid.take(8)}")
-                    runCatching {
-                        db.collection("referral_rewards").document(rewardDocId).set(
-                            mapOf(
-                                "referrerUid" to profile.referredByUid,
-                                "referrerCode" to profile.referredByCode,
-                                "refereeUid" to uid,
-                                "refereeName" to profile.fullName.take(80),
-                                "planId" to plan.id,
-                                "planName" to plan.name.take(80),
-                                "paymentId" to cleanPayId,
-                                "bonusInr" to bonusInr.toLong(),
-                                "status" to "pending_hold",
-                                "unlocksAtMillis" to (nowMillis + holdMillis),
-                                "createdAt" to FieldValue.serverTimestamp()
-                            )
-                        ).await()
-                    }
+                val bonusInr = referralConfig.effectiveFirstSubRewardInr
+                val rewardDocId = "ref_$uid"
+                runCatching {
+                    db.collection("referral_rewards").document(rewardDocId).set(
+                        mapOf(
+                            "referrerUid" to profile.referredByUid,
+                            "referrerCode" to profile.referredByCode,
+                            "referrerName" to profile.referredByName,
+                            "refereeUid" to uid,
+                            "refereeName" to profile.fullName.take(80),
+                            "planId" to plan.id,
+                            "planName" to plan.name.take(80),
+                            "paymentId" to cleanPayId,
+                            "bonusInr" to bonusInr.toLong(),
+                            "status" to "unlocked",
+                            "unlocksAtMillis" to nowMillis,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        ),
+                        com.google.firebase.firestore.SetOptions.merge()
+                    ).await()
                 }
             }
 
@@ -428,7 +427,7 @@ class MinesafCommerceRepository(
     suspend fun claimReferralCodeManually(profile: UserProfile, rawCode: String): Result<String> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not authenticated"))
         if (profile.referredByCode.isNotBlank()) {
-            return Result.failure(IllegalStateException("You have already linked referral code '${profile.referredByCode}'."))
+            return Result.failure(IllegalStateException("You have already linked referral code '${profile.referredByCode}' (permanent lock)."))
         }
         val code = DeviceUtils.normalizeReferralCode(rawCode)
         if (!DeviceUtils.isValidReferralCodeFormat(code)) {
@@ -440,16 +439,49 @@ class MinesafCommerceRepository(
                 return Result.failure(IllegalArgumentException("Referral code '$code' does not exist."))
             }
             val ownerUid = doc.getString("ownerUid").orEmpty()
+            val ownerName = doc.getString("ownerDisplayName").orEmpty().ifBlank { "Creator" }
             if (ownerUid.isBlank() || ownerUid == uid) {
                 return Result.failure(IllegalArgumentException("You cannot apply your own referral code."))
             }
+            val ownerUserSnap = runCatching { db.collection("users").document(ownerUid).get().await() }.getOrNull()
+            val ownerReferredByUid = ownerUserSnap?.getString("referredByUid").orEmpty()
+            if (ownerReferredByUid == uid) {
+                return Result.failure(IllegalArgumentException("Mutual or reverse referral is not allowed between these accounts."))
+            }
+
+            val referralConfigSnap = runCatching { db.collection("app_config").document("referral").get().await() }.getOrNull()
+            val pMap = referralConfigSnap?.get("payload") as? Map<*, *>
+            val rewardInr = ((pMap?.get("firstSubRewardInr") as? Number)?.toInt() ?: 30).coerceIn(1, 5000)
+
             db.collection("users").document(uid).update(
                 mapOf(
                     "referredByCode" to code,
                     "referredByUid" to ownerUid,
+                    "referredByName" to ownerName,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+
+            runCatching {
+                db.collection("referral_rewards").document("ref_$uid").set(
+                    mapOf(
+                        "referrerUid" to ownerUid,
+                        "referrerCode" to code,
+                        "referrerName" to ownerName,
+                        "refereeUid" to uid,
+                        "refereeName" to profile.fullName.take(80),
+                        "planId" to "",
+                        "planName" to "Awaiting first subscription",
+                        "paymentId" to "",
+                        "bonusInr" to rewardInr.toLong(),
+                        "status" to "in_progress",
+                        "unlocksAtMillis" to 0L,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+
             Result.success(code)
         } catch (e: CancellationException) {
             throw e
@@ -475,7 +507,7 @@ class MinesafCommerceRepository(
         )
     }
 
-    // --- 4. Withdrawals (Gift Card Vouchers ₹200+ & UPI/Bank ₹1,000–₹50,000) ---
+    // --- 4. Withdrawals (Gift Card Vouchers ₹51+ & UPI/Bank ₹100–₹50,000) ---
     suspend fun submitWithdrawalRequest(
         profile: UserProfile,
         type: String, // "voucher", "upi", "bank"
@@ -493,7 +525,7 @@ class MinesafCommerceRepository(
             return Result.failure(IllegalStateException("Referral withdrawals are currently disabled for this account."))
         }
         if (amountInr > availableUnlockedInr) {
-            return Result.failure(IllegalArgumentException("Insufficient unlocked balance (₹$availableUnlockedInr available after 30-day hold)."))
+            return Result.failure(IllegalArgumentException("Insufficient unlocked referral balance (₹$availableUnlockedInr available)."))
         }
 
         val cleanBrand = voucherBrand.trim()
@@ -504,30 +536,24 @@ class MinesafCommerceRepository(
 
         when (type) {
             "voucher" -> {
-                if (amountInr < referralConfig.minVoucherInr) {
-                    return Result.failure(IllegalArgumentException("Gift Card Vouchers require a minimum of ₹${referralConfig.minVoucherInr}."))
+                if (amountInr < 51) {
+                    return Result.failure(IllegalArgumentException("Gift Card Vouchers require a minimum of ₹51."))
                 }
                 if (cleanBrand !in VOUCHER_BRANDS) {
                     return Result.failure(IllegalArgumentException("Select a valid voucher brand: Flipkart, Amazon, Zomato, Swiggy, or PhonePe."))
                 }
             }
             "upi" -> {
-                if (availableUnlockedInr < referralConfig.minBankUpiInr) {
-                    return Result.failure(IllegalArgumentException("UPI transfers unlock once your unlocked referral wallet reaches ₹${referralConfig.minBankUpiInr}."))
-                }
-                if (amountInr < referralConfig.minBankUpiInr || amountInr > referralConfig.maxBankUpiInr) {
-                    return Result.failure(IllegalArgumentException("UPI transfers must be between ₹${referralConfig.minBankUpiInr} and ₹${referralConfig.maxBankUpiInr}."))
+                if (amountInr < 100 || amountInr > referralConfig.maxBankUpiInr) {
+                    return Result.failure(IllegalArgumentException("UPI transfers must be between ₹100 and ₹${referralConfig.maxBankUpiInr}."))
                 }
                 if (!DeviceUtils.isValidUpiId(cleanUpi)) {
                     return Result.failure(IllegalArgumentException("Enter a valid UPI ID (e.g., name@okaxis or mobile@ybl)."))
                 }
             }
             "bank" -> {
-                if (availableUnlockedInr < referralConfig.minBankUpiInr) {
-                    return Result.failure(IllegalArgumentException("Bank transfers unlock once your unlocked referral wallet reaches ₹${referralConfig.minBankUpiInr}."))
-                }
-                if (amountInr < referralConfig.minBankUpiInr || amountInr > referralConfig.maxBankUpiInr) {
-                    return Result.failure(IllegalArgumentException("Bank transfers must be between ₹${referralConfig.minBankUpiInr} and ₹${referralConfig.maxBankUpiInr}."))
+                if (amountInr < 100 || amountInr > referralConfig.maxBankUpiInr) {
+                    return Result.failure(IllegalArgumentException("Bank transfers must be between ₹100 and ₹${referralConfig.maxBankUpiInr}."))
                 }
                 if (cleanHolder.length < 2) {
                     return Result.failure(IllegalArgumentException("Enter the bank account holder's full name."))

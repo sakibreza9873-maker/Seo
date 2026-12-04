@@ -9,7 +9,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,29 +44,24 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.example.R
 import com.example.ui.theme.LocalMinesafDarkTheme
-import kotlin.math.roundToInt
 
 // Exact soft blush & crimson splash palette matching the Minesaf AI launch reference
 private val SplashCanvasCenter = Color(0xFFFFF8F9)
@@ -88,7 +86,7 @@ private val SplashTrackColor = Color(0xFFF9D8DF)
  * Full-screen Minesaf AI Splash / Loading screen matching the soft blush & crimson reference:
  * - Soft blush-rose canvas (#FFF8F9 -> #FEEDF0) with crimson & translucent rose corner waves
  * - Subtle top-right & bottom-left blush circles + delicate curved pink-red hairline arcs
- * - Centered cloud+play+sparkle emblem (blended seamlessly with zero white card box)
+ * - Centered cloud+play+sparkle emblem in a crisp Material 3 Surface card
  * - Bold "Minesaf AI" title, gradient divider with centered play triangle, "Video SEO Studio" subtitle
  * - "Create • Optimize • Grow" tagline with vivid red (#F32F3E) dots
  * - Smooth crimson-to-rose-pink progress bar with "Loading..." centered below
@@ -158,8 +156,6 @@ fun MinesafSplashScreen(
             colors = listOf(SplashCrimsonDeep, SplashPrimaryRed, SplashCoralRose)
         )
     }
-
-    val logoBitmap: ImageBitmap = ImageBitmap.imageResource(id = R.drawable.ic_minesaf_logo_1795108928408)
 
     Box(
         modifier = modifier
@@ -396,40 +392,31 @@ fun MinesafSplashScreen(
         ) {
             Spacer(Modifier.weight(1.05f))
 
-            // Minesaf AI Cloud + Play + Sparkle Emblem (cropped top 64% blended seamlessly via Multiply)
-            Canvas(
+            // Minesaf AI Logo in a crisp, professional elevated Material 3 card
+            Surface(
                 modifier = Modifier
-                    .width(214.dp)
-                    .height(142.dp)
+                    .size(136.dp)
                     .scale(logoScale)
-                    .testTag("splash_logo")
+                    .testTag("splash_logo"),
+                shape = RoundedCornerShape(32.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp,
+                shadowElevation = 10.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
             ) {
-                val srcWidth = logoBitmap.width
-                val srcHeight = (logoBitmap.height * 0.64f).roundToInt().coerceAtLeast(1)
-                val aspect = srcWidth.toFloat() / srcHeight.toFloat()
-                val targetW: Int
-                val targetH: Int
-                if (size.width / size.height > aspect) {
-                    targetH = size.height.roundToInt()
-                    targetW = (targetH * aspect).roundToInt()
-                } else {
-                    targetW = size.width.roundToInt()
-                    targetH = (targetW / aspect).roundToInt()
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.minesaf_app_icon_1796281815204),
+                        contentDescription = "Minesaf AI Logo",
+                        modifier = Modifier.size(112.dp)
+                    )
                 }
-                val offsetX = ((size.width - targetW) / 2f).roundToInt()
-                val offsetY = ((size.height - targetH) / 2f).roundToInt()
-
-                drawImage(
-                    image = logoBitmap,
-                    srcOffset = IntOffset(0, 0),
-                    srcSize = IntSize(srcWidth, srcHeight),
-                    dstOffset = IntOffset(offsetX, offsetY),
-                    dstSize = IntSize(targetW, targetH),
-                    blendMode = BlendMode.Multiply
-                )
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
 
             // Bold "Minesaf AI" Title
             Text(

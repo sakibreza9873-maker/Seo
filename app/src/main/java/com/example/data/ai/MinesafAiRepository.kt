@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import com.example.core.MediaExportUtils
+import com.example.core.OnDeviceVideoTranscriber
 import com.example.data.model.AiEngineConfig
 import com.example.data.model.ApiProvidersConfig
 import com.example.data.model.EditTarget
@@ -13,7 +14,6 @@ import com.example.data.remote.ServerAiApiService
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Schema
-import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -48,7 +48,6 @@ class MinesafAiRepository(
     companion object {
         private const val TAG = "MinesafAiRepo"
         private const val AI_TIMEOUT_MS = 60_000L
-        private const val MAX_INLINE_MEDIA_BYTES = 18 * 1024 * 1024
     }
 
     private suspend fun fetchFirebaseIdToken(): String? {
@@ -250,68 +249,23 @@ class MinesafAiRepository(
         return MediaExportUtils.extractVideoLinkContext(normalizedUrl)
     }
 
+    /**
+     * 100% On-Device Video-to-Script extraction (zero server, zero cloud API).
+     */
     suspend fun extractSpokenScriptFromVideo(
         context: Context,
         videoUri: Uri,
+        inputLanguage: String = "Auto-Detect",
         onProgress: (Float) -> Unit,
-        apiProvidersConfig: ApiProvidersConfig = ApiProvidersConfig()
-    ): Result<String> = withContext(Dispatchers.IO) {
-        try {
-            onProgress(0.15f)
-            val mimeType = context.contentResolver.getType(videoUri) ?: "video/mp4"
-            val bytes = context.contentResolver.openInputStream(videoUri)?.use { input ->
-                val raw = input.readBytes()
-                if (raw.size > MAX_INLINE_MEDIA_BYTES) {
-                    return@withContext Result.failure(
-                        IllegalStateException("Clip exceeds 18 MB inline transcription limit. Please pick a shorter clip or paste your script.")
-                    )
-                }
-                raw
-            } ?: return@withContext Result.failure(IllegalStateException("Could not read selected video file."))
-
-            onProgress(0.45f)
-            if (apiProvidersConfig.useServerExtractionApi && apiProvidersConfig.hasValidHttpsBackend) {
-                val token = fetchFirebaseIdToken()
-                if (!token.isNullOrBlank()) {
-                    onProgress(0.70f)
-                    val serverRes = serverApi.extractVideoToScript(
-                        backendBaseUrl = apiProvidersConfig.backendBaseUrl,
-                        firebaseIdToken = token,
-                        videoBytes = bytes,
-                        mimeType = mimeType
-                    )
-                    onProgress(1.0f)
-                    return@withContext serverRes
-                }
-            }
-            val model by lazy {
-                Firebase.ai.generativeModel("gemini-2.5-flash")
-            }
-
-            onProgress(0.65f)
-            val response = withTimeout(AI_TIMEOUT_MS) {
-                model.generateContent(
-                    content {
-                        inlineData(bytes, mimeType)
-                        text("Transcribe all spoken dialogue from this video accurately in its original language. Return only the clean spoken script without timestamps or commentary.")
-                    }
-                )
-            }
-            onProgress(1.0f)
-            val transcript = response.text?.trim().orEmpty()
-            if (transcript.isBlank()) {
-                Result.failure(IllegalStateException("No clear speech detected in the selected clip. You can type or paste your talking points below."))
-            } else {
-                Result.success(transcript.take(5000))
-            }
-        } catch (e: TimeoutCancellationException) {
-            Result.failure(IllegalStateException("Video script extraction timed out. Try a shorter clip or paste your script manually."))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Video-to-script extraction failed", e)
-            Result.failure(IllegalStateException("Couldn't auto-transcribe this clip (${e.localizedMessage ?: "offline/unsupported"}). Paste or write your script below to continue."))
-        }
+        onStage: (String) -> Unit = {}
+    ): Result<String> {
+        return OnDeviceVideoTranscriber.extractScriptOnDevice(
+            context = context,
+            videoUri = videoUri,
+            inputLanguage = inputLanguage,
+            onProgress = onProgress,
+            onStage = onStage
+        )
     }
 
     suspend fun analyzeScriptIntelligence(

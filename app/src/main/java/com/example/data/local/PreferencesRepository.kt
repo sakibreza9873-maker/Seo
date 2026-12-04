@@ -14,6 +14,7 @@ import com.example.data.model.ThemeMode
 import com.example.data.model.UserProfile
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import java.util.Date
 
@@ -43,19 +44,21 @@ class PreferencesRepository(private val context: Context) {
         val HIDDEN_PAYMENT_IDS = stringSetPreferencesKey("hidden_payment_record_ids")
     }
 
-    val preferencesFlow: Flow<UserAppPreferences> = context.minesafDataStore.data.map { prefs ->
-        val themeMode = ThemeMode.fromStoredName(prefs[Keys.THEME_MODE])
-        UserAppPreferences(
-            themeMode = themeMode,
-            cloudSyncEnabled = prefs[Keys.CLOUD_SYNC] ?: true,
-            googleDriveSyncEnabled = prefs[Keys.DRIVE_SYNC] ?: false,
-            googleDriveAccountEmail = prefs[Keys.DRIVE_EMAIL] ?: "",
-            lowDataMode = prefs[Keys.LOW_DATA] ?: false,
-            smartRetryEnabled = prefs[Keys.SMART_RETRY] ?: true,
-            lastBackupTimestamp = prefs[Keys.LAST_BACKUP] ?: 0L,
-            hiddenPaymentRecordIds = prefs[Keys.HIDDEN_PAYMENT_IDS] ?: emptySet()
-        )
-    }
+    val preferencesFlow: Flow<UserAppPreferences> = context.minesafDataStore.data
+        .catch { emit(androidx.datastore.preferences.core.emptyPreferences()) }
+        .map { prefs ->
+            val themeMode = runCatching { ThemeMode.fromStoredName(prefs[Keys.THEME_MODE]) }.getOrDefault(ThemeMode.DEFAULT)
+            UserAppPreferences(
+                themeMode = themeMode,
+                cloudSyncEnabled = prefs[Keys.CLOUD_SYNC] ?: true,
+                googleDriveSyncEnabled = prefs[Keys.DRIVE_SYNC] ?: false,
+                googleDriveAccountEmail = prefs[Keys.DRIVE_EMAIL] ?: "",
+                lowDataMode = prefs[Keys.LOW_DATA] ?: false,
+                smartRetryEnabled = prefs[Keys.SMART_RETRY] ?: true,
+                lastBackupTimestamp = prefs[Keys.LAST_BACKUP] ?: 0L,
+                hiddenPaymentRecordIds = prefs[Keys.HIDDEN_PAYMENT_IDS] ?: emptySet()
+            )
+        }
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.minesafDataStore.edit { it[Keys.THEME_MODE] = mode.name }
@@ -135,27 +138,29 @@ class CachedSessionStore(context: Context) {
     }
 
     fun loadVerifiedProfile(uid: String, currentDeviceId: String): UserProfile? {
-        val cachedUid = prefs.getString(KEY_UID, null) ?: return null
-        if (cachedUid != uid) return null
-        val cachedDevice = prefs.getString(KEY_DEVICE_ID, null).orEmpty().ifBlank { currentDeviceId }
+        return runCatching {
+            val cachedUid = prefs.getString(KEY_UID, null) ?: return@runCatching null
+            if (cachedUid != uid) return@runCatching null
+            val cachedDevice = prefs.getString(KEY_DEVICE_ID, null).orEmpty().ifBlank { currentDeviceId }
 
-        val expiresMs = prefs.getLong(KEY_PLAN_EXPIRES_MS, 0L)
-        return UserProfile(
-            id = cachedUid,
-            userId = cachedUid,
-            firstName = prefs.getString(KEY_FIRST_NAME, "").orEmpty(),
-            lastName = prefs.getString(KEY_LAST_NAME, "").orEmpty(),
-            uniqueUserId = prefs.getString(KEY_UNIQUE_USER_ID, "").orEmpty(),
-            youtubeHandle = prefs.getString(KEY_YOUTUBE_HANDLE, "").orEmpty(),
-            email = prefs.getString(KEY_EMAIL, "").orEmpty(),
-            planId = prefs.getString(KEY_PLAN_ID, "free").orEmpty().ifBlank { "free" },
-            planName = prefs.getString(KEY_PLAN_NAME, "Free Plan").orEmpty().ifBlank { "Free Plan" },
-            planExpiresAt = if (expiresMs > 0L) Timestamp(Date(expiresMs)) else null,
-            referralCode = prefs.getString(KEY_REFERRAL_CODE, "").orEmpty(),
-            referredByCode = prefs.getString(KEY_REFERRED_BY_CODE, "").orEmpty(),
-            referralBlocked = prefs.getBoolean(KEY_REFERRAL_BLOCKED, false),
-            activeDeviceId = cachedDevice
-        )
+            val expiresMs = prefs.getLong(KEY_PLAN_EXPIRES_MS, 0L)
+            UserProfile(
+                id = cachedUid,
+                userId = cachedUid,
+                firstName = prefs.getString(KEY_FIRST_NAME, "").orEmpty(),
+                lastName = prefs.getString(KEY_LAST_NAME, "").orEmpty(),
+                uniqueUserId = prefs.getString(KEY_UNIQUE_USER_ID, "").orEmpty(),
+                youtubeHandle = prefs.getString(KEY_YOUTUBE_HANDLE, "").orEmpty(),
+                email = prefs.getString(KEY_EMAIL, "").orEmpty(),
+                planId = prefs.getString(KEY_PLAN_ID, "free").orEmpty().ifBlank { "free" },
+                planName = prefs.getString(KEY_PLAN_NAME, "Free Plan").orEmpty().ifBlank { "Free Plan" },
+                planExpiresAt = if (expiresMs > 0L) Timestamp(Date(expiresMs)) else null,
+                referralCode = prefs.getString(KEY_REFERRAL_CODE, "").orEmpty(),
+                referredByCode = prefs.getString(KEY_REFERRED_BY_CODE, "").orEmpty(),
+                referralBlocked = prefs.getBoolean(KEY_REFERRAL_BLOCKED, false),
+                activeDeviceId = cachedDevice
+            )
+        }.getOrNull()
     }
 
     fun clear() {

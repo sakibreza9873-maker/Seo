@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.DataSaverOn
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Share
@@ -89,6 +90,7 @@ fun ToolsScreen(
     val isAnalyzing by viewModel.isAnalyzingScript.collectAsStateWithLifecycle()
     val studio by viewModel.studioState.collectAsStateWithLifecycle()
     val brandKit by viewModel.brandKit.collectAsStateWithLifecycle()
+    val adminState by viewModel.adminState.collectAsStateWithLifecycle()
 
     var analyzerInput by remember { mutableStateOf("") }
     var brandName by remember { mutableStateOf("") }
@@ -96,6 +98,12 @@ fun ToolsScreen(
     var primaryHex by remember { mutableStateOf("#1E3A5F") }
     var accentHex by remember { mutableStateOf("#0F766E") }
     var toneStyle by remember { mutableStateOf("Clear, authoritative, high-retention") }
+
+    var broadcastTitle by remember { mutableStateOf("") }
+    var broadcastMessage by remember { mutableStateOf("") }
+    var targetPlanSegment by remember { mutableStateOf("all") }
+    var broadcastCategory by remember { mutableStateOf("general") }
+    var broadcastActionUrl by remember { mutableStateOf("") }
 
     LaunchedEffect(brandKit) {
         brandKit?.let { kit ->
@@ -161,6 +169,97 @@ fun ToolsScreen(
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            if (adminState.isAdmin) {
+                item {
+                    MinesafCard {
+                        MinesafSectionHeader(
+                            title = "Admin Segmented Broadcast",
+                            subtitle = "Send targeted announcements to specific plan segments",
+                            icon = Icons.Outlined.Notifications,
+                            iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            iconTint = MaterialTheme.colorScheme.primary
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf("all" to "All Users", "free" to "Free Only", "paid" to "Paid Only").forEach { (key, label) ->
+                                val selected = targetPlanSegment == key
+                                OutlinedButton(
+                                    onClick = { targetPlanSegment = key },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = broadcastTitle,
+                            onValueChange = { broadcastTitle = it },
+                            label = { Text("Broadcast Title") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = glassInputColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = broadcastMessage,
+                            onValueChange = { broadcastMessage = it },
+                            label = { Text("Message body...") },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = glassInputColors,
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 3
+                        )
+
+                        OutlinedTextField(
+                            value = broadcastActionUrl,
+                            onValueChange = { broadcastActionUrl = it },
+                            label = { Text("Action Link URL (optional https://...)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = glassInputColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        MinesafGradientButton(
+                            text = "Send Broadcast to ${when(targetPlanSegment) { "free" -> "Free Users"; "paid" -> "Paid Users"; else -> "All Users" }}",
+                            leadingIcon = Icons.Outlined.Notifications,
+                            height = 50.dp,
+                            onClick = {
+                                if (broadcastTitle.isBlank() || broadcastMessage.isBlank()) {
+                                    viewModel.showToast("Please enter a title and message.")
+                                    return@MinesafGradientButton
+                                }
+                                viewModel.adminSendBroadcast(
+                                    title = broadcastTitle,
+                                    message = broadcastMessage,
+                                    targetPlan = targetPlanSegment,
+                                    category = broadcastCategory,
+                                    actionUrl = broadcastActionUrl
+                                ) {
+                                    broadcastTitle = ""
+                                    broadcastMessage = ""
+                                    broadcastActionUrl = ""
+                                }
+                            },
+                            modifier = Modifier.testTag("send_segmented_broadcast_button")
+                        )
+                    }
+                }
+            }
+
             // 1. Firebase Cloud SEO Metadata Sync
             item {
                 MinesafCard {

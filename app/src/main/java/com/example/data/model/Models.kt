@@ -89,6 +89,7 @@ data class UserProfile(
     val referralCode: String = "",
     val referredByCode: String = "",
     val referredByUid: String = "",
+    val referredByName: String = "",
     val referralBlocked: Boolean = false,
     val teamOwnerUid: String = "",
     val teamOwnerInitials: String = "",
@@ -369,21 +370,22 @@ data class ReferralConfig(
     val globalEnabled: Boolean = true,
     val codePrefix: String = "fsqnov",
     val downloadPageUrl: String = "https://minesaf.in/download",
+    val firstSubRewardInr: Int = 30,
     val bonus15DayInr: Int = 0,
     val bonus1MonthInr: Int = 29,
     val bonus3MonthInr: Int = 99,
     val bonus1YearInr: Int = 189,
-    val holdDays: Int = 30,
-    val minVoucherInr: Int = 200,
-    val minBankUpiInr: Int = 1000,
+    val holdDays: Int = 0,
+    val minVoucherInr: Int = 51,
+    val minBankUpiInr: Int = 100,
     val maxBankUpiInr: Int = 50000
 ) {
+    val effectiveFirstSubRewardInr: Int
+        get() = firstSubRewardInr.coerceAtLeast(1)
+
     fun bonusForPlan(planId: String): Int = when (planId) {
-        "plan_15d" -> bonus15DayInr.coerceAtLeast(0)
-        "plan_1m" -> bonus1MonthInr.coerceAtLeast(0)
-        "plan_3m" -> bonus3MonthInr.coerceAtLeast(0)
-        "plan_1y" -> bonus1YearInr.coerceAtLeast(0)
-        else -> 0
+        "plan_15d", "plan_1m", "plan_3m", "plan_1y" -> effectiveFirstSubRewardInr
+        else -> if (planId.isNotBlank()) effectiveFirstSubRewardInr else 0
     }
 
     fun buildShareLink(code: String): String {
@@ -399,23 +401,25 @@ data class ReferralReward(
     @DocumentId val id: String = "",
     val referrerUid: String = "",
     val referrerCode: String = "",
+    val referrerName: String = "",
     val refereeUid: String = "",
     val refereeName: String = "",
     val planId: String = "",
     val planName: String = "",
     val paymentId: String = "",
     val bonusInr: Long = 0L,
-    val status: String = "pending_hold", // pending_hold, unlocked, cancelled
+    val status: String = "in_progress", // in_progress, pending_hold, unlocked, cancelled
     val unlocksAtMillis: Long = 0L,
-    @ServerTimestamp val createdAt: Timestamp? = null
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun isUnlockedNow(nowMillis: Long = System.currentTimeMillis()): Boolean {
-        if (status == "cancelled") return false
-        return status == "unlocked" || (unlocksAtMillis > 0L && nowMillis >= unlocksAtMillis)
+        if (status == "cancelled" || status == "in_progress") return false
+        return status == "unlocked" || (status == "pending_hold" && unlocksAtMillis > 0L && nowMillis >= unlocksAtMillis)
     }
 
     fun daysRemainingToUnlock(nowMillis: Long = System.currentTimeMillis()): Int {
-        if (isUnlockedNow(nowMillis)) return 0
+        if (isUnlockedNow(nowMillis) || status == "in_progress") return 0
         val diff = unlocksAtMillis - nowMillis
         return ((diff + 86_399_999L) / 86_400_000L).toInt().coerceAtLeast(1)
     }
@@ -474,6 +478,7 @@ data class UserNotification(
     val actionUrl: String = "",
     val read: Boolean = false,
     val isBroadcast: Boolean = false,
+    val targetPlan: String = "all", // "all", "free", "paid"
     val sentBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null
 )

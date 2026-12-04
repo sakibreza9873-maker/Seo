@@ -364,6 +364,7 @@ fun ReferralScreen(
 
                         // Friend Referral Code Card
                         val linkedCode = profile?.referredByCode.orEmpty()
+                        val linkedName = profile?.referredByName.orEmpty()
                         MinesafCard(contentPadding = 12.dp, contentSpacing = 8.dp) {
                             if (linkedCode.isNotBlank()) {
                                 Row(
@@ -378,14 +379,19 @@ fun ReferralScreen(
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Referral Code Linked",
+                                            text = "Referral Code Linked & Locked",
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "Invited by code: $linkedCode",
+                                            text = "Invited by: ${linkedName.ifBlank { "Creator" }} ($linkedCode)",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.secondary
+                                        )
+                                        Text(
+                                            text = "Status: In Progress • Unlocks ₹${config.effectiveFirstSubRewardInr} immediately upon your first subscription",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -396,7 +402,7 @@ fun ReferralScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Enter a friend's referral code if you skipped it during sign-up.",
+                                    text = "Enter a friend's referral code once. It locks permanently.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

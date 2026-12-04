@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Minesaf AI — Live Firebase Master Admin Console</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     :root {
       --bg: #FEEDF0;
@@ -29,6 +30,35 @@
       --radius: 14px;
       --shadow: 0 6px 24px rgba(23, 24, 39, 0.06);
       --shadow-sm: 0 2px 10px rgba(23, 24, 39, 0.04);
+    }
+
+    body.dark {
+      --bg: #0F1017;
+      --bg-gradient: linear-gradient(155deg, #0F1017 0%, #171827 55%, #1F2233 100%);
+      --surface: #171827;
+      --surface-pure: #1E2030;
+      --surface-alt: #26293D;
+      --accent: #FF3B47;
+      --accent-dark: #FF6670;
+      --accent-soft: rgba(255, 59, 71, 0.18);
+      --ink: #F3F4F6;
+      --ink-soft: #D1D5DB;
+      --muted: #9CA3AF;
+      --border: #2D3142;
+      --green: #22C55E;
+      --green-bg: rgba(34, 197, 94, 0.15);
+      --red: #EF4444;
+      --red-bg: rgba(239, 68, 68, 0.15);
+      --amber: #F59E0B;
+      --amber-bg: rgba(245, 158, 11, 0.15);
+      --blue: #3B82F6;
+      --blue-bg: rgba(59, 130, 246, 0.15);
+      --shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+      --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.3);
+    }
+    body.dark .topbar,
+    body.dark .bottom-nav {
+      background: rgba(23, 24, 39, 0.94) !important;
     }
 
     * { box-sizing: border-box; }
@@ -581,6 +611,7 @@
         <span id="liveStatusText">Not Connected</span>
       </span>
       <span id="adminEmailBadge" class="muted" style="font-weight:700;color:var(--ink);"></span>
+      <button id="darkModeToggleBtn" class="btn btn-outline btn-sm" type="button" title="Toggle Dark/Light Mode">🌙 Dark Mode</button>
       <button id="openConfigBtn" class="btn btn-outline btn-sm" type="button">Firebase Setup</button>
       <button id="signOutBtn" class="btn btn-danger btn-sm" type="button" style="display:none;">Sign Out</button>
     </div>
@@ -780,6 +811,16 @@
           <div class="card">
             <h3>Recent Payment Transactions</h3>
             <div id="overviewRecentPayments" class="muted">No transactions recorded yet.</div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h3 style="margin:0;">Daily Revenue Trends (Last 30 Days)</h3>
+            <span class="muted" style="font-size:12px;">Successful Razorpay Transactions</span>
+          </div>
+          <div style="position:relative;height:260px;width:100%;">
+            <canvas id="revenueTrendChart"></canvas>
           </div>
         </div>
       </section>
@@ -1200,13 +1241,14 @@
           </div>
 
           <div class="grid-4">
+            <div class="field"><label>First Sub Reward (₹)</label><input id="refFirstSubReward" type="number" min="1" value="30" /></div>
             <div class="field"><label>15-Day Bonus (₹)</label><input id="refBonus15d" type="number" min="0" value="0" /></div>
             <div class="field"><label>1-Month Bonus (₹)</label><input id="refBonus1m" type="number" min="0" value="29" /></div>
             <div class="field"><label>3-Month Bonus (₹)</label><input id="refBonus3m" type="number" min="0" value="99" /></div>
             <div class="field"><label>1-Year Bonus (₹)</label><input id="refBonus1y" type="number" min="0" value="189" /></div>
-            <div class="field"><label>Hold Period (Days)</label><input id="refHoldDays" type="number" min="1" max="180" value="30" /></div>
-            <div class="field"><label>Min Voucher (₹)</label><input id="refMinVoucher" type="number" min="50" value="200" /></div>
-            <div class="field"><label>Min UPI/Bank (₹)</label><input id="refMinBankUpi" type="number" min="100" value="1000" /></div>
+            <div class="field"><label>Hold Period (Days)</label><input id="refHoldDays" type="number" min="0" max="180" value="0" /></div>
+            <div class="field"><label>Min Voucher (₹)</label><input id="refMinVoucher" type="number" min="51" value="51" /></div>
+            <div class="field"><label>Min UPI/Bank (₹)</label><input id="refMinBankUpi" type="number" min="100" value="100" /></div>
             <div class="field"><label>Max UPI/Bank (₹)</label><input id="refMaxBankUpi" type="number" min="1000" value="50000" /></div>
           </div>
         </div>
@@ -1217,13 +1259,16 @@
               <h3 style="margin:0;">Referral Withdrawals Queue</h3>
               <p class="muted" style="margin:2px 0 0;">Verify UPI/Bank + IFSC or enter Gift Voucher Code / UTR Reference to mark Successful.</p>
             </div>
-            <select id="withdrawStatusFilter" style="max-width:200px;">
-              <option value="all">All Requests</option>
-              <option value="pending" selected>Pending</option>
-              <option value="processing">Processing</option>
-              <option value="successful">Successful</option>
-              <option value="rejected">Rejected</option>
-            </select>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <button id="exportWithdrawalsCsvBtn" class="btn btn-outline btn-sm" type="button">Export Filtered CSV</button>
+              <select id="withdrawStatusFilter" style="max-width:200px;">
+                <option value="all">All Requests</option>
+                <option value="pending" selected>Pending</option>
+                <option value="processing">Processing</option>
+                <option value="successful">Successful</option>
+                <option value="rejected">Rejected</option>
+              </select>
+            </div>
           </div>
           <div id="withdrawalsList"></div>
         </div>
@@ -1588,8 +1633,8 @@
       cmsConfig: { ...DEFAULT_CMS },
       referralConfig: {
         globalEnabled: true, codePrefix: "fsqnov", downloadPageUrl: "https://minesaf.in/download",
-        bonus15DayInr: 0, bonus1MonthInr: 29, bonus3MonthInr: 99, bonus1YearInr: 189,
-        holdDays: 30, minVoucherInr: 200, minBankUpiInr: 1000, maxBankUpiInr: 50000
+        firstSubRewardInr: 30, bonus15DayInr: 0, bonus1MonthInr: 29, bonus3MonthInr: 99, bonus1YearInr: 189,
+        holdDays: 0, minVoucherInr: 51, minBankUpiInr: 100, maxBankUpiInr: 50000
       },
       supportConfig: {
         helpUrl: "https://minesaf.in/help", helpLabel: "Open Help Center",
@@ -1990,13 +2035,14 @@
           globalEnabled: d.globalEnabled !== false,
           codePrefix: String(d.codePrefix || "fsqnov").toLowerCase() === "msr" ? "msr" : "fsqnov",
           downloadPageUrl: String(d.downloadPageUrl || "https://minesaf.in/download"),
+          firstSubRewardInr: Number(d.firstSubRewardInr ?? 30),
           bonus15DayInr: Number(d.bonus15DayInr ?? 0),
           bonus1MonthInr: Number(d.bonus1MonthInr ?? 29),
           bonus3MonthInr: Number(d.bonus3MonthInr ?? 99),
           bonus1YearInr: Number(d.bonus1YearInr ?? 189),
-          holdDays: Number(d.holdDays ?? 30),
-          minVoucherInr: Number(d.minVoucherInr ?? 200),
-          minBankUpiInr: Number(d.minBankUpiInr ?? 1000),
+          holdDays: Number(d.holdDays ?? 0),
+          minVoucherInr: Number(d.minVoucherInr ?? 51),
+          minBankUpiInr: Number(d.minBankUpiInr ?? 100),
           maxBankUpiInr: Number(d.maxBankUpiInr ?? 50000)
         };
         renderReferralConfig();
@@ -2339,6 +2385,95 @@
           </tr>
         `;
       }).join("");
+      renderRevenueTrendChart();
+    }
+
+    let revenueChartInstance = null;
+    function renderRevenueTrendChart() {
+      const canvas = $("revenueTrendChart");
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+
+      const dateKeyFmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const shortLabelFmt = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
+      const daysMap = new Map();
+      const now = new Date();
+      for (let i = 29; i >= 0; i--) {
+        const d = new Date(now.getTime() - i * 86400000);
+        const key = dateKeyFmt(d);
+        daysMap.set(key, { label: shortLabelFmt(d), revenue: 0 });
+      }
+
+      for (const rec of state.paymentRecords) {
+        if ((rec.status || "").toLowerCase() !== "successful") continue;
+        const ts = rec.createdAt;
+        if (!ts) continue;
+        try {
+          const d = typeof ts.toDate === "function" ? ts.toDate() : new Date(ts);
+          const key = dateKeyFmt(d);
+          if (daysMap.has(key)) {
+            daysMap.get(key).revenue += Number(rec.amountInr || 0);
+          }
+        } catch {}
+      }
+
+      const labels = [];
+      const dataPoints = [];
+      for (const [key, val] of daysMap.entries()) {
+        labels.push(val.label);
+        dataPoints.push(val.revenue);
+      }
+
+      const isDark = document.body.classList.contains("dark");
+      const textColor = isDark ? "#9CA3AF" : "#66687E";
+      const gridColor = isDark ? "rgba(45, 49, 66, 0.5)" : "rgba(232, 212, 216, 0.6)";
+      const accentColor = isDark ? "#FF3B47" : "#F32F3E";
+
+      if (revenueChartInstance) {
+        revenueChartInstance.destroy();
+      }
+
+      revenueChartInstance = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels: labels,
+          datasets: [{
+            label: "Revenue (₹)",
+            data: dataPoints,
+            borderColor: accentColor,
+            backgroundColor: isDark ? "rgba(255, 59, 71, 0.12)" : "rgba(243, 47, 62, 0.12)",
+            borderWidth: 2.5,
+            fill: true,
+            tension: 0.35,
+            pointRadius: 3,
+            pointBackgroundColor: accentColor
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (context) => ` Revenue: ₹${context.parsed.y.toLocaleString()}`
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { color: gridColor },
+              ticks: { color: textColor, font: { size: 11 } }
+            },
+            y: {
+              grid: { color: gridColor },
+              ticks: { color: textColor, font: { size: 11 }, callback: (val) => `₹${val}` },
+              beginAtZero: true
+            }
+          }
+        }
+      });
     }
 
     function renderNotificationTargets() {
@@ -2588,6 +2723,7 @@
       $("refGlobalEnabled").checked = c.globalEnabled !== false;
       $("refCodePrefix").value = c.codePrefix || "fsqnov";
       $("refDownloadUrl").value = c.downloadPageUrl;
+      $("refFirstSubReward").value = c.firstSubRewardInr ?? 30;
       $("refBonus15d").value = c.bonus15DayInr;
       $("refBonus1m").value = c.bonus1MonthInr;
       $("refBonus3m").value = c.bonus3MonthInr;
@@ -3916,17 +4052,53 @@
           globalEnabled: $("refGlobalEnabled").checked,
           codePrefix: $("refCodePrefix").value === "msr" ? "msr" : "fsqnov",
           downloadPageUrl: $("refDownloadUrl").value.trim() || "https://minesaf.in/download",
+          firstSubRewardInr: Math.max(1, Number($("refFirstSubReward").value || 30)),
           bonus1MonthInr: Math.max(0, Number($("refBonus1m").value || 0)),
           bonus3MonthInr: Math.max(0, Number($("refBonus3m").value || 0)),
           bonus1YearInr: Math.max(0, Number($("refBonus1y").value || 0)),
           bonus15DayInr: Math.max(0, Number($("refBonus15d").value || 0)),
-          holdDays: Math.max(1, Number($("refHoldDays").value || 30)),
-          minVoucherInr: Math.max(50, Number($("refMinVoucher").value || 200)),
-          minBankUpiInr: Math.max(100, Number($("refMinBankUpi").value || 1000)),
+          holdDays: Math.max(0, Number($("refHoldDays").value || 0)),
+          minVoucherInr: Math.max(51, Number($("refMinVoucher").value || 51)),
+          minBankUpiInr: Math.max(100, Number($("refMinBankUpi").value || 100)),
           maxBankUpiInr: Math.max(1000, Number($("refMaxBankUpi").value || 50000))
         });
         toast("Referral settings synced live!");
       } catch (err) { toast(err.message, true); }
+    });
+
+    $("exportWithdrawalsCsvBtn").addEventListener("click", () => {
+      const filter = $("withdrawStatusFilter").value;
+      const list = state.withdrawals.filter((w) => filter === "all" || (w.status || "pending") === filter);
+      if (!list.length) {
+        toast("No withdrawal requests found for export.", true);
+        return;
+      }
+      const headers = ["ID", "User Name", "Email", "Referral Code", "Type", "Amount (INR)", "Brand/UPI/Bank", "Details", "Status", "Requested At"];
+      const rows = list.map((w) => {
+        const details = w.type === "voucher" ? `Voucher: ${w.voucherBrand}` : w.type === "upi" ? `UPI: ${w.upiId}` : `A/C: ${w.bankAccountNumber}, IFSC: ${w.ifscCode}, Holder: ${w.accountHolderName}`;
+        const dateStr = w.createdAt && typeof w.createdAt.toDate === "function" ? w.createdAt.toDate().toISOString() : "";
+        return [
+          w.id,
+          `"${(w.userName || "").replace(/"/g, '""')}"`,
+          `"${(w.userEmail || "").replace(/"/g, '""')}"`,
+          w.referralCode || "",
+          w.type || "",
+          w.amountInr || 0,
+          `"${details.replace(/"/g, '""')}"`,
+          `"${(w.accountHolderName || w.voucherBrand || "").replace(/"/g, '""')}"`,
+          w.status || "pending",
+          dateStr
+        ].join(",");
+      });
+      const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows].join("\n");
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement("a");
+      link.setAttribute("href", encodedUri);
+      link.setAttribute("download", `minesaf_withdrawals_${filter}_${Date.now()}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      toast("Withdrawals CSV exported successfully!");
     });
 
     $("withdrawStatusFilter").addEventListener("change", renderWithdrawals);
@@ -4117,6 +4289,27 @@
         toast("Admin removed.");
       } catch (err) { toast(err.message, true); }
     });
+
+    // Dark Mode Toggle
+    const darkModeToggleBtn = $("darkModeToggleBtn");
+    function applyAdminTheme(isDark) {
+      document.body.classList.toggle("dark", isDark);
+      if (darkModeToggleBtn) {
+        darkModeToggleBtn.textContent = isDark ? "☀️ Light Mode" : "🌙 Dark Mode";
+      }
+      try { localStorage.setItem("minesaf_admin_dark_mode", isDark ? "true" : "false"); } catch {}
+      renderRevenueTrendChart();
+    }
+    const savedDark = localStorage.getItem("minesaf_admin_dark_mode") === "true";
+    applyAdminTheme(savedDark);
+
+    if (darkModeToggleBtn) {
+      darkModeToggleBtn.addEventListener("click", () => {
+        const willBeDark = !document.body.classList.contains("dark");
+        applyAdminTheme(willBeDark);
+        toast(willBeDark ? "Dark mode enabled" : "Light mode enabled");
+      });
+    }
 
     initFirebaseFromConfig();
   </script>

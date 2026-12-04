@@ -96,6 +96,8 @@ data class StudioUiState(
     val linkExtractFailed: Boolean = false,
     val isExtractingVideo: Boolean = false,
     val videoExtractProgress: Float = 0f,
+    val videoExtractStage: String = "",
+    val videosExtractedThisSession: Int = 0,
     val scriptText: String = "",
     val selectedPlatform: PlatformPreset = PlatformPreset.YOUTUBE_LONG,
     val inputLanguage: String = "Auto-Detect",
@@ -157,7 +159,11 @@ class MinesafMainViewModel(
         fun provideFactory(context: Context, currentUserId: String): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val appCtx = context.applicationContext
-                val db = FirebaseFirestore.getInstance(appCtx.getString(R.string.firestore_database_id))
+                val db = runCatching {
+                    FirebaseFirestore.getInstance(appCtx.getString(R.string.firestore_database_id))
+                }.getOrElse {
+                    FirebaseFirestore.getInstance()
+                }
                 val coreRepo = MinesafFirestoreRepository(db)
                 MinesafMainViewModel(
                     appContext = appCtx,
@@ -262,8 +268,21 @@ class MinesafMainViewModel(
         maxOf(profile?.totalPaidInr ?: 0L, recordSum)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0L)
 
-    val notifications: StateFlow<List<UserNotification>> = commerceRepository.observeNotifications(currentUserId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    val notifications: StateFlow<List<UserNotification>> = combine(
+        commerceRepository.observeNotifications(currentUserId),
+        userProfile
+    ) { list, profile ->
+        val isPaid = profile?.hasActivePaidPlan() == true
+        list.filter { notif ->
+            if (!notif.isBroadcast) return@filter true
+            val target = notif.targetPlan.lowercase()
+            when (target) {
+                "free" -> !isPaid
+                "paid", "pro", "enterprise" -> isPaid
+                else -> true
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val unreadNotificationCount: StateFlow<Int> = notifications
         .map { list -> list.count { !it.isBroadcast && !it.read } }
@@ -1147,25 +1166,45 @@ class MinesafMainViewModel(
             return
         }
         viewModelScope.launch {
-            _studioState.update { it.copy(isExtractingVideo = true, videoExtractProgress = 0.08f) }
+            _studioState.update {
+                it.copy(
+                    isExtractingVideo = true,
+                    videoExtractProgress = 0.08f,
+                    videoExtractStage = "Preparing on-device extractor..."
+                )
+            }
             _errorBanner.value = null
             try {
                 val res = aiRepository.extractSpokenScriptFromVideo(
                     context = appContext,
                     videoUri = uri,
+                    inputLanguage = _studioState.value.inputLanguage,
                     onProgress = { progress ->
                         _studioState.update { it.copy(videoExtractProgress = progress) }
                     },
-                    apiProvidersConfig = apiProvidersConfig.value
+                    onStage = { stage ->
+                        _studioState.update { it.copy(videoExtractStage = stage) }
+                    }
                 )
                 res.onSuccess { transcript ->
-                    _studioState.update { it.copy(scriptText = transcript.take(5000)) }
-                    _toastMessage.value = "Spoken script extracted (temporary clip discarded)."
+                    _studioState.update {
+                        it.copy(
+                            scriptText = transcript.take(5000),
+                            videosExtractedThisSession = it.videosExtractedThisSession + 1
+                        )
+                    }
+                    _toastMessage.value = "Script extracted 100% on-device (no server used)."
                 }.onFailure { err ->
-                    _errorBanner.value = err.localizedMessage ?: "Could not transcribe video."
+                    _errorBanner.value = err.localizedMessage ?: "Could not transcribe video on-device."
                 }
             } finally {
-                _studioState.update { it.copy(isExtractingVideo = false, videoExtractProgress = 0f) }
+                _studioState.update {
+                    it.copy(
+                        isExtractingVideo = false,
+                        videoExtractProgress = 0f,
+                        videoExtractStage = ""
+                    )
+                }
             }
         }
     }
@@ -2426,6 +2465,32 @@ class MinesafMainViewModel(
             (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    fun adminSendBroadcast(
+        title: String,
+        message: String,
+        targetPlan: String,
+        category: String,
+        actionUrl: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (!_adminState.value.isAdmin) return
+        viewModelScope.launch {
+            _adminState.update { it.copy(isLoading = true) }
+            try {
+                firestoreRepository.adminSendBroadcast(title, message, targetPlan, category, actionUrl)
+                    .onSuccess {
+                        _toastMessage.value = "Targeted broadcast sent to '$targetPlan' users!"
+                        onSuccess()
+                    }
+                    .onFailure { err ->
+                        _errorBanner.value = err.localizedMessage ?: "Failed to send broadcast."
+                    }
+            } finally {
+                _adminState.update { it.copy(isLoading = false) }
+            }
         }
     }
 }
