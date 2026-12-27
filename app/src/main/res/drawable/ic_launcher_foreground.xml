@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/minesaf_app_icon_1796281815204"
+        android:drawable="@drawable/skripzo_launcher_foreground_img"
         android:gravity="center" />
 </layer-list>

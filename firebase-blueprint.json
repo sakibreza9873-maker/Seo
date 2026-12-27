@@ -157,12 +157,15 @@
     },
     "PendingSubscriptionReport": {
       "title": "PendingSubscriptionReport",
-      "description": "User-submitted report when a Razorpay subscription purchase is pending or not yet activated.",
+      "description": "User-submitted report when a Razorpay subscription purchase is pending or failed.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
         "userEmail": { "type": "string", "format": "email" },
         "userName": { "type": "string" },
+        "whatsappNumber": { "type": "string" },
+        "paymentStatus": { "type": "string", "enum": ["pending", "failed"] },
+        "subscriptionId": { "type": "string" },
         "planId": { "type": "string" },
         "planName": { "type": "string" },
         "amountPaidInr": { "type": "integer" },
@@ -173,7 +176,7 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["userId", "userEmail", "userName", "planId", "planName", "amountPaidInr", "paymentReference", "issueNote", "status", "adminNote", "createdAt", "updatedAt"]
+      "required": ["userId", "userEmail", "userName", "whatsappNumber", "planId", "planName", "amountPaidInr", "paymentReference", "issueNote", "status", "adminNote", "createdAt", "updatedAt"]
     },
     "CreditLog": {
       "title": "CreditLog",
@@ -203,7 +206,7 @@
         "inputLanguage": { "type": "string" },
         "outputLanguage": { "type": "string" },
         "aiEngine": { "type": "string" },
-        "scriptText": { "type": "string" },
+        "scriptText": { "type": "string", "description": "Full extracted or authored video script text." },
         "titles": { "type": "array" },
         "description": { "type": "string" },
         "hashtags": { "type": "array" },
@@ -294,6 +297,24 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["email", "role", "createdAt"]
+    },
+    "HelpSupportTicket": {
+      "title": "HelpSupportTicket",
+      "description": "Pre-login Help & Support ticket submitted from the Welcome/Login screen. Writable when status is Open; readable, toggleable (Open/Resolved), and deletable by Admin only.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "mobileNumber": { "type": "string" },
+        "problem": { "type": "string" },
+        "status": { "type": "string", "enum": ["Open", "Resolved"] },
+        "userId": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "source": { "type": "string", "enum": ["login_screen", "in_app"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "mobileNumber", "problem", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -341,9 +362,33 @@
       "schema": { "$ref": "#/entities/UnbindRequest" },
       "description": "Device unbind support tickets."
     },
+    "/help_support_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/HelpSupportTicket" },
+      "description": "Pre-login Help & Support tickets submitted from the Login/Welcome screen (admin-only read/update/delete)."
+    },
     "/app_config/{configId}": {
       "schema": { "$ref": "#/entities/AppConfig" },
       "description": "Live real-time config for MSR models, plans (+ GST & Razorpay key), studio controls, referral bonuses/download link, help link, promo, ads, and CMS."
+    },
+    "/app_theme/{themeId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "is_active": { "type": "boolean" },
+          "theme_version": { "type": "integer" },
+          "festival_id": { "type": "string" },
+          "canvas_bg_url": { "type": "string" },
+          "canvas_bg_opacity": { "type": "number" },
+          "audience_mode": { "type": "string", "enum": ["off", "selected_users", "all_users"] },
+          "target_user_ids": { "type": "array", "items": { "type": "string" } },
+          "start_date": { "type": "string" },
+          "end_date": { "type": "string" },
+          "popup_enabled": { "type": "boolean" },
+          "popup_title": { "type": "string" },
+          "popup_message": { "type": "string" }
+        }
+      },
+      "description": "Remote Festival Theme Engine config (single doc 'live'). Signed-in users can read; admins publish or kill-switch."
     },
     "/payment_records/{paymentId}": {
       "schema": { "$ref": "#/entities/PaymentRecord" },
@@ -352,6 +397,75 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Role-based admin authorization lookup collection."
+    },
+    "/ai_admin_secrets/{docId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "primary_api_key": { "type": "string" },
+          "backup_api_key": { "type": "string" },
+          "proxy_endpoint_url": { "type": "string" },
+          "updated_by": { "type": "string" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "description": "Admin-only encrypted/protected central Gemini API keys and backend proxy URL. Completely blocked for non-admin users."
+    },
+    "/ai_models_logic/{moduleId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "module_id": { "type": "string" },
+          "display_name": { "type": "string" },
+          "subtitle": { "type": "string" },
+          "is_hidden": { "type": "boolean" },
+          "is_visible": { "type": "boolean" },
+          "is_enabled": { "type": "boolean" },
+          "rollout_mode": { "type": "string", "enum": ["off", "selected_users", "all_users"] },
+          "target_test_uids": { "type": "array", "items": { "type": "string" } },
+          "provider_name": { "type": "string" },
+          "api_base_url": { "type": "string" },
+          "model_name": { "type": "string" },
+          "api_key": { "type": "string" },
+          "temperature": { "type": "number" },
+          "max_tokens": { "type": "integer" },
+          "free_daily_limit": { "type": "integer" },
+          "paid_daily_limit": { "type": "integer" },
+          "use_google_search": { "type": "boolean" },
+          "logic_version": { "type": "integer" },
+          "testing_version": { "type": "integer" },
+          "system_prompt": { "type": "string" },
+          "production_logic": { "type": "object" },
+          "testing_logic": { "type": "object" },
+          "history": { "type": "array" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "description": "Admin-only AI model prompts, routing instructions, version history, and staged rollout configs."
+    },
+    "/ai_models_public/{moduleId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "module_id": { "type": "string" },
+          "display_name": { "type": "string" },
+          "subtitle": { "type": "string" },
+          "badge": { "type": "string" },
+          "is_enabled": { "type": "boolean" },
+          "is_visible": { "type": "boolean" },
+          "is_hidden": { "type": "boolean" },
+          "rollout_mode": { "type": "string", "enum": ["off", "selected_users", "all_users"] },
+          "target_test_uids": { "type": "array", "items": { "type": "string" } },
+          "requires_subscription": { "type": "boolean" },
+          "credit_cost": { "type": "integer" },
+          "free_daily_limit": { "type": "integer" },
+          "paid_daily_limit": { "type": "integer" },
+          "sort_order": { "type": "integer" },
+          "disabled_reason": { "type": "string" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "description": "Public safe UI metadata only for signed-in app clients. Strictly excludes prompts and API keys."
     }
   }
 }

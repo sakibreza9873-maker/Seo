@@ -1,16 +1,23 @@
 package com.example.ui.profile
 
-import android.content.Intent
-import android.net.Uri
-import androidx.compose.foundation.BorderStroke
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,1180 +27,963 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DeleteForever
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Gavel
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.PrivacyTip
-import androidx.compose.material.icons.outlined.ReportProblem
-import androidx.compose.material.icons.outlined.SupportAgent
-import androidx.compose.material.icons.outlined.WorkspacePremium
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.BuildConfig
-import com.example.core.DeviceUtils
-import com.example.data.model.CreditLog
+import com.example.core.ToolConfigManager
 import com.example.data.model.ThemeMode
+import com.example.ui.components.NeuSegmentItem
+import com.example.ui.components.SkripzoLightSystemBarsEffect
+import com.example.ui.components.SkripzoNeuButton
+import com.example.ui.components.SkripzoNeuCanvasBackground
+import com.example.ui.components.SkripzoNeuCard
+import com.example.ui.components.SkripzoNeuCircleIconButton
+import com.example.ui.components.SkripzoNeuSegmentedBar
+import com.example.ui.components.SkripzoNeuTokens
+import com.example.ui.components.skripzoNeuShadow
+import com.example.ui.theme.rememberSkripzoReducedMotion
 import com.example.ui.theme.themeVisualSpec
-import com.example.ui.components.EditProfileBottomSheet
-import com.example.ui.components.LegalAndSupportBottomSheet
-import com.example.ui.components.LegalSupportTab
-import com.example.ui.components.MinesafCard
-import com.example.ui.components.MinesafIconBadge
-import com.example.ui.components.MinesafSectionHeader
-import com.example.ui.components.MinesafStudioTopBar
-import com.example.ui.components.MinesafTabSpec
-import com.example.ui.components.MinesafUnderlineTabBar
 import com.example.viewmodel.MinesafMainViewModel
+import kotlinx.coroutines.delay
 
-private enum class ProfileSectionTab(val key: String, val label: String) {
-    OVERVIEW("overview", "Overview"),
-    ACTIVITY("activity", "Activity"),
-    HELP_LEGAL("help_legal", "Help & Legal")
+private enum class AccountSegment(val key: String) {
+    OVERVIEW("overview"),
+    PROJECTS("projects"),
+    ACTIVITY("activity")
 }
 
-private enum class CreditHistoryFilter(val label: String) {
-    ALL("All"),
-    USAGE("Usage"),
-    PLANS("Plans"),
-    RESETS("Resets")
-}
+private val INLINE_THEME_PREVIEWS = listOf(
+    ThemeMode.OBSIDIAN_GOLD to "Obsidian Gold",
+    ThemeMode.NEON_NIGHT to "Neon Night",
+    ThemeMode.MIDNIGHT_ROSE to "Midnight Rose"
+)
 
 @Composable
 fun ProfileScreen(
     viewModel: MinesafMainViewModel,
-    onOpenTools: () -> Unit,
+    onOpenCreate: () -> Unit = {},
+    onOpenScriptNotes: () -> Unit = {},
     onOpenPlans: () -> Unit,
-    onOpenNotifications: () -> Unit,
     onOpenPendingReport: () -> Unit,
+    onOpenProChannelReview: () -> Unit = {},
     onSignOut: () -> Unit,
     onAccountDeleted: () -> Unit
 ) {
     val context = LocalContext.current
+    val reducedMotion = rememberSkripzoReducedMotion()
+
     val profile by viewModel.userProfile.collectAsStateWithLifecycle()
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
+    val localProjects by viewModel.localProjects.collectAsStateWithLifecycle()
+    val scriptNotes by viewModel.scriptNotes.collectAsStateWithLifecycle()
     val creditLogs by viewModel.creditLogs.collectAsStateWithLifecycle()
+    val notifications by viewModel.notifications.collectAsStateWithLifecycle()
+    val unreadCount by viewModel.unreadNotificationCount.collectAsStateWithLifecycle()
     val supportConfig by viewModel.supportConfig.collectAsStateWithLifecycle()
     val cmsConfig by viewModel.cmsConfig.collectAsStateWithLifecycle()
-    val unreadCount by viewModel.unreadNotificationCount.collectAsStateWithLifecycle()
     val lifetimeSpendInr by viewModel.lifetimeSpendInr.collectAsStateWithLifecycle()
+    val toolConfigs by ToolConfigManager.configs.collectAsStateWithLifecycle()
+    val channelReviewCfg = toolConfigs["pro_channel_review"]
 
-    var activeSectionTab by remember { mutableStateOf(ProfileSectionTab.OVERVIEW) }
-    var showEditSheet by remember { mutableStateOf(false) }
-    var activeLegalTab by remember { mutableStateOf<LegalSupportTab?>(null) }
-    var historyFilter by remember { mutableStateOf(CreditHistoryFilter.ALL) }
-    var showAllHistorySheet by remember { mutableStateOf(false) }
-    var logPendingDelete by remember { mutableStateOf<CreditLog?>(null) }
-    var showClearHistoryConfirm by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var activeTabKey by rememberSaveable { mutableStateOf(AccountSegment.OVERVIEW.key) }
+    var showEditProfileSheet by remember { mutableStateOf(false) }
+    var showThemeSheet by remember { mutableStateOf(false) }
+    var showAudioSheet by remember { mutableStateOf(false) }
+    var showHelpHubSheet by remember { mutableStateOf(false) }
+    var showSecuritySheet by remember { mutableStateOf(false) }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
+    var showSignOutDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
 
-    val hasActivePaid = profile?.hasActivePaidPlan() == true
-    val expiresMs = profile?.planExpiresAt?.toDate()?.time ?: 0L
-    val queuedCount = profile?.queuedPlans?.size ?: 0
-    val planLabel = profile?.planName?.ifBlank { "Free Plan" } ?: "Free Plan"
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Slim Google Account Top Bar with direct Tools & Alerts actions
-        MinesafStudioTopBar(
-            title = "Account",
-            subtitle = "Theme, membership & account",
-            actions = {
-                IconButton(
-                    onClick = onOpenTools,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("profile_open_tools_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Build,
-                        contentDescription = "Creator Tools",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(
-                    onClick = onOpenNotifications,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("profile_open_notifications_button")
-                ) {
-                    BadgedBox(
-                        badge = {
-                            if (unreadCount > 0) {
-                                Badge(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = Color.White
-                                ) {
-                                    Text(if (unreadCount > 9) "9+" else unreadCount.toString())
-                                }
-                            }
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Notifications,
-                            contentDescription = "Alerts",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        )
-
-        // Clean Google Account-Style Identity Card (fixed at top, crisp neutral surface)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-        ) {
-            MinesafCard(
-                contentPadding = 12.dp,
-                contentSpacing = 8.dp
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val initials = (profile?.fullName ?: "C")
-                            .split(" ")
-                            .mapNotNull { it.firstOrNull()?.uppercaseChar() }
-                            .take(2)
-                            .joinToString("")
-                            .ifBlank { "M" }
-                        Text(
-                            text = initials,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = profile?.fullName ?: "Minesaf Creator",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = buildString {
-                                val handle = profile?.uniqueUserId?.ifBlank { "@creator" } ?: "@creator"
-                                append(handle)
-                                val email = profile?.email.orEmpty()
-                                if (email.isNotBlank()) {
-                                    append(" • ")
-                                    append(email)
-                                }
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    IconButton(
-                        onClick = { showEditSheet = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("edit_profile_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = "Edit Profile",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        color = if (hasActivePaid) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = if (queuedCount > 0) "$planLabel (+$queuedCount)" else planLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (hasActivePaid) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                    Text(
-                        text = "Code: ${profile?.referralCode?.ifBlank { "msr..." } ?: "msr..."} • Paid ${DeviceUtils.formatInr(lifetimeSpendInr.toInt())}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+    val activeTab = AccountSegment.entries.firstOrNull { it.key == activeTabKey } ?: AccountSegment.OVERVIEW
+    val displayName = profile?.fullName?.ifBlank { "Creator" } ?: "Creator"
+    val initials = remember(displayName) {
+        displayName.trim()
+            .split(Regex("\\s+"))
+            .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+            .take(2)
+            .joinToString("")
+            .ifBlank { "SK" }
+    }
+    val handleText = remember(profile) {
+        val uid = profile?.uniqueUserId?.trim().orEmpty()
+        if (uid.isNotBlank()) {
+            if (uid.startsWith("@")) uid else "@$uid"
+        } else {
+            val emailPrefix = profile?.email?.substringBefore("@").orEmpty()
+            if (emailPrefix.isNotBlank()) "@$emailPrefix" else "@skripzo_creator"
         }
+    }
+    val referralCode = profile?.referralCode?.trim().orEmpty().ifBlank { "SKRIPZO" }
+    val planName = profile?.planName?.trim().orEmpty().ifBlank { "Free Plan" }
+    val totalPaidInr = remember(lifetimeSpendInr, profile?.totalPaidInr) {
+        maxOf(lifetimeSpendInr, profile?.totalPaidInr ?: 0L)
+    }
 
-        // Crisp Google / YouTube Underline Tabs
-        MinesafUnderlineTabBar(
-            tabs = ProfileSectionTab.entries.map { tab ->
-                val labelText = if (tab == ProfileSectionTab.ACTIVITY && creditLogs.isNotEmpty()) {
-                    "Activity (${creditLogs.size})"
-                } else {
-                    tab.label
-                }
-                MinesafTabSpec(
-                    key = tab.key,
-                    label = labelText,
-                    testTag = "profile_tab_${tab.name.lowercase()}"
-                )
-            },
-            selectedKey = activeSectionTab.key,
-            onSelect = { key ->
-                activeSectionTab = ProfileSectionTab.entries.first { it.key == key }
-            }
-        )
-
-        // Focused Viewport Content Area (No Outer Page Scrolling)
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-        ) {
-            when (activeSectionTab) {
-                ProfileSectionTab.OVERVIEW -> {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        // 1. Theme & Color Switcher (7 Curated Studio Presets)
-                        MinesafCard(contentPadding = 12.dp, contentSpacing = 10.dp) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Palette,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = "Theme & Colors",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer
-                                ) {
-                                    Text(
-                                        text = "${prefs.themeMode.label} • ${if (prefs.themeMode.isDark) "Dark" else "Light"}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(ThemeMode.entries, key = { it.name }) { mode ->
-                                    val selected = prefs.themeMode == mode
-                                    val spec = remember(mode) { themeVisualSpec(mode) }
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                        },
-                                        border = BorderStroke(
-                                            width = if (selected) 1.75.dp else 1.dp,
-                                            color = if (selected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.outline
-                                            }
-                                        ),
-                                        modifier = Modifier
-                                            .width(96.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable { viewModel.setThemeMode(mode) }
-                                            .testTag("theme_chip_${mode.name.lowercase()}")
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(6.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                                        ) {
-                                            // Mini Studio Preview Card
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(44.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(spec.previewCanvas)
-                                                    .padding(5.dp)
-                                            ) {
-                                                Column(
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    verticalArrangement = Arrangement.SpaceBetween
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .width(34.dp)
-                                                                .height(8.dp)
-                                                                .clip(RoundedCornerShape(4.dp))
-                                                                .background(spec.previewAccent)
-                                                        )
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(8.dp)
-                                                                .clip(CircleShape)
-                                                                .background(spec.previewSecondary)
-                                                        )
-                                                    }
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .height(18.dp)
-                                                            .clip(RoundedCornerShape(5.dp))
-                                                            .background(spec.previewSurface)
-                                                    )
-                                                }
-                                                if (selected) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .align(Alignment.BottomEnd)
-                                                            .size(18.dp)
-                                                            .clip(CircleShape)
-                                                            .background(spec.previewAccent),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Outlined.Check,
-                                                            contentDescription = "Selected theme",
-                                                            tint = spec.colorScheme.onPrimary,
-                                                            modifier = Modifier.size(12.dp)
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            Text(
-                                                text = mode.label,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (selected) {
-                                                    MaterialTheme.colorScheme.primary
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurface
-                                                },
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                textAlign = TextAlign.Center
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 2. Membership & 12:00 AM Schedule
-                        MinesafCard(contentPadding = 12.dp, contentSpacing = 8.dp) {
-                            MinesafSectionHeader(
-                                title = "Membership & 12:00 AM Sync",
-                                subtitle = if (hasActivePaid) {
-                                    "100% Ad-Free • Expires ${DeviceUtils.formatDateShort(expiresMs)}"
-                                } else {
-                                    "Free Ad-Supported • ${DeviceUtils.formatCountdownToMidnight()}"
-                                },
-                                icon = Icons.Outlined.Bolt,
-                                iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                iconTint = MaterialTheme.colorScheme.secondary
-                            )
-                            OutlinedButton(
-                                onClick = onOpenPlans,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("profile_manage_plans_button")
-                            ) {
-                                Icon(Icons.Outlined.WorkspacePremium, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = if (hasActivePaid) "Queue Next Plan / Manage Plans" else "Upgrade to Ad-Free Plan",
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.weight(1f))
-
-                        // 3. Side-by-side Account Controls (No Scrolling Needed)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = onSignOut,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("sign_out_button")
-                            ) {
-                                Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Sign Out", maxLines = 1, softWrap = false)
-                            }
-                            OutlinedButton(
-                                onClick = { showDeleteConfirm = true },
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("delete_account_button")
-                            ) {
-                                Icon(Icons.Outlined.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Delete Account", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-
-                ProfileSectionTab.ACTIVITY -> {
-                    val previewLogs = remember(creditLogs) { creditLogs.take(5) }
-                    MinesafCard(
-                        contentPadding = 12.dp,
-                        contentSpacing = 8.dp,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("profile_activity_history_card")
-                    ) {
-                        MinesafSectionHeader(
-                            title = "30-Day Activity History",
-                            subtitle = if (creditLogs.isEmpty()) {
-                                "Automatically purges entries older than 30 days"
-                            } else {
-                                "Showing ${previewLogs.size} of ${creditLogs.size} • 30d auto-delete"
-                            },
-                            icon = Icons.Outlined.History
-                        )
-
-                        if (previewLogs.isEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "No generation or membership activity yet in the last 30 days.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                itemsIndexed(
-                                    items = previewLogs,
-                                    key = { index, item -> item.id.ifBlank { "${index}_${item.type}_${item.title}" } }
-                                ) { idx, log ->
-                                    CreditLogRow(
-                                        log = log,
-                                        onDeleteClick = { logPendingDelete = log }
-                                    )
-                                    if (idx < previewLogs.lastIndex) {
-                                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                                    }
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedButton(
-                                onClick = { showAllHistorySheet = true },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("view_all_activity_history_button")
-                            ) {
-                                Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = if (creditLogs.size > previewLogs.size) "View All (${creditLogs.size})" else "View All",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (creditLogs.isNotEmpty()) {
-                                OutlinedButton(
-                                    onClick = { showClearHistoryConfirm = true },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.error
-                                    ),
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("clear_activity_history_button")
-                                ) {
-                                    Icon(Icons.Outlined.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Clear", maxLines = 1, softWrap = false)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                ProfileSectionTab.HELP_LEGAL -> {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        MinesafCard(
-                            contentPadding = 12.dp,
-                            contentSpacing = 8.dp,
-                            modifier = Modifier.testTag("profile_help_section_card")
-                        ) {
-                            MinesafSectionHeader(
-                                title = "Help & Support Center",
-                                subtitle = supportConfig.supportEmail.ifBlank { "Live Help Desk & Pending Plan Support" },
-                                icon = Icons.Outlined.SupportAgent
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    onClick = {
-                                        val targetUrl = supportConfig.effectiveHelpUrl
-                                        if (targetUrl.startsWith("https://") || targetUrl.startsWith("http://")) {
-                                            runCatching {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
-                                            }
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("profile_open_help_link_button")
-                                ) {
-                                    Text(
-                                        text = supportConfig.helpLabel.ifBlank { "Help Center" },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(Modifier.width(5.dp))
-                                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
-                                }
-                                OutlinedButton(
-                                    onClick = onOpenPendingReport,
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("profile_report_pending_subscription_button")
-                                ) {
-                                    Icon(Icons.Outlined.ReportProblem, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text(
-                                        text = "Pending Plan",
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-
-                        MinesafCard(contentPadding = 12.dp, contentSpacing = 8.dp) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    CompactLegalTile(
-                                        icon = Icons.Outlined.Info,
-                                        title = "About Minesaf",
-                                        onClick = { activeLegalTab = LegalSupportTab.ABOUT },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    CompactLegalTile(
-                                        icon = Icons.Outlined.Gavel,
-                                        title = "Terms & Rules",
-                                        onClick = { activeLegalTab = LegalSupportTab.TERMS },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    CompactLegalTile(
-                                        icon = Icons.Outlined.PrivacyTip,
-                                        title = "Privacy Policy",
-                                        onClick = { activeLegalTab = LegalSupportTab.PRIVACY },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    CompactLegalTile(
-                                        icon = Icons.Outlined.Description,
-                                        title = "Refund Policy",
-                                        onClick = { activeLegalTab = LegalSupportTab.REFUND },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    CompactLegalTile(
-                                        icon = Icons.Outlined.Description,
-                                        title = "Disclaimer",
-                                        onClick = { activeLegalTab = LegalSupportTab.DISCLAIMER },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    CompactLegalTile(
-                                        icon = Icons.Outlined.SupportAgent,
-                                        title = "Contact Support",
-                                        onClick = { activeLegalTab = LegalSupportTab.SUPPORT },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                CompactLegalTile(
-                                    icon = Icons.AutoMirrored.Outlined.HelpOutline,
-                                    title = "Frequently Asked Questions (FAQ)",
-                                    onClick = { activeLegalTab = LegalSupportTab.FAQ },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.weight(1f))
-
-                        Text(
-                            text = "Minesaf AI • v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("app_version_badge")
-                        )
-                    }
-                }
-            }
+    val activityCount = remember(creditLogs) {
+        val thirtyDaysAgoMs = System.currentTimeMillis() - (30L * 24L * 60L * 60L * 1000L)
+        creditLogs.count { log ->
+            val ts = log.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+            ts >= thirtyDaysAgoMs
         }
     }
 
-    if (showEditSheet && profile != null) {
-        EditProfileBottomSheet(
-            profile = profile!!,
-            onSave = { first, last, age, uidHandle, ytHandle ->
-                viewModel.saveProfileEdits(first, last, age, uidHandle, ytHandle) {
-                    showEditSheet = false
-                }
-            },
-            onDismiss = { showEditSheet = false }
-        )
-    }
+    // Staggered Soft Neumorphism card entrance (35ms stagger, skipped when reducedMotion is enabled)
+    val heroAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val barAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val bodyAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val footerAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
 
-    activeLegalTab?.let { tab ->
-        LegalAndSupportBottomSheet(
-            initialTab = tab,
-            cmsConfig = cmsConfig,
-            supportConfig = supportConfig,
-            onDismiss = { activeLegalTab = null }
-        )
-    }
-
-    if (showAllHistorySheet) {
-        ActivityHistoryBottomSheet(
-            creditLogs = creditLogs,
-            selectedFilter = historyFilter,
-            onSelectFilter = { historyFilter = it },
-            onDeleteItem = { logPendingDelete = it },
-            onClearAll = { showClearHistoryConfirm = true },
-            onDismiss = { showAllHistorySheet = false }
-        )
-    }
-
-    logPendingDelete?.let { pendingLog ->
-        AlertDialog(
-            onDismissRequest = { logPendingDelete = null },
-            title = { Text("Delete Activity Entry?") },
-            text = {
-                Text(
-                    "Remove \"${sanitizeCreditLogTitle(pendingLog)}\" from your 30-day activity history?"
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.deleteCreditLogItem(pendingLog)
-                        logPendingDelete = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("confirm_delete_activity_item_button")
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { logPendingDelete = null }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
-    if (showClearHistoryConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearHistoryConfirm = false },
-            title = { Text("Clear 30-Day Activity History?") },
-            text = {
-                Text(
-                    "This will permanently remove all ${creditLogs.size} entries from your 30-day activity history."
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showClearHistoryConfirm = false
-                        viewModel.clearAllCreditLogs()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("confirm_clear_activity_history_button")
-                ) {
-                    Text("Clear History")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearHistoryConfirm = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
-    if (showDeleteConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete Account?") },
-            text = {
-                Text(
-                    "Deleting your account permanently removes your Minesaf AI profile and clears your local projects on this device."
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showDeleteConfirm = false
-                        viewModel.deleteAccountCompletely(onAccountDeleted)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("confirm_delete_account_button")
-                ) {
-                    Text("Delete Permanently")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-private fun ActivityHistoryBottomSheet(
-    creditLogs: List<CreditLog>,
-    selectedFilter: CreditHistoryFilter,
-    onSelectFilter: (CreditHistoryFilter) -> Unit,
-    onDeleteItem: (CreditLog) -> Unit,
-    onClearAll: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val filteredLogs = remember(creditLogs, selectedFilter) {
-        when (selectedFilter) {
-            CreditHistoryFilter.ALL -> creditLogs
-            CreditHistoryFilter.USAGE -> creditLogs.filter {
-                it.type == "usage" || it.type == "team_usage" || it.delta < 0L
-            }
-            CreditHistoryFilter.PLANS -> creditLogs.filter {
-                it.type == "plan_upgrade" || it.type == "plan_queued"
-            }
-            CreditHistoryFilter.RESETS -> creditLogs.filter {
-                it.type == "reset" || it.delta > 0L
-            }
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion) {
+            heroAlpha.snapTo(1f)
+            barAlpha.snapTo(1f)
+            bodyAlpha.snapTo(1f)
+            footerAlpha.snapTo(1f)
+        } else {
+            heroAlpha.animateTo(1f, tween(200))
+            delay(35)
+            barAlpha.animateTo(1f, tween(200))
+            delay(35)
+            bodyAlpha.animateTo(1f, tween(220))
+            delay(35)
+            footerAlpha.animateTo(1f, tween(200))
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-    ) {
+    SkripzoLightSystemBarsEffect()
+
+    SkripzoNeuCanvasBackground(glowCenterYFraction = 0.14f) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
+                .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(top = 10.dp, bottom = com.example.ui.components.SKRIPZO_FLOATING_NAV_SCROLL_CLEARANCE),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // 1. Top Header: bold "Account" left, circular raised Gear & Bell right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Text(
+                    text = "Account",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.6).sp
+                    ),
+                    color = SkripzoNeuTokens.InkPrimary,
+                    modifier = Modifier.padding(start = 2.dp)
+                )
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.History,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
+                    SkripzoNeuCircleIconButton(
+                        icon = Icons.Outlined.Settings,
+                        contentDescription = "Audio and Preferences",
+                        onClick = { showAudioSheet = true },
+                        reducedMotion = reducedMotion,
+                        modifier = Modifier.testTag("account_header_settings_btn")
                     )
-                    Column {
-                        Text(
-                            text = "30-Day Activity History",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${creditLogs.size} total entries • Auto-deletes after 30 days",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    SkripzoNeuCircleIconButton(
+                        icon = Icons.Outlined.Notifications,
+                        contentDescription = "Notifications",
+                        showBadgeDot = unreadCount > 0,
+                        onClick = { showNotificationsSheet = true },
+                        reducedMotion = reducedMotion,
+                        modifier = Modifier.testTag("account_header_notifications_btn")
+                    )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    if (creditLogs.isNotEmpty()) {
-                        TextButton(
-                            onClick = onClearAll,
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            modifier = Modifier.testTag("sheet_clear_activity_history_button")
+            }
+
+            // 2. Profile Hero Card (extruded 24dp card matching Reference Image 2)
+            SkripzoNeuCard(
+                cornerRadius = 24.dp,
+                darkBlurPx = 36f,
+                darkOffsetYPx = 12f,
+                darkAlpha = 0.48f,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = heroAlpha.value
+                        translationY = (1f - heroAlpha.value) * 14f
+                    }
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 12.dp, top = 18.dp, bottom = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Circular soft-mint avatar with thin mint ring
+                        Box(
+                            modifier = Modifier
+                                .size(62.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(Color(0xFFDCF3EA), Color(0xFFEDF8F3))
+                                    )
+                                )
+                                .border(1.5.dp, Color(0xFFC8E5DA), CircleShape),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text("Clear All")
+                            Text(
+                                text = initials,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 23.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = SkripzoNeuTokens.EmeraldActive
+                            )
+                        }
+
+                        Spacer(Modifier.width(14.dp))
+
+                        // Display name, @handle, and compact 1-tap copy Code pill
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = displayName,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = (-0.2).sp
+                                ),
+                                color = SkripzoNeuTokens.InkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = handleText,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                                color = SkripzoNeuTokens.InkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val linkedPhoneText = listOfNotNull(
+                                profile?.primaryPhone?.takeIf { it.isNotBlank() },
+                                profile?.backupPhone?.takeIf { it.isNotBlank() }
+                            ).joinToString(" • ")
+                            if (linkedPhoneText.isNotBlank()) {
+                                Text(
+                                    text = linkedPhoneText,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    color = SkripzoNeuTokens.InkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(SkripzoNeuTokens.RaisedPill)
+                                    .border(1.dp, SkripzoNeuTokens.Divider, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("Referral Code", referralCode))
+                                        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .semantics { contentDescription = "Copy referral code $referralCode" }
+                                    .testTag("account_referral_copy_pill")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Code: $referralCode",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        color = SkripzoNeuTokens.InkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    NeuCopyIcon(
+                                        color = SkripzoNeuTokens.InkSecondary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Raised circular Edit pencil button
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .semantics { contentDescription = "Edit Profile" }
+                                .clickable(
+                                    role = Role.Button,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { showEditProfileSheet = true }
+                                )
+                                .testTag("account_edit_profile_btn"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .skripzoNeuShadow(
+                                        cornerRadius = 20.dp,
+                                        darkBlurPx = 14f,
+                                        darkOffsetXPx = 2f,
+                                        darkOffsetYPx = 5f,
+                                        darkAlpha = 0.45f,
+                                        lightBlurPx = 10f,
+                                        lightOffsetPx = 4f,
+                                        lightAlpha = 0.96f
+                                    )
+                                    .clip(CircleShape)
+                                    .background(SkripzoNeuTokens.CardSurface)
+                                    .border(1.dp, com.example.ui.components.SkripzoNeuTokens.Divider, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                NeuEditSquareIcon(
+                                    color = SkripzoNeuTokens.InkPrimary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
                         }
                     }
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("close_activity_history_sheet_button")
+
+                    HorizontalDivider(
+                        color = SkripzoNeuTokens.Divider,
+                        modifier = Modifier.padding(horizontal = 18.dp)
+                    )
+
+                    // Footer strip inside Hero Card: "<Current Plan> • ₹<TotalPaid> Paid" | "Upgrade →"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Close")
+                        Text(
+                            text = "$planName • ₹$totalPaidInr Paid",
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = SkripzoNeuTokens.InkSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(
+                                    role = Role.Button,
+                                    onClick = onOpenPlans
+                                )
+                                .padding(horizontal = 6.dp, vertical = 6.dp)
+                                .testTag("account_upgrade_link")
+                        ) {
+                            Text(
+                                text = "Upgrade",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = SkripzoNeuTokens.EmeraldActive
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = null,
+                                tint = SkripzoNeuTokens.EmeraldActive,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                CreditHistoryFilter.entries.forEach { tab ->
-                    FilterChip(
-                        selected = selectedFilter == tab,
-                        onClick = { onSelectFilter(tab) },
-                        label = { Text(tab.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ),
-                        modifier = Modifier.testTag("history_filter_${tab.name.lowercase()}")
-                    )
+            // 3. Recessed 3-tab Segmented Pill Switcher (Overview | Projects | Activity (count))
+            SkripzoNeuSegmentedBar(
+                items = listOf(
+                    NeuSegmentItem(AccountSegment.OVERVIEW.key, "Overview", "account_tab_overview"),
+                    NeuSegmentItem(AccountSegment.PROJECTS.key, "Projects", "account_tab_projects"),
+                    NeuSegmentItem(AccountSegment.ACTIVITY.key, "Activity ($activityCount)", "account_tab_activity")
+                ),
+                selectedKey = activeTabKey,
+                onSelect = { activeTabKey = it },
+                reducedMotion = reducedMotion,
+                modifier = Modifier.graphicsLayer {
+                    alpha = barAlpha.value
+                    translationY = (1f - barAlpha.value) * 12f
+                }
+            )
+
+            // 4. Tab Content
+            AnimatedContent(
+                targetState = activeTab,
+                transitionSpec = {
+                    if (reducedMotion) {
+                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                    } else {
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                    }
+                },
+                label = "account_tab_content",
+                modifier = Modifier.graphicsLayer {
+                    alpha = bodyAlpha.value
+                    translationY = (1f - bodyAlpha.value) * 14f
+                }
+            ) { tab ->
+                when (tab) {
+                    AccountSegment.OVERVIEW -> {
+                        AccountOverviewCard(
+                            activeTheme = prefs.themeMode,
+                            showChannelReviewRow = channelReviewCfg?.isHiddenWhenDisabled != true,
+                            channelReviewPaused = channelReviewCfg?.isLockedWhenDisabled == true,
+                            onOpenChannelReview = onOpenProChannelReview,
+                            onOpenProjects = { activeTabKey = AccountSegment.PROJECTS.key },
+                            onSelectThemeQuick = { mode ->
+                                viewModel.setThemeMode(mode)
+                                Toast.makeText(context, "${mode.label} applied", Toast.LENGTH_SHORT).show()
+                            },
+                            onOpenThemePicker = { showThemeSheet = true },
+                            onOpenAudio = { showAudioSheet = true },
+                            onOpenSecurity = { showSecuritySheet = true },
+                            onOpenHelp = { showHelpHubSheet = true }
+                        )
+                    }
+
+                    AccountSegment.PROJECTS -> {
+                        AccountProjectsTab(
+                            projects = localProjects,
+                            notes = scriptNotes,
+                            onOpenProject = { project -> viewModel.openProjectInStudio(project) },
+                            onDuplicateProject = { project -> viewModel.duplicateProject(project) },
+                            onDeleteProject = { project -> viewModel.deleteProject(project) },
+                            onOpenNotesEditor = onOpenScriptNotes,
+                            onDuplicateNote = { note -> viewModel.duplicateScriptNote(note.id) },
+                            onDeleteNote = { note -> viewModel.deleteScriptNotePermanently(note) },
+                            onCreateNew = onOpenCreate,
+                            onToast = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                        )
+                    }
+
+                    AccountSegment.ACTIVITY -> {
+                        AccountActivityTab(
+                            logs = creditLogs,
+                            onDeleteLog = { log -> viewModel.deleteCreditLogItem(log) },
+                            onClearAll = { viewModel.clearAllCreditLogs() }
+                        )
+                    }
                 }
             }
 
-            if (filteredLogs.isEmpty()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = when (selectedFilter) {
-                            CreditHistoryFilter.ALL -> "No generation or membership activity yet in the last 30 days."
-                            CreditHistoryFilter.USAGE -> "No Studio generation entries in the last 30 days."
-                            CreditHistoryFilter.PLANS -> "No plan activations or queued purchases in the last 30 days."
-                            CreditHistoryFilter.RESETS -> "No 12:00 AM daily reset logs in the last 30 days."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-            } else {
-                LazyColumn(
+            // 5. Sign Out raised button & centered red Delete Account link (shown on Overview)
+            if (activeTab == AccountSegment.OVERVIEW) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 460.dp)
-                        .testTag("full_activity_history_list"),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .padding(top = 6.dp)
+                        .graphicsLayer {
+                            alpha = footerAlpha.value
+                            translationY = (1f - footerAlpha.value) * 10f
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    itemsIndexed(
-                        items = filteredLogs,
-                        key = { index, item -> item.id.ifBlank { "${index}_${item.type}_${item.title}" } }
-                    ) { idx, log ->
-                        CreditLogRow(
-                            log = log,
-                            onDeleteClick = { onDeleteItem(log) }
-                        )
-                        if (idx < filteredLogs.lastIndex) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    SkripzoNeuButton(
+                        onClick = { showSignOutDialog = true },
+                        height = 54.dp,
+                        cornerRadius = 16.dp,
+                        reducedMotion = reducedMotion,
+                        modifier = Modifier.testTag("account_sign_out_btn")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            NeuLogoutIcon(
+                                color = SkripzoNeuTokens.InkPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Sign Out",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontSize = 15.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = SkripzoNeuTokens.InkPrimary
+                            )
                         }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(
+                                role = Role.Button,
+                                onClick = { showDeleteDialog = true }
+                            )
+                            .padding(horizontal = 20.dp, vertical = 12.dp)
+                            .testTag("account_delete_link"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Delete Account",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = SkripzoNeuTokens.Danger
+                        )
                     }
                 }
             }
         }
     }
-}
 
-private fun sanitizeCreditLogTitle(log: CreditLog): String {
-    val raw = log.title.ifBlank { log.type }
-    return raw
-        .replace(Regex("Welcome Bonus\\s*[—-]\\s*\\d+\\s*Daily Free Credits", RegexOption.IGNORE_CASE), "Welcome to Minesaf AI Studio")
-        .replace(Regex("\\(\\d+/day\\)", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("\\(\\d+\\s*Credits?\\s*[•·]\\s*([^)]*)\\)", RegexOption.IGNORE_CASE), "• $1")
-        .replace(Regex("\\b\\d+\\s*(Daily\\s*)?(Free\\s*)?Credits?\\b", RegexOption.IGNORE_CASE), "Studio Access")
-        .replace(Regex("\\s{2,}"), " ")
-        .trim()
-        .ifBlank { "Studio Activity" }
+    // Soft Neumorphic Bottom Sheets & Dialogs
+    if (showEditProfileSheet && profile != null) {
+        AccountEditProfileSheet(
+            profile = profile!!,
+            onSave = { first, last, age, handle, yt ->
+                viewModel.saveProfileEdits(first, last, age, handle, yt) {
+                    showEditProfileSheet = false
+                }
+            },
+            onDismiss = { showEditProfileSheet = false }
+        )
+    }
+
+    if (showThemeSheet) {
+        AccountThemePickerSheet(
+            activeTheme = prefs.themeMode,
+            onSelectTheme = { mode ->
+                viewModel.setThemeMode(mode)
+                Toast.makeText(context, "${mode.label} applied", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showThemeSheet = false }
+        )
+    }
+
+    if (showAudioSheet) {
+        AccountAudioVoiceSheet(
+            prefs = prefs,
+            onLanguageChange = { viewModel.setDefaultLanguageLock(it) },
+            onSpeedChange = { viewModel.setTtsSpeed(it) },
+            onMutedChange = { viewModel.setTtsMuted(it) },
+            onReducedMotionChange = { viewModel.setReducedMotion(it) },
+            onDismiss = { showAudioSheet = false }
+        )
+    }
+
+    if (showHelpHubSheet) {
+        AccountHelpSupportHubSheet(
+            userEmail = profile?.email.orEmpty(),
+            cmsConfig = cmsConfig,
+            supportConfig = supportConfig,
+            onSubmitTicket = { email, mobile, problem, cb ->
+                viewModel.submitHelpSupportTicket(email, mobile, problem, cb)
+            },
+            onTicketSuccess = {
+                showHelpHubSheet = false
+                Toast.makeText(context, "Request sent. Our team will contact you soon.", Toast.LENGTH_LONG).show()
+            },
+            onDismiss = { showHelpHubSheet = false }
+        )
+    }
+
+    if (showSecuritySheet) {
+        val currentUid = profile?.userId.orEmpty()
+        AccountSecuritySessionsSheet(
+            uid = currentUid,
+            onToast = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() },
+            onDismiss = { showSecuritySheet = false }
+        )
+    }
+
+    if (showNotificationsSheet) {
+        AccountNotificationsSheet(
+            notifications = notifications,
+            onMarkRead = { viewModel.markNotificationRead(it) },
+            onDismiss = { showNotificationsSheet = false }
+        )
+    }
+
+    if (showSignOutDialog) {
+        AccountSignOutDialog(
+            onConfirm = {
+                showSignOutDialog = false
+                onSignOut()
+            },
+            onDismiss = { showSignOutDialog = false }
+        )
+    }
+
+    if (showDeleteDialog) {
+        AccountDeleteDialog(
+            onConfirmDelete = {
+                showDeleteDialog = false
+                viewModel.deleteAccountCompletely(onAccountDeleted)
+            },
+            onDismiss = { showDeleteDialog = false }
+        )
+    }
 }
 
 @Composable
-private fun CreditLogRow(
-    log: CreditLog,
-    onDeleteClick: (() -> Unit)? = null
+private fun AccountOverviewCard(
+    activeTheme: ThemeMode,
+    showChannelReviewRow: Boolean,
+    channelReviewPaused: Boolean,
+    onOpenChannelReview: () -> Unit,
+    onOpenProjects: () -> Unit,
+    onSelectThemeQuick: (ThemeMode) -> Unit,
+    onOpenThemePicker: () -> Unit,
+    onOpenAudio: () -> Unit,
+    onOpenSecurity: () -> Unit,
+    onOpenHelp: () -> Unit
 ) {
-    val isPlanEvent = log.type == "plan_upgrade" || log.type == "plan_queued"
-    val badgeText = when {
-        log.type == "usage" || log.type == "team_usage" -> "SEO Run"
-        log.type == "plan_upgrade" -> "Ad-Free"
-        log.type == "plan_queued" -> "Queued"
-        log.type == "reset" -> "12 AM Sync"
-        else -> "Synced"
+    SkripzoNeuCard(
+        cornerRadius = 24.dp,
+        darkBlurPx = 36f,
+        darkOffsetYPx = 12f,
+        darkAlpha = 0.46f,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Optional Row 0: Pro Channel Review (controlled by Master Admin Tool Manager)
+            if (showChannelReviewRow) {
+                OverviewActionRow(
+                    icon = {
+                        com.example.ui.studio.StudioToolVectorIcon(
+                            kind = com.example.ui.studio.StudioToolIconKind.PRO_CHANNEL_REVIEW,
+                            color = SkripzoNeuTokens.EmeraldActive,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    },
+                    title = "Pro Channel Review",
+                    subtitle = if (channelReviewPaused) "Paused for maintenance" else "1:1 channel audit, plan & call",
+                    onClick = onOpenChannelReview,
+                    testTag = "account_row_pro_channel_review"
+                )
+                HorizontalDivider(
+                    color = SkripzoNeuTokens.Divider,
+                    modifier = Modifier.padding(horizontal = 18.dp)
+                )
+            }
+
+            // Row 1: Saved Projects
+            OverviewActionRow(
+                icon = { NeuFolderIcon(SkripzoNeuTokens.EmeraldActive, Modifier.size(21.dp)) },
+                title = "Saved Projects",
+                subtitle = "Open or edit scripts",
+                onClick = onOpenProjects,
+                testTag = "account_row_saved_projects"
+            )
+
+            HorizontalDivider(
+                color = SkripzoNeuTokens.Divider,
+                modifier = Modifier.padding(horizontal = 18.dp)
+            )
+
+            // Row 2: Appearance + active emerald dot pill + compact preview chips
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = ripple(color = SkripzoNeuTokens.EmeraldActive),
+                        onClick = onOpenThemePicker
+                    )
+                    .padding(vertical = 16.dp)
+                    .testTag("account_row_appearance"),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(SkripzoNeuTokens.MintAccentSoft)
+                            .border(1.dp, com.example.ui.components.SkripzoNeuTokens.Divider, RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        NeuPaletteIcon(SkripzoNeuTokens.EmeraldActive, Modifier.size(21.dp))
+                    }
+
+                    Spacer(Modifier.width(14.dp))
+
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Appearance",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = SkripzoNeuTokens.InkPrimary,
+                            maxLines = 1
+                        )
+                        val activeSpec = themeVisualSpec(activeTheme)
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = SkripzoNeuTokens.MintAccentSoft
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(activeSpec.previewAccent)
+                                )
+                                Text(
+                                    text = activeTheme.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = SkripzoNeuTokens.EmeraldDeep,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = SkripzoNeuTokens.InkMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                // Full-width scrollable theme chips row with balanced left/right padding
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    INLINE_THEME_PREVIEWS.forEach { (mode, label) ->
+                        val spec = themeVisualSpec(mode)
+                        val isSelected = activeTheme == mode
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isSelected) SkripzoNeuTokens.MintAccentSoft else Color.White,
+                            border = androidx.compose.foundation.BorderStroke(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) SkripzoNeuTokens.EmeraldActive else SkripzoNeuTokens.ChipBorder
+                            ),
+                            modifier = Modifier
+                                .clickable { onSelectThemeQuick(mode) }
+                                .testTag("account_quick_theme_${mode.name.lowercase()}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(spec.previewAccent)
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = SkripzoNeuTokens.InkPrimary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(
+                color = SkripzoNeuTokens.Divider,
+                modifier = Modifier.padding(horizontal = 18.dp)
+            )
+
+            // Row 3: Audio & Voice
+            OverviewActionRow(
+                icon = { NeuSpeakerIcon(SkripzoNeuTokens.EmeraldActive, muted = false, Modifier.size(21.dp)) },
+                title = "Audio & Voice",
+                subtitle = "TTS speed & language",
+                onClick = onOpenAudio,
+                testTag = "account_row_audio_voice"
+            )
+
+            HorizontalDivider(
+                color = SkripzoNeuTokens.Divider,
+                modifier = Modifier.padding(horizontal = 18.dp)
+            )
+
+            // Row 4: Security & Active Devices
+            OverviewActionRow(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Lock,
+                        contentDescription = null,
+                        tint = SkripzoNeuTokens.EmeraldActive,
+                        modifier = Modifier.size(21.dp)
+                    )
+                },
+                title = "Security & Active Devices",
+                subtitle = "Logged-in devices & sign out others",
+                onClick = onOpenSecurity,
+                testTag = "account_row_security_devices"
+            )
+
+            HorizontalDivider(
+                color = SkripzoNeuTokens.Divider,
+                modifier = Modifier.padding(horizontal = 18.dp)
+            )
+
+            // Row 5: Help & Support
+            OverviewActionRow(
+                icon = { NeuQuestionCircleIcon(SkripzoNeuTokens.EmeraldActive, Modifier.size(21.dp)) },
+                title = "Help & Support",
+                subtitle = "Contact, Terms & Privacy",
+                onClick = onOpenHelp,
+                testTag = "account_row_help_support"
+            )
+        }
     }
-    val isPositive = isPlanEvent || log.type == "reset"
-    val sanitizedTitle = remember(log.title, log.type) {
-        sanitizeCreditLogTitle(log)
-    }
+}
+
+@Composable
+private fun OverviewActionRow(
+    icon: @Composable () -> Unit,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    testTag: String
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .heightIn(min = 72.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = SkripzoNeuTokens.EmeraldActive),
+                onClick = onClick
+            )
+            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = sanitizedTitle,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            val meta = buildString {
-                if (log.modelUsed.isNotBlank()) append(log.modelUsed)
-                val ts = log.createdAt?.toDate()?.time ?: 0L
-                if (ts > 0L) {
-                    if (isNotEmpty()) append(" • ")
-                    append(DeviceUtils.formatTimestamp(ts))
-                }
-            }
-            Text(
-                text = meta.ifBlank { "Recorded" },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Surface(
-            color = if (isPositive) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
-            shape = RoundedCornerShape(6.dp)
-        ) {
-            Text(
-                text = badgeText,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (isPositive) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-            )
-        }
-        if (onDeleteClick != null && log.id.isNotBlank()) {
-            IconButton(
-                onClick = onDeleteClick,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("delete_activity_item_${log.id}")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Delete,
-                    contentDescription = "Delete activity entry",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CompactLegalTile(
-    icon: ImageVector,
-    title: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .size(44.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(SkripzoNeuTokens.MintAccentSoft)
+                .border(1.dp, com.example.ui.components.SkripzoNeuTokens.Divider, RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
+            icon()
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = SkripzoNeuTokens.InkPrimary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                overflow = TextOverflow.Ellipsis
             )
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                color = SkripzoNeuTokens.InkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = SkripzoNeuTokens.InkMuted,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }

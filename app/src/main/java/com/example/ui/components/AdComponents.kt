@@ -13,14 +13,24 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.outlined.WorkspacePremium
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,8 +46,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.core.AdPlacement
 import com.example.data.model.AdsConfig
@@ -163,7 +176,8 @@ fun MinesafNativeAdCard(
     slotKey: String,
     adsConfig: AdsConfig,
     isAdFree: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRemoveAdsClick: (() -> Unit)? = null
 ) {
     if (isAdFree || !adsConfig.adsEnabled || !adsConfig.nativeEnabled) {
         LaunchedEffect(isAdFree) {
@@ -204,19 +218,21 @@ fun MinesafNativeAdCard(
 
     val loadedAd = nativeAd ?: return
 
-    val surfaceColor = MaterialTheme.colorScheme.surface.toArgb()
-    val onSurfaceColor = MaterialTheme.colorScheme.onSurface.toArgb()
-    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
-    val primaryColor = MaterialTheme.colorScheme.primary.toArgb()
-    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary.toArgb()
-    val badgeBgColor = MaterialTheme.colorScheme.secondaryContainer.toArgb()
-    val badgeFgColor = MaterialTheme.colorScheme.onSecondaryContainer.toArgb()
+    val scheme = MaterialTheme.colorScheme
+    val surfaceColor = scheme.surface.toArgb()
+    val onSurfaceColor = scheme.onSurface.toArgb()
+    val mutedColor = scheme.onSurfaceVariant.toArgb()
+    val primaryColor = scheme.primary.toArgb()
+    val onPrimaryColor = scheme.onPrimary.toArgb()
+    val badgeBgColor = scheme.primaryContainer.toArgb()
+    val badgeFgColor = scheme.onPrimaryContainer.toArgb()
 
-    val isDark = LocalMinesafDarkTheme.current
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, minesafGlassBorderBrush(isDark)),
+        shape = RoundedCornerShape(20.dp),
+        color = scheme.surface,
+        tonalElevation = 1.dp,
+        shadowElevation = 4.dp,
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.7f)),
         modifier = modifier
             .fillMaxWidth()
             .testTag("native_ad_card_$slotKey")
@@ -224,8 +240,8 @@ fun MinesafNativeAdCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -233,22 +249,64 @@ fun MinesafNativeAdCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer
+                    shape = RoundedCornerShape(999.dp),
+                    color = scheme.secondaryContainer
                 ) {
                     Text(
                         text = "Sponsored",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = scheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
-                Text(
-                    text = "Go Ad-Free in Plans",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+
+                if (onRemoveAdsClick != null) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = scheme.primaryContainer.copy(alpha = 0.75f),
+                        border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.30f)),
+                        modifier = Modifier
+                            .heightIn(min = 32.dp)
+                            .clickable(role = Role.Button, onClick = onRemoveAdsClick)
+                            .testTag("remove_ads_btn_$slotKey")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.WorkspacePremium,
+                                contentDescription = null,
+                                tint = scheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Remove Ads",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = scheme.primary
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = null,
+                                tint = scheme.primary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Go Ad-Free in Plans",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
             }
 
             Box(modifier = Modifier.fillMaxWidth()) {
@@ -270,6 +328,52 @@ fun MinesafNativeAdCard(
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+
+            if (onRemoveAdsClick != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = scheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button, onClick = onRemoveAdsClick)
+                        .testTag("go_ad_free_row_$slotKey")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.WorkspacePremium,
+                                contentDescription = null,
+                                tint = scheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "Go Ad-Free →",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = scheme.primary
+                            )
+                        }
+                        Text(
+                            text = "Go Pro for 100% ad-free tools & higher daily AI limits",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = scheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             }
         }
     }

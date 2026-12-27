@@ -391,3 +391,248 @@ val Icons.Outlined.WorkspacePremium: ImageVector by lazy {
         "M9.68,13.69L12,11.93l2.31,1.76 -0.88,-2.85L15.75,9h-2.84L12,6.19 11.09,9H8.25l2.31,1.84 -0.88,2.85zM20,10c0,-4.42 -3.58,-8 -8,-8s-8,3.58 -8,8c0,2.03 0.76,3.87 2,5.28V23l6,-2 6,2v-7.72c1.24,-1.41 2,-3.25 2,-5.28zM12,4c3.31,0 6,2.69 6,6s-2.69,6 -6,6 -6,-2.69 -6,-6 2.69,-6 6,-6zM12,19l-4,1.02v-3.1c1.18,0.68 2.54,1.08 4,1.08s2.82,-0.4 4,-1.08v3.1L12,19z"
     )
 }
+
+val Icons.Outlined.Brush: ImageVector by lazy {
+    buildOutlinedIcon(
+        "Brush",
+        "M7,14c-1.66,0 -3,1.34 -3,3 0,1.31 -1.16,2 -2,2 0.92,1.22 2.49,2 4,2 2.21,0 4,-1.79 4,-4 0,-1.66 -1.34,-3 -3,-3zM20.71,4.63l-1.34,-1.34c-0.39,-0.39 -1.02,-0.39 -1.41,0L9,12.25 11.75,15l8.96,-8.96c0.39,-0.39 0.39,-1.02 0,-1.41z"
+    )
+}
+
+val Icons.Outlined.ContentCut: ImageVector by lazy {
+    buildOutlinedIcon(
+        "ContentCut",
+        "M9.64,7.64c0.23,-0.5 0.36,-1.05 0.36,-1.64 0,-2.21 -1.79,-4 -4,-4S2,3.79 2,6s1.79,4 4,4c0.59,0 1.14,-0.13 1.64,-0.36L10,12l-2.36,2.36C7.14,14.13 6.59,14 6,14c-2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4c0,-0.59 -0.13,-1.14 -0.36,-1.64L12,14l7,7h3v-1L9.64,7.64zM6,8c-1.1,0 -2,-0.89 -2,-2s0.9,-2 2,-2 2,0.89 2,2 -0.9,2 -2,2zM6,20c-1.1,0 -2,-0.89 -2,-2s0.9,-2 2,-2 2,0.89 2,2 -0.9,2 -2,2zM12,12.5c-0.28,0 -0.5,-0.22 -0.5,-0.5s0.22,-0.5 0.5,-0.5 0.5,0.22 0.5,0.5 -0.22,0.5 -0.5,0.5zM19,3l-6,6 2,2 7,-7V3h-3z"
+    )
+}
+
+val Icons.Outlined.Dashboard: ImageVector by lazy {
+    buildOutlinedIcon(
+        "Dashboard",
+        "M19,5v2h-4V5h4M9,5v6H5V5h4m10,8v6h-4v-6h4M9,17v2H5v-2h4M21,3h-8v6h8V3zM11,3H3v10h8V3zM21,11h-8v10h8V11zM11,15H3v6h8v-6z"
+    )
+}
+
+val Icons.Outlined.EditNote: ImageVector by lazy {
+    buildOutlinedIcon(
+        "EditNote",
+        "M3,10h11v2H3V10zM3,8h11V6H3V8zM3,16h7v-2H3V16zM18.01,12.87l0.71,-0.71c0.39,-0.39 1.02,-0.39 1.41,0l0.71,0.71c0.39,0.39 0.39,1.02 0,1.41l-0.71,0.71L18.01,12.87zM17.3,13.58l-5.3,5.3V21h2.12l5.3,-5.3L17.3,13.58z"
+    )
+}
+
+val Icons.Outlined.FiberManualRecord: ImageVector by lazy {
+    buildOutlinedIcon(
+        "FiberManualRecord",
+        "M12,6c3.31,0 6,2.69 6,6s-2.69,6 -6,6 -6,-2.69 -6,-6 2.69,-6 6,-6m0,-2c-4.42,0 -8,3.58 -8,8s3.58,8 8,8 8,-3.58 8,-8 -3.58,-8 -8,-8z"
+    )
+}
+
+val Icons.Outlined.GraphicEq: ImageVector by lazy {
+    buildOutlinedIcon(
+        "GraphicEq",
+        "M7,18h2V6H7v12zM11,22h2V2h-2v20zM3,14h2v-4H3v4zM15,18h2V6h-2v12zM19,10v4h2v-4h-2z"
+    )
+}
+
+val Icons.Outlined.Mic: ImageVector by lazy {
+    buildOutlinedIcon(
+        "Mic",
+        "M12,14c1.66,0 3,-1.34 3,-3V5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.41 2.72,6.23 6,6.72V21h2v-3.28c3.28,-0.49 6,-3.31 6,-6.72h-1.7z"
+    )
+}
+
+val Icons.Outlined.Pause: ImageVector by lazy {
+    buildOutlinedIcon(
+        "Pause",
+        "M6,19h4V5H6v14zM14,5v14h4V5h-4z"
+    )
+}
+
+val Icons.Outlined.Poll: ImageVector by lazy {
+    buildOutlinedIcon(
+        "Poll",
+        "M19,3H5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V5c0,-1.1 -0.9,-2 -2,-2zM19,19H5V5h14v14zM7,10h2v7H7zM11,7h2v10h-2zM15,13h2v4h-2z"
+    )
+}
+
+val Icons.Outlined.RemoveRedEye: ImageVector by lazy {
+    buildOutlinedIcon(
+        "RemoveRedEye",
+        "M12,6c3.79,0 7.17,2.13 8.82,5.5C19.17,14.87 15.79,17 12,17s-7.17,-2.13 -8.82,-5.5C4.83,8.13 8.21,6 12,6m0,-2C7,4 2.73,7.11 1,11.5 2.73,15.89 7,19 12,19s9.27,-3.11 11,-7.5C21.27,7.11 17,4 12,4zM12,9c1.38,0 2.5,1.12 2.5,2.5S13.38,14 12,14s-2.5,-1.12 -2.5,-2.5S10.62,9 12,9m0,-2c-2.48,0 -4.5,2.02 -4.5,4.5S9.52,16 12,16s4.5,-2.02 4.5,-4.5S14.48,7 12,7z"
+    )
+}
+
+val Icons.Outlined.Restore: ImageVector by lazy {
+    buildOutlinedIcon(
+        "Restore",
+        "M13,3c-4.97,0 -9,4.03 -9,9H1l3.89,3.89 0.07,0.14L9,12H6c0,-3.87 3.13,-7 7,-7s7,3.13 7,7 -3.13,7 -7,7c-1.93,0 -3.68,-0.79 -4.94,-2.06l-1.42,1.42C8.27,19.99 10.51,21 13,21c4.97,0 9,-4.03 9,-9s-4.03,-9 -9,-9zM12,8v5l4.25,2.52 0.77,-1.28 -3.52,-2.09V8H12z"
+    )
+}
+
+val Icons.Outlined.Security: ImageVector by lazy {
+    buildOutlinedIcon(
+        "Security",
+        "M12,1L3,5v6c0,5.55 3.84,10.74 9,12 5.16,-1.26 9,-6.45 9,-12V5l-9,-4zM12,11.99h7c-0.53,4.12 -3.28,7.79 -7,8.94V12H5V6.3l7,-3.11v8.8z"
+    )
+}
+
+val Icons.Outlined.Stop: ImageVector by lazy {
+    buildOutlinedIcon(
+        "Stop",
+        "M16,8v8H8V8h8m2,-2H6v12h12V6z"
+    )
+}
+
+val Icons.Outlined.Subtitles: ImageVector by lazy {
+    buildOutlinedIcon(
+        "Subtitles",
+        "M20,4H4c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V6c0,-1.1 -0.9,-2 -2,-2zM20,18H4V6h16v12zM6,10h2v2H6zM6,14h8v2H6zM16,14h2v2h-2zM10,10h8v2h-8z"
+    )
+}
+
+val Icons.Outlined.Timeline: ImageVector by lazy {
+    buildOutlinedIcon(
+        "Timeline",
+        "M23,8c0,1.1 -0.9,2 -2,2 -0.18,0 -0.35,-0.02 -0.51,-0.07l-3.56,3.55c0.05,0.16 0.07,0.34 0.07,0.52 0,1.1 -0.9,2 -2,2s-2,-0.9 -2,-2c0,-0.18 0.02,-0.36 0.07,-0.52l-2.55,-2.55c-0.16,0.05 -0.34,0.07 -0.52,0.07s-0.36,-0.02 -0.52,-0.07l-4.55,4.56C4.98,15.65 5,15.82 5,16c0,1.1 -0.9,2 -2,2s-2,-0.9 -2,-2 0.9,-2 2,-2c0.18,0 0.35,0.02 0.51,0.07l4.56,-4.55C8.02,9.36 8,9.18 8,9c0,-1.1 0.9,-2 2,-2s2,0.9 2,2c0,0.18 -0.02,0.36 -0.07,0.52l2.55,2.55c0.16,-0.05 0.34,-0.07 0.52,-0.07s0.36,0.02 0.52,0.07l3.55,-3.56C19.02,8.35 19,8.18 19,8c0,-1.1 0.9,-2 2,-2s2,0.9 2,2z"
+    )
+}
+
+val Icons.Outlined.TouchApp: ImageVector by lazy {
+    buildOutlinedIcon(
+        "TouchApp",
+        "M9,11.24V7.5C9,6.12 10.12,5 11.5,5S14,6.12 14,7.5v3.74c1.21,-0.81 2,-2.18 2,-3.74C16,5.01 13.99,3 11.5,3S7,5.01 7,7.5c0,1.56 0.79,2.93 2,3.74zM18.84,15.87l-4.54,-2.26c-0.17,-0.07 -0.35,-0.11 -0.54,-0.11H13v-6c0,-0.83 -0.67,-1.5 -1.5,-1.5S10,6.67 10,7.5v10.74l-3.43,-0.72c-0.08,-0.01 -0.15,-0.03 -0.24,-0.03 -0.31,0 -0.59,0.13 -0.79,0.33l-0.79,0.8 4.94,4.94c0.27,0.27 0.65,0.44 1.06,0.44h6.79c0.75,0 1.33,-0.55 1.44,-1.28l0.75,-5.27c0.01,-0.07 0.02,-0.14 0.02,-0.2 0,-0.62 -0.38,-1.16 -0.91,-1.38z"
+    )
+}
+
+val Icons.Outlined.Undo: ImageVector by lazy {
+    buildOutlinedIcon(
+        "Undo",
+        "M12.5,8c-2.65,0 -5.05,0.99 -6.9,2.6L2,7v9h9l-3.62,-3.62c1.39,-1.16 3.16,-1.88 5.12,-1.88 3.54,0 6.55,2.31 7.6,5.5l2.37,-0.78C21.08,11.03 17.15,8 12.5,8z"
+    )
+}
+
+val Icons.Outlined.Videocam: ImageVector by lazy {
+    buildOutlinedIcon(
+        "Videocam",
+        "M15,8v8H5V8h10m1,-2H4c-0.55,0 -1,0.45 -1,1v10c0,0.55 0.45,1 1,1h12c0.55,0 1,-0.45 1,-1v-3.5l4,4v-11l-4,4V7c0,-0.55 -0.45,-1 -1,-1z"
+    )
+}
+
+val Icons.Outlined.VolumeUp: ImageVector by lazy {
+    buildOutlinedIcon(
+        "VolumeUp",
+        "M3,9v6h4l5,5V4L7,9H3zM10,8.83v6.34L7.83,13H5v-2h2.83L10,8.83zM16.5,12c0,-1.77 -1.02,-3.29 -2.5,-4.03v8.05c1.48,-0.73 2.5,-2.25 2.5,-4.02zM14,3.23v2.06c2.89,0.86 5,3.54 5,6.71s-2.11,5.85 -5,6.71v2.06c4.01,-0.91 7,-4.49 7,-8.77s-2.99,-7.86 -7,-8.77z"
+    )
+}
+
+val Icons.Outlined.VolumeOff: ImageVector by lazy {
+    buildOutlinedIcon(
+        "VolumeOff",
+        "M4.34,2.93L2.93,4.34 7.29,8.7 7,9H3v6h4l5,5v-6.59l4.18,4.18c-0.65,0.49 -1.38,0.88 -2.18,1.11v2.06c1.34,-0.3 2.57,-0.92 3.61,-1.75l2.05,2.05 1.41,-1.41L4.34,2.93zM10,15.17L7.83,13H5v-2h2.83l0.88,-0.88L10,11.41v3.76zM19,12c0,0.82 -0.15,1.61 -0.41,2.34l1.53,1.53c0.56,-1.17 0.88,-2.48 0.88,-3.87 0,-4.28 -2.99,-7.86 -7,-8.77v2.06c2.89,0.86 5,3.54 5,6.71zM12,4l-1.88,1.88L12,7.76zM16.5,12c0,-1.77 -1.02,-3.29 -2.5,-4.03v1.79l2.48,2.48c0.01,-0.08 0.02,-0.16 0.02,-0.24z"
+    )
+}
+
+val Icons.Outlined.PushPin: ImageVector by lazy {
+    buildOutlinedIcon(
+        "PushPin",
+        "M14,4v5c0,1.12 0.37,2.16 1,3H9c0.65,-0.86 1,-1.9 1,-3V4H14M17,2H7C6.45,2 6,2.45 6,3c0,0.55 0.45,1 1,1h1v5c0,1.66 -1.34,3 -3,3v2h5.97v7l1,1l1,-1v-7H19v-2c-1.66,0 -3,-1.34 -3,-3V4h1c0.55,0 1,-0.45 1,-1C18,2.45 17.55,2 17,2L17,2z"
+    )
+}
+
+val Icons.Outlined.NoteAdd: ImageVector by lazy {
+    buildOutlinedIcon(
+        "NoteAdd",
+        "M13,11h-2v3H8v2h3v3h2v-3h3v-2h-3V11zM14,2H6C4.9,2 4,2.9 4,4v16c0,1.1 0.89,2 1.99,2H18c1.1,0 2,-0.9 2,-2V8L14,2zM18,20H6V4h7v5h5V20z"
+    )
+}
+
+val Icons.Outlined.Archive: ImageVector by lazy {
+    buildOutlinedIcon(
+        "Archive",
+        "M20.54,5.23l-1.39,-1.68C18.88,3.21 18.47,3 18,3H6c-0.47,0 -0.88,0.21 -1.16,0.55L3.46,5.23C3.17,5.57 3,6.02 3,6.5V19c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V6.5c0,-0.48 -0.17,-0.93 -0.46,-1.27zM6.24,5h11.52l0.83,1H5.42L6.24,5zM5,19V8h14v11H5zM11,10v3.59l-1.79,-1.79 -1.42,1.41L12,17.41l4.21,-4.2 -1.42,-1.41L13,13.59V10H11z"
+    )
+}
+
+val Icons.Outlined.Unarchive: ImageVector by lazy {
+    buildOutlinedIcon(
+        "Unarchive",
+        "M20.54,5.23l-1.39,-1.68C18.88,3.21 18.47,3 18,3H6c-0.47,0 -0.88,0.21 -1.16,0.55L3.46,5.23C3.17,5.57 3,6.02 3,6.5V19c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V6.5c0,-0.48 -0.17,-0.93 -0.46,-1.27zM6.24,5h11.52l0.81,0.97H5.44L6.24,5zM5,19V8h14v11H5zM8.45,14h2.05v3h3v-3h2.05L12,10.45L8.45,14z"
+    )
+}
+
+val Icons.Outlined.PlayArrow: ImageVector by lazy {
+    buildOutlinedIcon(
+        "PlayArrow",
+        "M10,8.64L15.27,12 10,15.36V8.64M8,5v14l11,-7L8,5z"
+    )
+}
+
+val Icons.Outlined.FastRewind: ImageVector by lazy {
+    buildOutlinedIcon(
+        "FastRewind",
+        "M18,9.86v4.28L14.97,12 18,9.86M9,9.86v4.28L5.97,12 9,9.86M20,6l-8.5,6 8.5,6V6zM11,6l-8.5,6 8.5,6V6z"
+    )
+}
+
+val Icons.Outlined.FastForward: ImageVector by lazy {
+    buildOutlinedIcon(
+        "FastForward",
+        "M15,9.86L18.03,12 15,14.14V9.86M6,9.86L9.03,12 6,14.14V9.86M13,6v12l8.5,-6L13,6zM4,6v12l8.5,-6L4,6z"
+    )
+}
+
+val Icons.Outlined.RestartAlt: ImageVector by lazy {
+    buildOutlinedIcon(
+        "RestartAlt",
+        "M12,5V2L8,6l4,4V7c3.31,0 6,2.69 6,6 0,2.97 -2.17,5.43 -5,5.91v2.02c3.95,-0.49 7,-3.85 7,-7.93 0,-4.42 -3.58,-8 -8,-8zM6,13c0,-1.65 0.67,-3.15 1.76,-4.24L6.34,7.34C4.9,8.79 4,10.79 4,13c0,4.08 3.05,7.44 7,7.93v-2.02c-2.83,-0.48 -5,-2.94 -5,-5.91z"
+    )
+}
+
+val Icons.Outlined.FormatListBulleted: ImageVector by lazy {
+    buildOutlinedIcon(
+        "FormatListBulleted",
+        "M4,10.5c-0.83,0 -1.5,0.67 -1.5,1.5s0.67,1.5 1.5,1.5 1.5,-0.67 1.5,-1.5 -0.67,-1.5 -1.5,-1.5zM4,4.5C3.17,4.5 2.5,5.17 2.5,6S3.17,7.5 4,7.5 5.5,6.83 5.5,6 4.83,4.5 4,4.5zM4,16.5c-0.83,0 -1.5,0.68 -1.5,1.5s0.68,1.5 1.5,1.5 1.5,-0.68 1.5,-1.5 -0.67,-1.5 -1.5,-1.5zM7,19h14v-2H7v2zM7,13h14v-2H7v2zM7,5v2h14V5H7z"
+    )
+}
+
+val Icons.Outlined.Redo: ImageVector by lazy {
+    buildOutlinedIcon(
+        "Redo",
+        "M18.4,10.6C16.55,8.99 14.15,8 11.5,8c-4.65,0 -8.58,3.03 -9.96,7.22L3.9,16c1.05,-3.19 4.05,-5.5 7.6,-5.5 1.95,0 3.73,0.72 5.12,1.88L13,16h9V7l-3.6,3.6z"
+    )
+}
+
+val Icons.Outlined.Flip: ImageVector by lazy {
+    buildOutlinedIcon(
+        "Flip",
+        "M15,21h2v-2h-2v2zM19,9h2V7h-2v2zM3,5v14c0,1.1 0.9,2 2,2h4v-2H5V5h4V3H5c-1.1,0 -2,0.9 -2,2zM19,3v2h2c0,-1.1 -0.9,-2 -2,-2zM11,23h2V1h-2v22zM19,17h2v-2h-2v2zM15,5h2V3h-2v2zM19,13h2v-2h-2v2zM19,21c1.1,0 2,-0.9 2,-2h-2v2z"
+    )
+}
+
+val Icons.Outlined.PictureInPictureAlt: ImageVector by lazy {
+    buildOutlinedIcon(
+        "PictureInPictureAlt",
+        "M19,11h-8v6h8V11zM23,19V4.98C23,3.88 22.1,3 21,3H3C1.9,3 1,3.88 1,4.98V19c0,1.1 0.9,2 2,2h18C22.1,21 23,20.1 23,19zM21,19.02H3V4.97h18V19.02z"
+    )
+}
+
+val Icons.Outlined.FormatAlignLeft: ImageVector by lazy {
+    buildOutlinedIcon(
+        "FormatAlignLeft",
+        "M15,15H3v2h12V15zM15,7H3v2h12V7zM3,13h18v-2H3V13zM3,21h18v-2H3V21zM3,3v2h18V3H3z"
+    )
+}
+
+val Icons.Outlined.FormatAlignCenter: ImageVector by lazy {
+    buildOutlinedIcon(
+        "FormatAlignCenter",
+        "M7,15v2h10v-2H7zM3,21h18v-2H3V21zM3,13h18v-2H3V13zM7,7v2h10V7H7zM3,3v2h18V3H3z"
+    )
+}
+
+val Icons.Outlined.FormatAlignRight: ImageVector by lazy {
+    buildOutlinedIcon(
+        "FormatAlignRight",
+        "M3,21h18v-2H3V21zM9,17h12v-2H9V17zM3,13h18v-2H3V13zM9,9h12V7H9V9zM3,3v2h18V3H3z"
+    )
+}

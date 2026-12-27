@@ -99,10 +99,19 @@ private enum class ReferralHistorySubTab(val label: String) {
     WITHDRAWALS("Withdrawals")
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReferralScreen(
     viewModel: MinesafMainViewModel
+) {
+    ReferralHubContent(viewModel = viewModel, showTopBar = true)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ReferralHubContent(
+    viewModel: MinesafMainViewModel,
+    showTopBar: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val profile by viewModel.userProfile.collectAsStateWithLifecycle()
@@ -126,33 +135,37 @@ fun ReferralScreen(
     var showAllWithdrawals by remember { mutableStateOf(false) }
 
     val isSectionBlocked = !config.globalEnabled || profile?.referralBlocked == true
-    val myCode = profile?.referralCode?.ifBlank { "msr0000" } ?: "msr0000"
+    val myCode = profile?.referralCode?.ifBlank { "Pending" } ?: "Pending"
     val myShareLink = config.buildShareLink(myCode)
     val upiBankUnlocked = summary.availableToWithdrawInr >= config.minBankUpiInr
     val totalHistoryCount = rewards.size + withdrawals.size
+    val isWithdrawOpenToday = config.isWithdrawalOpenToday()
+    val commissionPct = config.effectiveCommissionPercent
+    val example100Commission = config.calculateCommissionInr(100, 100)
 
     val glassInputColors = minesafGlassTextFieldColors()
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Slim Google / YouTube Studio Top Bar
-        MinesafStudioTopBar(
-            title = "Refer & Earn",
-            subtitle = "Earn up to ${DeviceUtils.formatInr(config.bonus1YearInr)}/creator • ${config.holdDays}d unlock",
-            actions = {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(
-                        text = "${DeviceUtils.formatInr(summary.availableToWithdrawInr)} Ready",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+    Column(modifier = modifier.fillMaxSize()) {
+        if (showTopBar) {
+            MinesafStudioTopBar(
+                title = "Refer & Earn",
+                subtitle = "Earn $commissionPct% recurring commission on every subscription (e.g. ${DeviceUtils.formatInr(example100Commission)} on ₹100) • Instant wallet credit",
+                actions = {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = "${DeviceUtils.formatInr(summary.availableToWithdrawInr)} Ready",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                 }
-            }
-        )
+            )
+        }
 
         if (isSectionBlocked) {
             Box(
@@ -252,7 +265,7 @@ fun ReferralScreen(
                         }
                         OutlinedButton(
                             onClick = {
-                                copyToClipboard(context, "Minesaf Referral Link", myShareLink)
+                                copyToClipboard(context, "SKRIPZO Referral Link", myShareLink)
                                 viewModel.showToast("Referral download link copied!")
                             },
                             shape = RoundedCornerShape(10.dp),
@@ -267,13 +280,13 @@ fun ReferralScreen(
                         }
                         Button(
                             onClick = {
-                                val shareMsg = "Try Minesaf AI for instant YouTube & Reels SEO! Download: $myShareLink and use my referral code: $myCode"
+                                val shareMsg = "Try SKRIPZO (A minesaf.in Studio) for VoxIQ media extraction, RankIQ & Video SEO! Download: $myShareLink and use my referral code: $myCode"
                                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, shareMsg)
                                 }
                                 runCatching {
-                                    context.startActivity(Intent.createChooser(shareIntent, "Share Minesaf Referral"))
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share SKRIPZO Referral"))
                                 }
                             },
                             shape = RoundedCornerShape(10.dp),
@@ -293,20 +306,20 @@ fun ReferralScreen(
             MinesafKpiStrip(
                 items = listOf(
                     MinesafKpiItem(
-                        label = "Pending (${config.holdDays}d)",
-                        value = DeviceUtils.formatInr(summary.pendingHoldInr),
-                        caption = "${summary.totalReferrals} referrals"
+                        label = "In Progress",
+                        value = "${summary.inProgressCount}",
+                        caption = "${summary.totalReferrals} total referrals"
                     ),
                     MinesafKpiItem(
                         label = "Available",
                         value = DeviceUtils.formatInr(summary.availableToWithdrawInr),
-                        caption = "Ready to claim",
+                        caption = if (summary.creditedRewardsCount > 0) "${summary.creditedRewardsCount} payments ($commissionPct%)" else "Ready to withdraw",
                         highlight = summary.availableToWithdrawInr > 0
                     ),
                     MinesafKpiItem(
                         label = "Withdrawn",
                         value = DeviceUtils.formatInr(summary.reservedOrPaidInr),
-                        caption = "Total paid"
+                        caption = if (summary.totalReferrals > 0) "${summary.totalReferrals} joined" else "Payout total"
                     )
                 )
             )
@@ -342,67 +355,108 @@ fun ReferralScreen(
             when (activeTab) {
                 ReferralSectionTab.INVITE -> {
                     Column(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Bonus Tiers Card
+                        // Percentage Commission Card
                         MinesafCard(contentPadding = 12.dp, contentSpacing = 10.dp) {
                             MinesafSectionHeader(
-                                title = "Referral Bonus Tiers",
-                                subtitle = "Earned per qualifying plan purchase • Unlocks after ${config.holdDays} days",
+                                title = "$commissionPct% Recurring Subscription Commission",
+                                subtitle = "Credited immediately to your wallet on every paid subscription purchase (adjusted if refunded)",
                                 icon = Icons.Outlined.Schedule
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                BonusTierChip("1-Month Plan", DeviceUtils.formatInr(config.bonus1MonthInr), Modifier.weight(1f))
-                                BonusTierChip("3-Month Plan", DeviceUtils.formatInr(config.bonus3MonthInr), Modifier.weight(1f))
-                                BonusTierChip("1-Year Plan", DeviceUtils.formatInr(config.bonus1YearInr), Modifier.weight(1f))
+                                BonusTierChip("Commission Rate", "$commissionPct% of Paid", Modifier.weight(1f))
+                                BonusTierChip("Example ₹100 Sub", "+${DeviceUtils.formatInr(example100Commission)}", Modifier.weight(1f))
+                                BonusTierChip("Example ₹500 Sub", "+${DeviceUtils.formatInr(config.calculateCommissionInr(500, 500))}", Modifier.weight(1f))
                             }
                         }
 
-                        // Friend Referral Code Card
+                        // Friend Referral Code Card (silently auto-hidden after 7 days if unused)
                         val linkedCode = profile?.referredByCode.orEmpty()
                         val linkedName = profile?.referredByName.orEmpty()
-                        MinesafCard(contentPadding = 12.dp, contentSpacing = 8.dp) {
-                            if (linkedCode.isNotBlank()) {
+                        val hasPurchasedSub = (profile?.successfulPaymentsCount ?: 0L) > 0L || profile?.hasActivePaidPlan() == true
+                        val canShowManualReferralInput = viewModel.isWithinSevenDaysOfAccountCreation(profile)
+                        if (linkedCode.isNotBlank()) {
+                            MinesafCard(contentPadding = 12.dp, contentSpacing = 8.dp) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.Top,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.CheckCircle,
-                                        contentDescription = "Linked",
-                                        tint = MaterialTheme.colorScheme.secondary
+                                        imageVector = Icons.Outlined.Lock,
+                                        contentDescription = "Referral Code Locked",
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.padding(top = 2.dp)
                                     )
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Referral Code Applied & Locked",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Surface(
+                                                color = if (hasPurchasedSub) {
+                                                    MaterialTheme.colorScheme.secondaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.tertiaryContainer
+                                                },
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (hasPurchasedSub) "ACTIVE • LINKED" else "LINKED",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (hasPurchasedSub) {
+                                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onTertiaryContainer
+                                                    },
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
                                         Text(
-                                            text = "Referral Code Linked & Locked",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = "Invited by: ${linkedName.ifBlank { "Creator" }} ($linkedCode)",
+                                            text = "Applied Code: $linkedCode • Owned by ${linkedName.ifBlank { "Creator" }}",
                                             style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.secondary
                                         )
                                         Text(
-                                            text = "Status: In Progress • Unlocks ₹${config.effectiveFirstSubRewardInr} immediately upon your first subscription",
+                                            text = if (hasPurchasedSub) {
+                                                "Status: Active Recurring Link • Every subscription you purchase immediately credits $commissionPct% of your final paid amount to ${linkedName.ifBlank { "your referrer" }}'s wallet."
+                                            } else {
+                                                "Status: In Progress • Immediately credits $commissionPct% of the final paid amount to ${linkedName.ifBlank { "your referrer" }}'s wallet every time you buy a subscription. Only 1 referral code is allowed per account (locked permanently)."
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
-                            } else {
+                            }
+                        } else if (canShowManualReferralInput) {
+                            MinesafCard(contentPadding = 12.dp, contentSpacing = 8.dp) {
                                 Text(
                                     text = "Have a Friend's Referral Code?",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Enter a friend's referral code once. It locks permanently.",
+                                    text = "Apply 1 referral code once — it marks your link In Progress, locks permanently, blocks reverse referrals, and credits $commissionPct% commission to your referrer on every subscription purchase.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -445,6 +499,40 @@ fun ReferralScreen(
                                 }
                             }
                         }
+
+                        // Live Referral Activity & Recurring Subscription Rewards Card
+                        if (rewards.isNotEmpty()) {
+                            MinesafCard(contentPadding = 12.dp, contentSpacing = 8.dp) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Your Referrals & Recurring Commissions (${rewards.size})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (rewards.size > 3) {
+                                        TextButton(
+                                            onClick = {
+                                                activeTab = ReferralSectionTab.HISTORY
+                                                historySubTab = ReferralHistorySubTab.REWARDS
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                        ) {
+                                            Text("View All", style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                }
+                                rewards.take(3).forEachIndexed { idx, reward ->
+                                    ReferralRewardRow(reward)
+                                    if (idx < minOf(2, rewards.lastIndex)) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -457,10 +545,72 @@ fun ReferralScreen(
                             .verticalScroll(rememberScrollState())
                     ) {
                         MinesafSectionHeader(
-                            title = "Withdraw Unlocked Earnings",
-                            subtitle = "Gift ${DeviceUtils.formatInr(config.minVoucherInr)}+ • UPI/Bank ${DeviceUtils.formatInr(config.minBankUpiInr)}–${DeviceUtils.formatInr(config.maxBankUpiInr)}",
+                            title = "Withdraw Wallet Earnings",
+                            subtitle = "Gift Vouchers ${DeviceUtils.formatInr(config.minVoucherInr)}+ • UPI & Bank ${DeviceUtils.formatInr(config.minBankUpiInr)}–${DeviceUtils.formatInr(config.maxBankUpiInr)}",
                             icon = Icons.Outlined.Payments
                         )
+
+                        // Monthly Withdrawal Window Status Banner (IST)
+                        Surface(
+                            color = if (isWithdrawOpenToday) {
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                            } else {
+                                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isWithdrawOpenToday) MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
+                                else MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("withdrawal_window_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isWithdrawOpenToday) Icons.Outlined.CheckCircle else Icons.Outlined.Lock,
+                                    contentDescription = null,
+                                    tint = if (isWithdrawOpenToday) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isWithdrawOpenToday) {
+                                            "Withdrawal Window Open (${config.withdrawalWindowLabel()} IST)"
+                                        } else {
+                                            "Withdrawals Locked (${config.lockedWindowBeforeStartLabel()} IST)"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isWithdrawOpenToday) {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onTertiaryContainer
+                                        }
+                                    )
+                                    Text(
+                                        text = if (isWithdrawOpenToday) {
+                                            "Requests deduct immediately from your wallet and show live step-by-step approval progress in History."
+                                        } else {
+                                            "Monthly payout window opens ${config.withdrawalWindowLabel()} (IST). Commissions continue crediting immediately on every subscription."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isWithdrawOpenToday) {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onTertiaryContainer
+                                        }
+                                    )
+                                }
+                            }
+                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -532,8 +682,12 @@ fun ReferralScreen(
                                         .testTag("withdraw_amount_input")
                                 )
                                 MinesafGradientButton(
-                                    text = "Request $selectedBrand Gift Voucher",
-                                    enabled = !isProcessing && summary.availableToWithdrawInr >= config.minVoucherInr,
+                                    text = if (isWithdrawOpenToday) {
+                                        "Request $selectedBrand Gift Voucher"
+                                    } else {
+                                        "Opens ${config.withdrawalWindowLabel()}"
+                                    },
+                                    enabled = !isProcessing && isWithdrawOpenToday && summary.availableToWithdrawInr >= config.minVoucherInr,
                                     height = 48.dp,
                                     onClick = {
                                         val amt = amountInput.toIntOrNull() ?: 0
@@ -554,6 +708,7 @@ fun ReferralScreen(
                                     LockedThresholdBanner(
                                         currentInr = summary.availableToWithdrawInr,
                                         targetInr = config.minBankUpiInr,
+                                        minVoucherInr = config.minVoucherInr,
                                         methodName = "UPI Transfer"
                                     )
                                 } else {
@@ -582,8 +737,8 @@ fun ReferralScreen(
                                             .testTag("withdraw_amount_input")
                                     )
                                     MinesafGradientButton(
-                                        text = "Request UPI Payout",
-                                        enabled = !isProcessing,
+                                        text = if (isWithdrawOpenToday) "Request UPI Payout" else "Opens ${config.withdrawalWindowLabel()}",
+                                        enabled = !isProcessing && isWithdrawOpenToday,
                                         height = 48.dp,
                                         onClick = {
                                             val amt = amountInput.toIntOrNull() ?: 0
@@ -606,6 +761,7 @@ fun ReferralScreen(
                                     LockedThresholdBanner(
                                         currentInr = summary.availableToWithdrawInr,
                                         targetInr = config.minBankUpiInr,
+                                        minVoucherInr = config.minVoucherInr,
                                         methodName = "Bank Transfer"
                                     )
                                 } else {
@@ -658,8 +814,8 @@ fun ReferralScreen(
                                             .testTag("withdraw_amount_input")
                                     )
                                     MinesafGradientButton(
-                                        text = "Request Bank Transfer",
-                                        enabled = !isProcessing,
+                                        text = if (isWithdrawOpenToday) "Request Bank Transfer" else "Opens ${config.withdrawalWindowLabel()}",
+                                        enabled = !isProcessing && isWithdrawOpenToday,
                                         height = 48.dp,
                                         leadingIcon = Icons.Outlined.AccountBalance,
                                         onClick = {
@@ -742,7 +898,7 @@ fun ReferralScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Referral Rewards (${rewards.size})",
+                                        text = "Referral Commissions & Links (${rewards.size})",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -767,7 +923,7 @@ fun ReferralScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = "No referral rewards yet. Share your code '$myCode' to start earning!",
+                                            text = "No referral rewards yet. Share your code '$myCode' to earn $commissionPct% recurring commission on every subscription!",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             textAlign = TextAlign.Center
@@ -821,7 +977,7 @@ fun ReferralScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = "Your Gift Voucher, UPI, and Bank withdrawal requests will appear here with live status, Voucher Codes, and UTR numbers.",
+                                            text = "Your Gift Voucher, UPI, and Bank withdrawal requests will appear here with live step-by-step approval progress, Voucher Codes, and UTR numbers.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             textAlign = TextAlign.Center
@@ -861,6 +1017,7 @@ fun ReferralScreen(
 private fun LockedThresholdBanner(
     currentInr: Int,
     targetInr: Int,
+    minVoucherInr: Int,
     methodName: String
 ) {
     val progress = (currentInr.toFloat() / targetInr.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
@@ -895,7 +1052,7 @@ private fun LockedThresholdBanner(
                     .clip(RoundedCornerShape(4.dp))
             )
             Text(
-                text = "Unlocked Balance: ${DeviceUtils.formatInr(currentInr)} / ${DeviceUtils.formatInr(targetInr)} (Need ${DeviceUtils.formatInr((targetInr - currentInr).coerceAtLeast(0))} more). Gift Vouchers start at ${DeviceUtils.formatInr(200)}.",
+                text = "Available Balance: ${DeviceUtils.formatInr(currentInr)} / ${DeviceUtils.formatInr(targetInr)} (Need ${DeviceUtils.formatInr((targetInr - currentInr).coerceAtLeast(0))} more). Gift Vouchers start at ${DeviceUtils.formatInr(minVoucherInr)}.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -905,8 +1062,57 @@ private fun LockedThresholdBanner(
 
 @Composable
 private fun ReferralRewardRow(reward: ReferralReward) {
-    val unlocked = reward.isUnlockedNow()
+    val statusLower = reward.status.lowercase()
+    val isInProgress = statusLower == "in_progress"
+    val isCancelled = statusLower == "cancelled" || statusLower == "refunded"
+    val unlocked = !isInProgress && !isCancelled && reward.isUnlockedNow()
     val daysLeft = reward.daysRemainingToUnlock()
+    val usedCode = reward.referrerCode.ifBlank { "Referral Code" }
+    val createdMs = reward.createdAt?.toDate()?.time ?: reward.unlocksAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+    val dateStr = DeviceUtils.formatDateShort(createdMs)
+    val paidDetail = if (reward.paidAmountInr > 0L) {
+        "Paid ${DeviceUtils.formatInr(reward.paidAmountInr)} (${reward.commissionPercent}% commission) • "
+    } else if (reward.commissionPercent > 0 && !isInProgress) {
+        "${reward.commissionPercent}% commission • "
+    } else {
+        ""
+    }
+
+    val titleText = if (isInProgress) {
+        "${reward.refereeName.ifBlank { "Creator" }} • Applied code: $usedCode"
+    } else {
+        "${reward.refereeName.ifBlank { "Creator" }} • ${reward.planName.ifBlank { "Subscription" }}"
+    }
+
+    val subtitleText = when {
+        isCancelled -> "${paidDetail}Reversed / Refunded (Subscription payment refunded or cancelled • $dateStr)"
+        isInProgress -> "Status: In Progress (Code locked $dateStr • Credits ${reward.commissionPercent}% commission on every subscription)"
+        unlocked -> {
+            val paySuffix = if (reward.paymentId.isNotBlank()) " • Ref: ${reward.paymentId.takeLast(8)}" else ""
+            "${paidDetail}Credited immediately to wallet • Code: $usedCode ($dateStr$paySuffix)"
+        }
+        else -> "${paidDetail}Hold • Unlocks in ${daysLeft}d (${DeviceUtils.formatDateShort(reward.unlocksAtMillis)}) • Code: $usedCode"
+    }
+
+    val badgeBg = when {
+        isCancelled -> MaterialTheme.colorScheme.errorContainer
+        isInProgress -> MaterialTheme.colorScheme.tertiaryContainer
+        unlocked -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.primaryContainer
+    }
+    val badgeFg = when {
+        isCancelled -> MaterialTheme.colorScheme.onErrorContainer
+        isInProgress -> MaterialTheme.colorScheme.onTertiaryContainer
+        unlocked -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onPrimaryContainer
+    }
+    val badgeText = when {
+        isCancelled -> "REVERSED • -${DeviceUtils.formatInr(reward.bonusInr)}"
+        isInProgress -> "IN PROGRESS • ${reward.commissionPercent}%"
+        unlocked -> "PAID • +${DeviceUtils.formatInr(reward.bonusInr)}"
+        else -> "HOLD • +${DeviceUtils.formatInr(reward.bonusInr)}"
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -916,27 +1122,32 @@ private fun ReferralRewardRow(reward: ReferralReward) {
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "${reward.refereeName.ifBlank { "Creator" }} • ${reward.planName}",
+                text = titleText,
                 style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = if (unlocked) "Unlocked & ready to withdraw" else "30-day hold • Unlocks in ${daysLeft}d (${DeviceUtils.formatDateShort(reward.unlocksAtMillis)})",
+                text = subtitleText,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (unlocked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+                color = when {
+                    isCancelled -> MaterialTheme.colorScheme.error
+                    unlocked -> MaterialTheme.colorScheme.secondary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
             )
         }
         Spacer(Modifier.width(8.dp))
         Surface(
-            color = if (unlocked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
+            color = badgeBg,
             shape = RoundedCornerShape(6.dp)
         ) {
             Text(
-                text = "+${DeviceUtils.formatInr(reward.bonusInr)}",
+                text = badgeText,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = if (unlocked) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                color = badgeFg,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
             )
         }
@@ -948,17 +1159,30 @@ private fun WithdrawalHistoryRow(
     request: WithdrawalRequest,
     onCopyCode: (label: String, value: String) -> Unit
 ) {
-    val badgeBg = when (request.status.lowercase()) {
+    val statusLower = request.status.lowercase()
+    val badgeBg = when (statusLower) {
         "successful" -> MaterialTheme.colorScheme.secondaryContainer
         "rejected" -> MaterialTheme.colorScheme.errorContainer
         "processing" -> MaterialTheme.colorScheme.tertiaryContainer
         else -> MaterialTheme.colorScheme.primaryContainer
     }
-    val badgeFg = when (request.status.lowercase()) {
+    val badgeFg = when (statusLower) {
         "successful" -> MaterialTheme.colorScheme.onSecondaryContainer
         "rejected" -> MaterialTheme.colorScheme.onErrorContainer
         "processing" -> MaterialTheme.colorScheme.onTertiaryContainer
         else -> MaterialTheme.colorScheme.onPrimaryContainer
+    }
+    val badgeLabel = when (statusLower) {
+        "successful" -> "COMPLETED / PAID"
+        "processing" -> "ACCEPTED / PROCESSING"
+        "rejected" -> "REJECTED & REFUNDED"
+        else -> "PENDING REVIEW"
+    }
+    val progressLabel = when (statusLower) {
+        "successful" -> "[✓] Requested  →  [✓] Accepted  →  [✓] Payment Successful"
+        "processing" -> "[✓] Requested  →  [✓] Accepted by Admin  →  [•] Payout in Progress"
+        "rejected" -> "[✓] Requested  →  [✕] Rejected (Amount refunded back to your wallet)"
+        else -> "[✓] Requested (Deducted)  →  [•] Awaiting Admin Acceptance  →  [ ] Payout"
     }
     Column(
         modifier = Modifier
@@ -996,7 +1220,7 @@ private fun WithdrawalHistoryRow(
             }
             Surface(color = badgeBg, shape = RoundedCornerShape(6.dp)) {
                 Text(
-                    text = request.status.uppercase(),
+                    text = badgeLabel,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = badgeFg,
@@ -1004,6 +1228,17 @@ private fun WithdrawalHistoryRow(
                 )
             }
         }
+
+        Text(
+            text = progressLabel,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = when (statusLower) {
+                "successful" -> MaterialTheme.colorScheme.secondary
+                "rejected" -> MaterialTheme.colorScheme.error
+                else -> MaterialTheme.colorScheme.primary
+            }
+        )
 
         if (request.voucherCode.isNotBlank()) {
             Surface(

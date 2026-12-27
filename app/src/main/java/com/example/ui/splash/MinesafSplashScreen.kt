@@ -1,18 +1,20 @@
 package com.example.ui.splash
 
 import android.app.Activity
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,28 +29,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -62,535 +60,261 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.example.R
 import com.example.ui.theme.LocalMinesafDarkTheme
-
-// Exact soft blush & crimson splash palette matching the Minesaf AI launch reference
-private val SplashCanvasCenter = Color(0xFFFFF8F9)
-private val SplashCanvasBase = Color(0xFFFEEDF0)
-private val SplashSoftSection = Color(0xFFFEE5E9)
-private val SplashHighlight = Color(0xFFFCE4E8)
-
-private val SplashCrimsonDeep = Color(0xFFD91426)
-private val SplashPrimaryRed = Color(0xFFF32F3E)
-private val SplashCoralRose = Color(0xFFFF5582)
-private val SplashBlushPetal = Color(0xFFF7BAC4)
-
-private val SplashAiViolet = Color(0xFF6D28D9)
-private val SplashAiBlue = Color(0xFF2563EB)
-private val SplashAiCyan = Color(0xFF06B6D4)
-
-private val SplashPrimaryInk = Color(0xFF171827)
-private val SplashSecondaryInk = Color(0xFF45485C)
-private val SplashTrackColor = Color(0xFFF9D8DF)
+import com.example.ui.theme.rememberSkripzoReducedMotion
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
- * Full-screen Minesaf AI Splash / Loading screen matching the soft blush & crimson reference:
- * - Soft blush-rose canvas (#FFF8F9 -> #FEEDF0) with crimson & translucent rose corner waves
- * - Subtle top-right & bottom-left blush circles + delicate curved pink-red hairline arcs
- * - Centered cloud+play+sparkle emblem in a crisp Material 3 Surface card
- * - Bold "Minesaf AI" title, gradient divider with centered play triangle, "Video SEO Studio" subtitle
- * - "Create • Optimize • Grow" tagline with vivid red (#F32F3E) dots
- * - Smooth crimson-to-rose-pink progress bar with "Loading..." centered below
+ * Full-screen SKRIPZO Animated Loading / Splash Screen.
+ * Routes all background, ambient glow, typography, pill, and progress bar colors strictly
+ * through the active [MaterialTheme.colorScheme] so the splash screen always matches the
+ * app's default or user-selected theme with zero color clash or overlap.
  */
 @Composable
 fun MinesafSplashScreen(
     modifier: Modifier = Modifier,
     loadingLabel: String = "Loading..."
 ) {
-    val isAppDarkTheme = LocalMinesafDarkTheme.current
+    val scheme = MaterialTheme.colorScheme
+    val isDark = LocalMinesafDarkTheme.current
     val view = LocalView.current
 
-    // Keep system status/nav bar icons dark and crisp over the light blush splash canvas,
-    // restoring the user's active theme appearance on exit.
-    if (!view.isInEditMode) {
-        DisposableEffect(view, isAppDarkTheme) {
-            val window = (view.context as? Activity)?.window
-            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-            controller?.isAppearanceLightStatusBars = true
-            controller?.isAppearanceLightNavigationBars = true
-            onDispose {
-                controller?.isAppearanceLightStatusBars = !isAppDarkTheme
-                controller?.isAppearanceLightNavigationBars = !isAppDarkTheme
-            }
+    DisposableEffect(view, isDark) {
+        val window = (view.context as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val prevStatusLight = controller?.isAppearanceLightStatusBars
+        val prevNavLight = controller?.isAppearanceLightNavigationBars
+        controller?.isAppearanceLightStatusBars = !isDark
+        controller?.isAppearanceLightNavigationBars = !isDark
+        onDispose {
+            if (prevStatusLight != null) controller?.isAppearanceLightStatusBars = prevStatusLight
+            if (prevNavLight != null) controller?.isAppearanceLightNavigationBars = prevNavLight
         }
     }
 
-    var targetProgress by remember { mutableFloatStateOf(0.24f) }
-    LaunchedEffect(Unit) {
-        targetProgress = 1f
+    val reducedMotion = rememberSkripzoReducedMotion()
+    val logoScale = remember { Animatable(if (reducedMotion) 1f else 0.78f) }
+    val logoAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val textAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val progressFill = remember { Animatable(if (reducedMotion) 1f else 0.16f) }
+
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion) return@LaunchedEffect
+        launch {
+            logoAlpha.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+        }
+        launch {
+            logoScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow)
+            )
+        }
+        launch {
+            delay(160)
+            textAlpha.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+        }
+        launch {
+            progressFill.animateTo(1f, tween(920, easing = FastOutSlowInEasing))
+        }
     }
 
-    val animatedProgress by animateFloatAsState(
-        targetValue = targetProgress,
-        animationSpec = tween(durationMillis = 640, easing = FastOutSlowInEasing),
-        label = "splash_progress_fill"
+    val infiniteTransition = rememberInfiniteTransition(label = "skripzo_splash_ambient")
+    val ambientPulse by infiniteTransition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.10f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ambient_pulse"
     )
-    val contentAlpha by animateFloatAsState(
-        targetValue = if (targetProgress > 0.5f) 1f else 0.78f,
-        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
-        label = "splash_content_alpha"
-    )
-    val logoScale by animateFloatAsState(
-        targetValue = if (targetProgress > 0.5f) 1f else 0.95f,
-        animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
-        label = "splash_logo_scale"
-    )
-
-    val shimmerTransition = rememberInfiniteTransition(label = "splash_bar_shimmer")
-    val shimmerShift by shimmerTransition.animateFloat(
+    val shimmerShift by infiniteTransition.animateFloat(
         initialValue = -0.35f,
         targetValue = 1.35f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            animation = tween(durationMillis = 1300, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "splash_shimmer_shift"
+        label = "bar_shimmer"
     )
 
-    val aiGradientBrush = remember {
+    val effectivePulse = if (reducedMotion) 1f else ambientPulse
+    val effectiveShimmer = if (reducedMotion) 0.5f else shimmerShift
+
+    val brandGradient = remember(scheme.primary, scheme.secondary) {
         Brush.horizontalGradient(
-            colors = listOf(SplashAiViolet, SplashAiBlue, SplashAiCyan)
-        )
-    }
-    val progressBarBrush = remember {
-        Brush.horizontalGradient(
-            colors = listOf(SplashCrimsonDeep, SplashPrimaryRed, SplashCoralRose)
+            colors = listOf(scheme.primary, scheme.secondary)
         )
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(SplashCanvasBase, SplashCanvasCenter, SplashCanvasBase)
-                )
-            )
+            .background(scheme.background)
             .testTag("minesaf_splash_screen")
     ) {
-        // Edge-to-Edge Layered Crimson & Blush Corner Waves + Hairline Arcs + Soft Circles
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-
-            // Soft diagonal blush sweep on the lower right side
-            val sideBlushSweep = Path().apply {
-                moveTo(w, h * 0.42f)
-                cubicTo(
-                    w * 0.90f, h * 0.64f,
-                    w * 0.72f, h * 0.84f,
-                    w * 0.44f, h
-                )
-                lineTo(w, h)
-                close()
-            }
-            drawPath(
-                path = sideBlushSweep,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        SplashSoftSection.copy(alpha = 0.65f),
-                        SplashHighlight.copy(alpha = 0.85f)
-                    ),
-                    start = Offset(w, h * 0.45f),
-                    end = Offset(w * 0.55f, h)
+            val centerGlowColor = if (isDark) scheme.surfaceContainerHigh else scheme.surface
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(centerGlowColor.copy(alpha = if (isDark) 0.70f else 0.85f), scheme.background),
+                    center = Offset(size.width * 0.5f, size.height * 0.42f),
+                    radius = size.maxDimension * 0.65f
                 )
             )
-
-            // Top-right soft blush circle peeking from right edge
             drawCircle(
-                color = SplashBlushPetal.copy(alpha = 0.46f),
-                radius = w * 0.13f,
-                center = Offset(w * 0.96f, h * 0.132f)
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        scheme.primary.copy(alpha = if (isDark) 0.20f else 0.10f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.30f, size.height * 0.34f),
+                    radius = size.minDimension * 0.54f * effectivePulse
+                ),
+                radius = size.minDimension * 0.54f * effectivePulse,
+                center = Offset(size.width * 0.30f, size.height * 0.34f)
             )
-
-            // Bottom-left soft blush circle peeking from left edge
             drawCircle(
-                color = SplashBlushPetal.copy(alpha = 0.34f),
-                radius = w * 0.125f,
-                center = Offset(w * 0.045f, h * 0.892f)
-            )
-
-            // TOP-LEFT LAYER 1: Translucent soft blush-rose wave
-            val topLeftSoftWave = Path().apply {
-                moveTo(0f, 0f)
-                lineTo(w * 0.54f, 0f)
-                cubicTo(
-                    w * 0.40f, h * 0.07f,
-                    w * 0.22f, h * 0.145f,
-                    0f, h * 0.195f
-                )
-                close()
-            }
-            drawPath(
-                path = topLeftSoftWave,
-                brush = Brush.linearGradient(
+                brush = Brush.radialGradient(
                     colors = listOf(
-                        SplashPrimaryRed.copy(alpha = 0.36f),
-                        SplashBlushPetal.copy(alpha = 0.52f)
+                        scheme.secondary.copy(alpha = if (isDark) 0.16f else 0.08f),
+                        Color.Transparent
                     ),
-                    start = Offset(0f, 0f),
-                    end = Offset(w * 0.50f, h * 0.18f)
-                )
-            )
-
-            // TOP-LEFT LAYER 2: Vivid crimson-red ribbon wave
-            val topLeftPrimaryWave = Path().apply {
-                moveTo(0f, 0f)
-                lineTo(w * 0.47f, 0f)
-                cubicTo(
-                    w * 0.34f, h * 0.068f,
-                    w * 0.14f, h * 0.095f,
-                    0f, h * 0.138f
-                )
-                close()
-            }
-            drawPath(
-                path = topLeftPrimaryWave,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        SplashPrimaryRed,
-                        SplashCoralRose.copy(alpha = 0.88f)
-                    ),
-                    start = Offset(0f, 0f),
-                    end = Offset(w * 0.46f, h * 0.12f)
-                )
-            )
-
-            // TOP-LEFT LAYER 3: Deep crimson inner crest
-            val topLeftDeepWave = Path().apply {
-                moveTo(0f, 0f)
-                lineTo(w * 0.32f, 0f)
-                cubicTo(
-                    w * 0.22f, h * 0.062f,
-                    w * 0.10f, h * 0.088f,
-                    0f, h * 0.132f
-                )
-                close()
-            }
-            drawPath(
-                path = topLeftDeepWave,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        SplashCrimsonDeep,
-                        SplashPrimaryRed
-                    ),
-                    start = Offset(0f, 0f),
-                    end = Offset(w * 0.30f, h * 0.12f)
-                )
-            )
-
-            // TOP-LEFT DELICATE HAIRLINE ARC
-            val topLeftHairline = Path().apply {
-                moveTo(0f, h * 0.204f)
-                cubicTo(
-                    w * 0.18f, h * 0.190f,
-                    w * 0.32f, h * 0.088f,
-                    w * 0.44f, 0f
-                )
-            }
-            drawPath(
-                path = topLeftHairline,
-                color = SplashPrimaryRed.copy(alpha = 0.52f),
-                style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round)
-            )
-
-            // BOTTOM-RIGHT LAYER 1: Soft translucent pink-red outer swell
-            val bottomRightSoftWave = Path().apply {
-                moveTo(w, h)
-                lineTo(w * 0.14f, h)
-                cubicTo(
-                    w * 0.36f, h * 0.945f,
-                    w * 0.72f, h * 0.895f,
-                    w, h * 0.725f
-                )
-                close()
-            }
-            drawPath(
-                path = bottomRightSoftWave,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        SplashBlushPetal.copy(alpha = 0.58f),
-                        SplashPrimaryRed.copy(alpha = 0.34f)
-                    ),
-                    start = Offset(w * 0.16f, h),
-                    end = Offset(w, h * 0.74f)
-                )
-            )
-
-            // BOTTOM-RIGHT LAYER 2: Vivid red-coral flowing ribbon
-            val bottomRightPrimaryWave = Path().apply {
-                moveTo(w, h)
-                lineTo(w * 0.19f, h)
-                cubicTo(
-                    w * 0.42f, h * 0.962f,
-                    w * 0.74f, h * 0.892f,
-                    w, h * 0.832f
-                )
-                close()
-            }
-            drawPath(
-                path = bottomRightPrimaryWave,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        SplashCoralRose.copy(alpha = 0.85f),
-                        SplashPrimaryRed,
-                        SplashCrimsonDeep
-                    ),
-                    start = Offset(w * 0.20f, h),
-                    end = Offset(w, h * 0.84f)
-                )
-            )
-
-            // BOTTOM-RIGHT LAYER 3: Deep crimson foreground curve
-            val bottomRightDeepWave = Path().apply {
-                moveTo(w, h)
-                lineTo(w * 0.42f, h)
-                cubicTo(
-                    w * 0.62f, h * 0.942f,
-                    w * 0.84f, h * 0.902f,
-                    w, h * 0.872f
-                )
-                close()
-            }
-            drawPath(
-                path = bottomRightDeepWave,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        SplashPrimaryRed,
-                        SplashCrimsonDeep
-                    ),
-                    start = Offset(w * 0.44f, h),
-                    end = Offset(w, h * 0.88f)
-                )
-            )
-
-            // BOTTOM-LEFT TO BOTTOM-RIGHT DELICATE HAIRLINE ARC
-            val bottomHairline = Path().apply {
-                moveTo(0f, h * 0.985f)
-                cubicTo(
-                    w * 0.16f, h * 0.915f,
-                    w * 0.40f, h * 0.922f,
-                    w * 0.66f, h
-                )
-            }
-            drawPath(
-                path = bottomHairline,
-                color = SplashPrimaryRed.copy(alpha = 0.36f),
-                style = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round)
+                    center = Offset(size.width * 0.72f, size.height * 0.48f),
+                    radius = size.minDimension * 0.56f * effectivePulse
+                ),
+                radius = size.minDimension * 0.56f * effectivePulse,
+                center = Offset(size.width * 0.72f, size.height * 0.48f)
             )
         }
 
-        // Centered Splash Brand & Progress Content
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 28.dp)
-                .alpha(contentAlpha),
+                .padding(horizontal = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Spacer(Modifier.weight(1.05f))
 
-            // Minesaf AI Logo in a crisp, professional elevated Material 3 card
-            Surface(
+            Box(
                 modifier = Modifier
-                    .size(136.dp)
-                    .scale(logoScale)
-                    .testTag("splash_logo"),
-                shape = RoundedCornerShape(32.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp,
-                shadowElevation = 10.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-            ) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.minesaf_app_icon_1796281815204),
-                        contentDescription = "Minesaf AI Logo",
-                        modifier = Modifier.size(112.dp)
+                    .size(164.dp)
+                    .graphicsLayer {
+                        scaleX = logoScale.value * (if (reducedMotion) 1f else 0.985f + 0.015f * effectivePulse)
+                        scaleY = logoScale.value * (if (reducedMotion) 1f else 0.985f + 0.015f * effectivePulse)
+                        alpha = logoAlpha.value
+                    }
+                    .clip(RoundedCornerShape(38.dp))
+                    .background(scheme.surface)
+                    .border(
+                        width = 1.5.dp,
+                        color = scheme.primary.copy(alpha = 0.42f),
+                        shape = RoundedCornerShape(38.dp)
                     )
-                }
+                    .testTag("splash_logo"),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.skripzo_brand_logo),
+                    contentDescription = "SKRIPZO Logo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(22.dp))
 
-            // Bold "Minesaf AI" Title
             Text(
                 text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = SplashPrimaryInk, fontWeight = FontWeight.ExtraBold)) {
-                        append("Minesaf ")
+                    withStyle(SpanStyle(color = scheme.onBackground, fontWeight = FontWeight.ExtraBold)) {
+                        append("SKRIP")
                     }
-                    withStyle(SpanStyle(brush = aiGradientBrush, fontWeight = FontWeight.ExtraBold)) {
-                        append("AI")
+                    withStyle(SpanStyle(brush = brandGradient, fontWeight = FontWeight.ExtraBold)) {
+                        append("Z")
+                    }
+                    withStyle(SpanStyle(color = scheme.onBackground, fontWeight = FontWeight.ExtraBold)) {
+                        append("O")
                     }
                 },
                 style = MaterialTheme.typography.headlineLarge.copy(
-                    fontSize = 40.sp,
-                    lineHeight = 46.sp,
-                    letterSpacing = (-0.8).sp
+                    fontSize = 36.sp,
+                    lineHeight = 42.sp,
+                    letterSpacing = 7.sp
                 ),
                 textAlign = TextAlign.Center,
                 maxLines = 1,
-                modifier = Modifier.testTag("splash_title")
+                modifier = Modifier
+                    .alpha(textAlpha.value)
+                    .padding(start = 7.dp)
+                    .testTag("splash_title")
             )
 
             Spacer(Modifier.height(10.dp))
 
-            // Signature Gradient Horizontal Rule with Centered Play Triangle Accent
             Row(
-                modifier = Modifier.width(230.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(1.2.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    SplashAiViolet.copy(alpha = 0.72f)
-                                )
-                            )
-                        )
-                )
-                Spacer(Modifier.width(12.dp))
-                Canvas(modifier = Modifier.size(13.dp)) {
-                    val tri = Path().apply {
-                        moveTo(size.width * 0.16f, size.height * 0.10f)
-                        lineTo(size.width * 0.90f, size.height * 0.50f)
-                        lineTo(size.width * 0.16f, size.height * 0.90f)
-                        close()
-                    }
-                    drawPath(
-                        path = tri,
-                        brush = Brush.linearGradient(
-                            colors = listOf(SplashAiViolet, SplashAiBlue, SplashAiCyan),
-                            start = Offset(0f, 0f),
-                            end = Offset(size.width, size.height)
-                        )
+                modifier = Modifier
+                    .alpha(textAlpha.value)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(scheme.surfaceContainer)
+                    .border(
+                        width = 1.dp,
+                        color = scheme.primary.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(999.dp)
                     )
-                }
-                Spacer(Modifier.width(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .testTag("splash_studio_attribution"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(1.2.dp)
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    SplashAiViolet.copy(alpha = 0.72f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(scheme.primary)
+                )
+                Text(
+                    text = "A minesaf.in Studio",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.4.sp
+                    ),
+                    color = scheme.onSurfaceVariant
                 )
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(44.dp))
 
-            // "Video SEO Studio" Subtitle with refined wide tracking
-            Text(
-                text = "Video SEO Studio",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 2.6.sp
-                ),
-                color = SplashSecondaryInk,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                modifier = Modifier.testTag("splash_subtitle")
-            )
-
-            Spacer(Modifier.height(34.dp))
-
-            // "Create • Optimize • Grow" Tagline with vivid #F32F3E dots
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.testTag("splash_tagline")
-            ) {
-                Text(
-                    text = "Create",
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.3.sp
-                    ),
-                    color = SplashSecondaryInk
-                )
-                Text(
-                    text = "  •  ",
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    ),
-                    color = SplashPrimaryRed
-                )
-                Text(
-                    text = "Optimize",
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.3.sp
-                    ),
-                    color = SplashSecondaryInk
-                )
-                Text(
-                    text = "  •  ",
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    ),
-                    color = SplashPrimaryRed
-                )
-                Text(
-                    text = "Grow",
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.3.sp
-                    ),
-                    color = SplashSecondaryInk
-                )
-            }
-
-            Spacer(Modifier.height(40.dp))
-
-            // Rounded Crimson-to-Rose Progress Bar + "Loading..." Text
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .width(214.dp)
-                        .height(10.dp)
+                        .height(6.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(SplashTrackColor)
+                        .background(scheme.surfaceContainerHigh)
                         .testTag("splash_progress_bar")
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(animatedProgress.coerceIn(0.14f, 1f))
+                            .fillMaxWidth(progressFill.value.coerceIn(0.16f, 1f))
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(999.dp))
-                            .background(progressBarBrush)
+                            .background(brandGradient)
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val sheenWidth = size.width * 0.42f
-                            val startX = (size.width + sheenWidth) * shimmerShift - sheenWidth
+                            val startX = (size.width + sheenWidth) * effectiveShimmer - sheenWidth
                             drawRect(
                                 brush = Brush.horizontalGradient(
                                     colors = listOf(
                                         Color.Transparent,
-                                        Color.White.copy(alpha = 0.38f),
+                                        scheme.onPrimary.copy(alpha = 0.45f),
                                         Color.Transparent
                                     ),
                                     startX = startX,
@@ -604,11 +328,11 @@ fun MinesafSplashScreen(
                 Text(
                     text = loadingLabel,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 16.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.3.sp
+                        letterSpacing = 0.35.sp
                     ),
-                    color = SplashSecondaryInk,
+                    color = scheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.testTag("splash_loading_text")
                 )

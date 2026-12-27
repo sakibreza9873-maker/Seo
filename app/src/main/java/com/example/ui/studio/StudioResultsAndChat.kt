@@ -3,6 +3,7 @@ package com.example.ui.studio
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,13 +32,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.outlined.TextFields
@@ -45,6 +49,8 @@ import androidx.compose.material.icons.outlined.Title
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material.icons.outlined.VolumeOff
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
@@ -61,8 +67,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,23 +90,35 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.SkripzoTtsManager
 import com.example.data.model.ChatEditMessage
+import com.example.data.model.CommunityPollDraft
 import com.example.data.model.EditTarget
+import com.example.data.model.PolicyViolationAlert
+import com.example.data.model.PreferenceAction
+import com.example.data.model.ScanIqPopupAction
+import com.example.data.model.ScanIqVerificationResult
 import com.example.data.model.StudioGenerationResult
 import com.example.ui.components.MinesafCard
 import com.example.ui.components.MinesafSectionHeader
 import com.example.ui.components.MinesafTabSpec
 import com.example.ui.components.MinesafUnderlineTabBar
+import com.example.ui.components.TtsCompactControlStrip
+import com.example.ui.components.TtsListenIconButton
 import com.example.ui.components.minesafGlassTextFieldColors
 import com.example.ui.theme.LocalMinesafDarkTheme
 import com.example.ui.theme.minesafBrandGradient
+import com.example.ui.theme.minesafGlassSurfaceColor
+import com.example.ui.theme.minesafSpecularTopHighlight
 import com.example.viewmodel.StudioUiState
 
 private val RESULT_TABS = listOf(
     EditTarget.TITLE,
     EditTarget.DESCRIPTION,
     EditTarget.HASHTAGS,
-    EditTarget.KEYWORDS
+    EditTarget.KEYWORDS,
+    EditTarget.POLL
 )
 
 /**
@@ -126,42 +146,69 @@ fun StudioResultsSection(
     onRegenerateTitles: () -> Unit,
     onRegenerateDescription: () -> Unit,
     onRegenerateHashtags: () -> Unit,
-    onRegenerateKeywords: () -> Unit
+    onRegenerateKeywords: () -> Unit,
+    onUpdatePoll: (CommunityPollDraft) -> Unit = {},
+    onRegeneratePoll: (Boolean?) -> Unit = {},
+    activeScanIqPopup: ScanIqVerificationResult? = null,
+    editedTitleIndices: Set<Int> = emptySet(),
+    onOpenScanIqPopup: () -> Unit = {},
+    onDismissScanIqPopup: () -> Unit = {},
+    onScanIqAction: (ScanIqPopupAction) -> Unit = {},
+    onOpenTrendsUrl: (String) -> Unit = {},
+    onUnlockAgencyPackAd: () -> Unit = {},
+    onOpenPlans: () -> Unit = {},
+    onTrackPreferenceAction: (PreferenceAction) -> Unit = {},
+    onResetStyleMemory: () -> Unit = {},
+    onExportBundleJson: () -> Unit = {},
+    onToast: (String) -> Unit = {}
 ) {
+    val isSelfVerifiedScanIq = result.scanIqResult?.selfVerified == true
     var editingTitleIndex by remember { mutableStateOf<Int?>(null) }
     var editingTitleDraft by remember { mutableStateOf("") }
     var editingDescriptionDialog by remember { mutableStateOf(false) }
     var editingDescDraft by remember { mutableStateOf("") }
+    var editingPollDialog by remember { mutableStateOf(false) }
+    var editingPollQuestion by remember { mutableStateOf("") }
+    var editingPollOptionsText by remember { mutableStateOf("") }
+    var editingPollIncludeOther by remember { mutableStateOf(true) }
     var newKeywordInput by remember { mutableStateOf("") }
+    var activePolicyAlertPopup by remember { mutableStateOf<PolicyViolationAlert?>(null) }
 
     val resolvedTab = if (activeTab in RESULT_TABS) activeTab else EditTarget.TITLE
-    val tabs = remember(result.titles.size, result.hashtags.size, result.keywords.size) {
+    val tabs = remember(result.titles.size, result.hashtags.size, result.keywords.size, result.communityPoll) {
         RESULT_TABS.map { tab ->
             val suffix = when (tab) {
                 EditTarget.TITLE -> if (result.titles.isNotEmpty()) " (${result.titles.size})" else ""
                 EditTarget.HASHTAGS -> if (result.hashtags.isNotEmpty()) " (${result.hashtags.size})" else ""
                 EditTarget.KEYWORDS -> if (result.keywords.isNotEmpty()) " (${result.keywords.size})" else ""
+                EditTarget.POLL -> if (result.communityPoll != null && result.communityPoll.options.isNotEmpty()) {
+                    " (${result.communityPoll.options.size})"
+                } else ""
                 else -> ""
             }
             MinesafTabSpec(
                 key = tab.name,
                 label = "${tab.shortLabel}$suffix",
-                testTag = "results_tab_${tab.shortLabel.lowercase()}"
+                testTag = "results_tab_${tab.shortLabel.lowercase().replace("# ", "hash_").replace(" ", "_")}"
             )
         }
     }
 
+    val isDark = LocalMinesafDarkTheme.current
+    val ttsMuted by SkripzoTtsManager.isMuted.collectAsStateWithLifecycle()
+    val ttsSpeechRate by SkripzoTtsManager.speechRate.collectAsStateWithLifecycle()
+
     Column(modifier = Modifier.fillMaxSize()) {
-        // 1. Sleek YouTube-Studio Results Control Strip (Score + Language + Pack Actions)
+        // 1. Sleek Frosted Glass Results Control Strip (Score + Language + Global Mute/Speed + Actions)
         Surface(
-            color = MaterialTheme.colorScheme.surface,
+            color = minesafGlassSurfaceColor(isDark = isDark, elevated = true),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -201,6 +248,7 @@ fun StudioResultsSection(
                             shape = RoundedCornerShape(999.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(999.dp))
                                 .clickable(enabled = !isTranslating, onClick = onOpenLanguageSwitch)
                                 .testTag("instant_language_switch_pill")
@@ -230,14 +278,72 @@ fun StudioResultsSection(
                                 )
                             }
                         }
+
+                        // Compact 1-tap Global Sound / Mute (Band) toggle + Speed cycle pill
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (ttsMuted) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(
+                                0.75.dp,
+                                if (ttsMuted) MaterialTheme.colorScheme.error.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { SkripzoTtsManager.toggleMute(onToast) }
+                                .testTag("results_global_mute_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (ttsMuted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp,
+                                    contentDescription = if (ttsMuted) "Sound Muted (Band)" else "Mute Sound (Band)",
+                                    tint = if (ttsMuted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = if (ttsMuted) "Muted" else "Sound",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (ttsMuted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable {
+                                    val next = SkripzoTtsManager.cycleSpeechRate()
+                                    onToast("Voice speed: ${next}x")
+                                }
+                                .testTag("results_tts_speed_pill")
+                        ) {
+                            Text(
+                                text = "${ttsSpeechRate}x",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                            )
+                        }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         IconButton(
                             onClick = onEditSetup,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .testTag("results_edit_inputs_button")
+                            modifier = Modifier.testTag("results_edit_inputs_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Tune,
@@ -248,9 +354,7 @@ fun StudioResultsSection(
                         }
                         IconButton(
                             onClick = onNewProject,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .testTag("results_new_project_button")
+                            modifier = Modifier.testTag("results_new_project_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Add,
@@ -269,6 +373,10 @@ fun StudioResultsSection(
                 ) {
                     OutlinedButton(
                         onClick = {
+                            if (result.scanIqResult?.canDirectCopyExport == false) {
+                                onOpenScanIqPopup()
+                                return@OutlinedButton
+                            }
                             val fullPack = buildString {
                                 if (result.titles.isNotEmpty()) {
                                     appendLine("TITLES:")
@@ -288,6 +396,11 @@ fun StudioResultsSection(
                                 if (result.keywords.isNotEmpty()) {
                                     appendLine("KEYWORDS:")
                                     appendLine(result.keywords.joinToString(", "))
+                                    appendLine()
+                                }
+                                result.communityPoll?.let { poll ->
+                                    appendLine("COMMUNITY POLL:")
+                                    appendLine(poll.toFormattedCopyText())
                                 }
                             }.trim()
                             onCopy("Full SEO Pack", fullPack)
@@ -296,7 +409,7 @@ fun StudioResultsSection(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp)
+                            .height(48.dp)
                             .testTag("copy_full_seo_pack_button")
                     ) {
                         Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -309,7 +422,7 @@ fun StudioResultsSection(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp)
+                            .height(48.dp)
                             .testTag("save_to_projects_button")
                     ) {
                         Icon(Icons.Outlined.BookmarkAdd, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -319,7 +432,89 @@ fun StudioResultsSection(
                 }
             }
         }
-        HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(0.75.dp)
+                .background(minesafSpecularTopHighlight(isDark))
+        )
+
+        // YouTube Policy & Monetization Guardrail Alert Strip
+        if (result.policyAlerts.isNotEmpty()) {
+            val (dangerBg, dangerFg) = com.example.ui.theme.skripzoDangerColors(isDark)
+            val dangerRim = com.example.ui.theme.skripzoDangerBorder(isDark)
+            Surface(
+                color = dangerBg,
+                border = BorderStroke(1.dp, dangerRim),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("results_policy_guardrail_banner")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "⚠️ Policy Guardrail:",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = dangerFg
+                    )
+                    result.policyAlerts.forEach { alert ->
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { activePolicyAlertPopup = alert }
+                        ) {
+                            Text(
+                                text = "⚠️ ${alert.detectedToken}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Blocked from output • Tap tag for safe alternatives",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = dangerFg
+                    )
+                }
+            }
+        }
+
+        activePolicyAlertPopup?.let { alert ->
+            YouTubePolicyViolationPopupDialog(
+                alert = alert,
+                onReplaceWithAlternative = null,
+                onDismiss = { activePolicyAlertPopup = null }
+            )
+        }
+
+        activeScanIqPopup?.let { scanResult ->
+            ScanIqVerificationPopupDialog(
+                verificationResult = scanResult,
+                onAction = onScanIqAction,
+                onDismiss = onDismissScanIqPopup
+            )
+        }
+
+        Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+            RankIqContextSummaryBar(
+                result = result,
+                onOpenTrendsUrl = onOpenTrendsUrl,
+                onOpenScanIqPopup = onOpenScanIqPopup,
+                onResetStyleMemory = onResetStyleMemory,
+                onExportBundleJson = onExportBundleJson
+            )
+        }
 
         // 2. Crisp Google / YouTube Underline Output Tabs
         MinesafUnderlineTabBar(
@@ -345,15 +540,13 @@ fun StudioResultsSection(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         MinesafSectionHeader(
-                            title = "Titles (${result.titles.size})",
-                            subtitle = "Primary topic upfront • Tap copy or edit",
+                            title = "SEO Title (${result.titles.size})",
+                            subtitle = "Best Recommended Title + {title} #keyword paired format",
                             icon = Icons.Outlined.Title,
                             trailing = {
                                 IconButton(
                                     onClick = onRegenerateTitles,
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .testTag("regen_titles_button")
+                                    modifier = Modifier.testTag("regen_titles_button")
                                 ) {
                                     Icon(Icons.Outlined.Refresh, contentDescription = "Regenerate Titles")
                                 }
@@ -373,15 +566,19 @@ fun StudioResultsSection(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 result.titles.forEachIndexed { idx, title ->
+                                    val isBestRec = idx == result.bestRecommendedTitleIndex
                                     val isFav = result.favoriteTitleIndex == idx
+                                    val pairedForm = result.pairedTitlesWithHashtag.getOrNull(idx) ?: title
+                                    val scoreDetail = result.titleScores.firstOrNull { it.title == title }
+                                        ?: result.titleScores.getOrNull(idx)
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
-                                        color = if (isFav) {
+                                        color = if (isFav || isBestRec) {
                                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                                         } else {
                                             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
                                         },
-                                        border = if (isFav) {
+                                        border = if (isFav || isBestRec) {
                                             BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                                         } else null,
                                         modifier = Modifier.fillMaxWidth()
@@ -390,10 +587,47 @@ fun StudioResultsSection(
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                             verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
+                                            if (isBestRec || scoreDetail != null) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    if (isBestRec) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        ) {
+                                                            Text(
+                                                                text = "★ Best Recommended Title",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                    if (scoreDetail != null) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            color = MaterialTheme.colorScheme.secondaryContainer
+                                                        ) {
+                                                            val slotLabel = scoreDetail.slot.replace('_', ' ')
+                                                                .replaceFirstChar { it.uppercase() }
+                                                            Text(
+                                                                text = "$slotLabel • ${(scoreDetail.score * 100).toInt()}%",
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
                                             Text(
                                                 text = title,
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.Medium,
+                                                fontWeight = if (isBestRec) FontWeight.Bold else FontWeight.Medium,
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                             Row(
@@ -402,12 +636,25 @@ fun StudioResultsSection(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
-                                                    text = "${title.length} chars",
+                                                    text = "${title.length} chars • {title} #keyword ready",
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = if (title.length > 70) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
+                                                    color = if (title.length > 85) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
                                                 )
-                                                Row {
-                                                    IconButton(onClick = { onFavoriteTitle(idx) }, modifier = Modifier.size(36.dp)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    TtsListenIconButton(
+                                                        utteranceKey = "seo_title_$idx",
+                                                        text = title,
+                                                        languageLabel = result.outputLanguage,
+                                                        isPublicSeoField = true,
+                                                        selfVerified = isSelfVerifiedScanIq,
+                                                        onBlockedByScanIq = { verdict ->
+                                                            onToast(verdict.message)
+                                                            onOpenScanIqPopup()
+                                                        },
+                                                        onStatusMessage = onToast,
+                                                        contentDescription = "Listen to Title"
+                                                    )
+                                                    IconButton(onClick = { onFavoriteTitle(idx) }) {
                                                         Icon(
                                                             if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
                                                             contentDescription = "Favorite Title",
@@ -419,12 +666,19 @@ fun StudioResultsSection(
                                                         onClick = {
                                                             editingTitleIndex = idx
                                                             editingTitleDraft = title
-                                                        },
-                                                        modifier = Modifier.size(36.dp)
+                                                        }
                                                     ) {
                                                         Icon(Icons.Outlined.Edit, contentDescription = "Edit Title", modifier = Modifier.size(17.dp))
                                                     }
-                                                    IconButton(onClick = { onCopy("Title", title) }, modifier = Modifier.size(36.dp)) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            onTrackPreferenceAction(
+                                                                if (idx in editedTitleIndices) PreferenceAction.EDIT_COPY_TITLE
+                                                                else PreferenceAction.COPY_TITLE
+                                                            )
+                                                            onCopy("Title", pairedForm)
+                                                        }
+                                                    ) {
                                                         Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy Title", modifier = Modifier.size(17.dp))
                                                     }
                                                 }
@@ -432,6 +686,22 @@ fun StudioResultsSection(
                                         }
                                     }
                                 }
+
+                                HookAndCutExtrasSection(
+                                    hookIqHooks = result.hookIqOpeningHooks,
+                                    cutIqBeats = result.cutIqShortsBeats,
+                                    onCopy = onCopy
+                                )
+
+                                AgencyPackAnglesCard(
+                                    unlocked = result.agencyPackUnlocked,
+                                    angles = result.agencyPackAngles,
+                                    agencyBundle = result.agencyPackBundle,
+                                    onCopy = onCopy,
+                                    onUnlockViaAd = onUnlockAgencyPackAd,
+                                    onOpenPlans = onOpenPlans,
+                                    onExportBundleJson = onExportBundleJson
+                                )
                             }
                         }
                     }
@@ -444,29 +714,42 @@ fun StudioResultsSection(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         MinesafSectionHeader(
-                            title = "Description",
-                            subtitle = "Summary hook, takeaways & topic alignment",
+                            title = "SEO Description",
+                            subtitle = "5-Part Branded & Search-Optimized (No keyword stuffing)",
                             icon = Icons.Outlined.TextFields,
                             trailing = {
-                                Row {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TtsListenIconButton(
+                                        utteranceKey = "seo_description",
+                                        text = result.description,
+                                        languageLabel = result.outputLanguage,
+                                        isPublicSeoField = true,
+                                        selfVerified = isSelfVerifiedScanIq,
+                                        onBlockedByScanIq = { verdict ->
+                                            onToast(verdict.message)
+                                            onOpenScanIqPopup()
+                                        },
+                                        onStatusMessage = onToast,
+                                        contentDescription = "Listen to Description"
+                                    )
                                     IconButton(
                                         onClick = {
                                             editingDescDraft = result.description
                                             editingDescriptionDialog = true
-                                        },
-                                        modifier = Modifier.size(38.dp)
+                                        }
                                     ) {
                                         Icon(Icons.Outlined.Edit, contentDescription = "Edit Description", modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
-                                        onClick = { onCopy("Description", result.description) },
-                                        modifier = Modifier.size(38.dp)
+                                        onClick = {
+                                            onTrackPreferenceAction(PreferenceAction.COPY_DESC)
+                                            onCopy("Description", result.description)
+                                        }
                                     ) {
                                         Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy Description", modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
-                                        onClick = onRegenerateDescription,
-                                        modifier = Modifier.size(38.dp)
+                                        onClick = onRegenerateDescription
                                     ) {
                                         Icon(Icons.Outlined.Refresh, contentDescription = "Regenerate Description", modifier = Modifier.size(18.dp))
                                     }
@@ -507,15 +790,28 @@ fun StudioResultsSection(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         MinesafSectionHeader(
-                            title = "Hashtags (${result.hashtags.size})",
-                            subtitle = "Tap any tag to copy",
+                            title = "SEO Hashtags (${result.hashtags.size})",
+                            subtitle = "Broad, niche & topic-specific (3–5 #)",
                             icon = Icons.Outlined.Tag,
                             trailing = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TtsListenIconButton(
+                                        utteranceKey = "seo_hashtags",
+                                        text = result.hashtags.joinToString(", "),
+                                        languageLabel = result.outputLanguage,
+                                        isPublicSeoField = true,
+                                        selfVerified = isSelfVerifiedScanIq,
+                                        onBlockedByScanIq = { verdict ->
+                                            onToast(verdict.message)
+                                            onOpenScanIqPopup()
+                                        },
+                                        onStatusMessage = onToast,
+                                        contentDescription = "Listen to Hashtags"
+                                    )
                                     TextButton(onClick = { onCopy("Hashtags", result.hashtags.joinToString(" ")) }) {
                                         Text("Copy All")
                                     }
-                                    IconButton(onClick = onRegenerateHashtags, modifier = Modifier.size(38.dp)) {
+                                    IconButton(onClick = onRegenerateHashtags) {
                                         Icon(Icons.Outlined.Refresh, contentDescription = "Regenerate Hashtags", modifier = Modifier.size(18.dp))
                                     }
                                 }
@@ -557,7 +853,349 @@ fun StudioResultsSection(
                     }
                 }
 
+                EditTarget.POLL -> {
+                    val poll = result.communityPoll
+                    val isScanSafeForExport = result.scanIqResult?.canDirectCopyExport != false
+                    MinesafCard(
+                        contentPadding = 12.dp,
+                        contentSpacing = 10.dp,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        MinesafSectionHeader(
+                            title = "Community Poll",
+                            subtitle = if (poll == null) {
+                                "Script-grounded audience poll (2–4 choices + Other)"
+                            } else {
+                                val modeLabel = if (poll.pollType == "yes_no") "Yes / No Poll" else "${poll.options.size}-Option Poll"
+                                "$modeLabel • ${poll.language}"
+                            },
+                            icon = Icons.Outlined.Analytics,
+                            trailing = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (poll != null) {
+                                        TtsListenIconButton(
+                                            utteranceKey = "seo_community_poll",
+                                            text = poll.toFormattedCopyText(),
+                                            languageLabel = poll.language,
+                                            isPublicSeoField = true,
+                                            selfVerified = isSelfVerifiedScanIq,
+                                            onBlockedByScanIq = { verdict ->
+                                                onToast(verdict.message)
+                                                onOpenScanIqPopup()
+                                            },
+                                            onStatusMessage = onToast,
+                                            contentDescription = "Listen to Community Poll"
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                editingPollQuestion = poll.question
+                                                editingPollOptionsText = poll.options.joinToString("\n")
+                                                editingPollIncludeOther = poll.includeOtherReplySlot
+                                                editingPollDialog = true
+                                            },
+                                            modifier = Modifier.testTag("edit_community_poll_button")
+                                        ) {
+                                            Icon(Icons.Outlined.Edit, contentDescription = "Edit Community Poll", modifier = Modifier.size(18.dp))
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                if (!isScanSafeForExport) {
+                                                    onOpenScanIqPopup()
+                                                } else {
+                                                    onCopy("Community Poll", poll.toFormattedCopyText())
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("header_copy_poll_button")
+                                        ) {
+                                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy Community Poll", modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { onRegeneratePoll(null) },
+                                        modifier = Modifier.testTag("regen_community_poll_button")
+                                    ) {
+                                        Icon(Icons.Outlined.Refresh, contentDescription = "Regenerate Community Poll", modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        )
+
+                        if (poll == null) {
+                            EmptyResultSectionBanner(
+                                label = "Community Poll was not included in this pack yet.",
+                                buttonLabel = "Generate Community Poll",
+                                onAction = { onRegeneratePoll(null) }
+                            )
+                        } else {
+                            // ScanIQ pre-export check pill
+                            val isDarkTheme = LocalMinesafDarkTheme.current
+                            val (okBg, okFg) = com.example.ui.theme.skripzoSuccessColors(isDarkTheme)
+                            val okRim = com.example.ui.theme.skripzoSuccessBorder(isDarkTheme)
+                            val (errBg, errFg) = com.example.ui.theme.skripzoDangerColors(isDarkTheme)
+                            val errRim = com.example.ui.theme.skripzoDangerBorder(isDarkTheme)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isScanSafeForExport) okBg else errBg,
+                                border = BorderStroke(
+                                    0.75.dp,
+                                    if (isScanSafeForExport) okRim else errRim
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onOpenScanIqPopup() }
+                                    .testTag("poll_scaniq_check_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isScanSafeForExport) Icons.Outlined.Verified else Icons.Outlined.Shield,
+                                        contentDescription = "ScanIQ Poll Check",
+                                        tint = if (isScanSafeForExport) okFg else errFg,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = if (isScanSafeForExport) {
+                                            "ScanIQ Pre-Export Check Passed • Ready to copy & post"
+                                        } else {
+                                            "ScanIQ Pre-Export Review Needed • Tap to verify before copying"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isScanSafeForExport) okFg else errFg,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+
+                            // Quick format controls: Choice (2-4) | Yes / No | + Other Slot
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val isChoice = poll.pollType != "yes_no"
+                                val isYesNo = poll.pollType == "yes_no"
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isChoice) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isChoice) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { onRegeneratePoll(false) }
+                                        .testTag("poll_mode_choice_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
+                                        Text(
+                                            text = if (isChoice) "✓ Choice (2–4)" else "Choice (2–4)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (isChoice) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isChoice) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isYesNo) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isYesNo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                    ),
+                                    modifier = Modifier
+                                        .weight(0.88f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { onRegeneratePoll(true) }
+                                        .testTag("poll_mode_yesno_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
+                                        Text(
+                                            text = if (isYesNo) "✓ Yes / No" else "Yes / No",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (isYesNo) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isYesNo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (poll.includeOtherReplySlot) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (poll.includeOtherReplySlot) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline
+                                    ),
+                                    modifier = Modifier
+                                        .weight(0.95f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            onUpdatePoll(poll.copy(includeOtherReplySlot = !poll.includeOtherReplySlot))
+                                        }
+                                        .testTag("poll_toggle_other_slot")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
+                                        Text(
+                                            text = if (poll.includeOtherReplySlot) "✓ Other Slot" else "+ Other Slot",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (poll.includeOtherReplySlot) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (poll.includeOtherReplySlot) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "Poll Question",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = poll.question,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.testTag("community_poll_question_text")
+                                        )
+                                    }
+                                }
+
+                                poll.options.forEachIndexed { idx, opt ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                if (!isScanSafeForExport) onOpenScanIqPopup()
+                                                else onCopy("Poll Option ${idx + 1}", opt)
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                            ) {
+                                                Text(
+                                                    text = "${idx + 1}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = opt,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (poll.includeOtherReplySlot) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Check,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = poll.otherReplySlotLabel,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Button(
+                                onClick = {
+                                    if (!isScanSafeForExport) {
+                                        onOpenScanIqPopup()
+                                    } else {
+                                        onCopy("Community Poll", poll.toFormattedCopyText())
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("copy_community_poll_button")
+                            ) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (isScanSafeForExport) "Copy Community Poll" else "Review ScanIQ Before Copy",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
                 EditTarget.KEYWORDS,
+                EditTarget.COMMENT,
                 EditTarget.SCRIPT -> {
                     val usedChars = remember(result.keywords) { result.keywords.joinToString(", ").length }
                     MinesafCard(
@@ -566,17 +1204,30 @@ fun StudioResultsSection(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         MinesafSectionHeader(
-                            title = "Keywords / Tags",
-                            subtitle = "$usedChars / 500 chars used • Deduplicated",
+                            title = "SEO Keywords (${result.keywords.size})",
+                            subtitle = "$usedChars / 500 chars • ${result.estimateLabel}",
                             icon = Icons.Outlined.Tag,
                             iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                             iconTint = MaterialTheme.colorScheme.secondary,
                             trailing = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TtsListenIconButton(
+                                        utteranceKey = "seo_keywords",
+                                        text = result.keywords.joinToString(", "),
+                                        languageLabel = result.outputLanguage,
+                                        isPublicSeoField = true,
+                                        selfVerified = isSelfVerifiedScanIq,
+                                        onBlockedByScanIq = { verdict ->
+                                            onToast(verdict.message)
+                                            onOpenScanIqPopup()
+                                        },
+                                        onStatusMessage = onToast,
+                                        contentDescription = "Listen to Keywords"
+                                    )
                                     TextButton(onClick = { onCopy("Keywords", result.keywords.joinToString(", ")) }) {
                                         Text("Copy All")
                                     }
-                                    IconButton(onClick = onRegenerateKeywords, modifier = Modifier.size(38.dp)) {
+                                    IconButton(onClick = onRegenerateKeywords) {
                                         Icon(Icons.Outlined.Refresh, contentDescription = "Regenerate Keywords", modifier = Modifier.size(18.dp))
                                     }
                                 }
@@ -599,29 +1250,65 @@ fun StudioResultsSection(
                                 onAction = onRegenerateKeywords
                             )
                         } else {
-                            FlowRow(
+                            Column(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .verticalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                result.keywords.forEach { kw ->
-                                    InputChip(
-                                        selected = false,
-                                        onClick = { onCopy("Keyword", kw) },
-                                        label = { Text(text = kw, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                        trailingIcon = {
-                                            Icon(
-                                                Icons.Outlined.Close,
-                                                contentDescription = "Remove $kw",
-                                                modifier = Modifier
-                                                    .size(16.dp)
-                                                    .clickable { onRemoveKeyword(kw) }
+                                if (result.keywordCategoryGroups.isNotEmpty()) {
+                                    result.keywordCategoryGroups.forEach { group ->
+                                        Text(
+                                            text = group.categoryTitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            group.items.forEach { kw ->
+                                                InputChip(
+                                                    selected = false,
+                                                    onClick = { onCopy("Keyword", kw) },
+                                                    label = { Text(text = kw, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                    trailingIcon = {
+                                                        Icon(
+                                                            Icons.Outlined.Close,
+                                                            contentDescription = "Remove $kw",
+                                                            modifier = Modifier
+                                                                .size(16.dp)
+                                                                .clickable { onRemoveKeyword(kw) }
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        result.keywords.forEach { kw ->
+                                            InputChip(
+                                                selected = false,
+                                                onClick = { onCopy("Keyword", kw) },
+                                                label = { Text(text = kw, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                trailingIcon = {
+                                                    Icon(
+                                                        Icons.Outlined.Close,
+                                                        contentDescription = "Remove $kw",
+                                                        modifier = Modifier
+                                                            .size(16.dp)
+                                                            .clickable { onRemoveKeyword(kw) }
+                                                    )
+                                                }
                                             )
                                         }
-                                    )
+                                    }
                                 }
                             }
                         }
@@ -710,6 +1397,81 @@ fun StudioResultsSection(
             }
         )
     }
+
+    if (editingPollDialog) {
+        val activePoll = result.communityPoll
+        if (activePoll != null) {
+            AlertDialog(
+                onDismissRequest = { editingPollDialog = false },
+                title = { Text("Edit Community Poll") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = editingPollQuestion,
+                            onValueChange = { editingPollQuestion = it },
+                            label = { Text("Poll Question") },
+                            minLines = 2,
+                            maxLines = 4,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = editingPollOptionsText,
+                            onValueChange = { editingPollOptionsText = it },
+                            label = { Text("Options (1 per line, 2–4)") },
+                            minLines = 3,
+                            maxLines = 5,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Include \"Other / Reply below\" slot",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = editingPollIncludeOther,
+                                onCheckedChange = { editingPollIncludeOther = it }
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        val parsedOpts = editingPollOptionsText
+                            .lines()
+                            .map { it.trim() }
+                            .filter { it.isNotBlank() }
+                            .take(4)
+                        val safeOpts = if (parsedOpts.size >= 2) parsedOpts else activePoll.options
+                        val safeQuestion = editingPollQuestion.trim().ifBlank { activePoll.question }
+                        val inferredType = if (safeOpts.size == 2 && safeOpts.any { it.startsWith("Yes", ignoreCase = true) || it.startsWith("Haan", ignoreCase = true) }) {
+                            "yes_no"
+                        } else {
+                            "choice"
+                        }
+                        onUpdatePoll(
+                            activePoll.copy(
+                                question = safeQuestion,
+                                options = safeOpts,
+                                pollType = inferredType,
+                                includeOtherReplySlot = editingPollIncludeOther
+                            )
+                        )
+                        editingPollDialog = false
+                    }) { Text("Save") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editingPollDialog = false }) { Text("Cancel") }
+                }
+            )
+        }
+    }
 }
 
 @Composable
@@ -735,7 +1497,7 @@ private fun EmptyResultSectionBanner(
             OutlinedButton(
                 onClick = onAction,
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.height(42.dp)
+                modifier = Modifier.height(48.dp)
             ) {
                 Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -754,7 +1516,8 @@ fun RefineWithAiFloatingDock(
     activeScope: EditTarget,
     onOpenSheet: () -> Unit
 ) {
-    val dockShape = RoundedCornerShape(14.dp)
+    val isDark = LocalMinesafDarkTheme.current
+    val dockShape = RoundedCornerShape(16.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -763,12 +1526,20 @@ fun RefineWithAiFloatingDock(
     ) {
         Surface(
             shape = dockShape,
-            color = Color(0xFF0F172A),
-            border = BorderStroke(1.dp, Color(0x40E11D48)),
+            color = if (isDark) Color(0xFF131C2E) else Color(0xFF0F172A),
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.55f else 0.40f)
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .shadow(6.dp, dockShape, ambientColor = Color(0x280F172A), spotColor = Color(0x280F172A))
+                .shadow(
+                    elevation = if (isDark) 4.dp else 6.dp,
+                    shape = dockShape,
+                    ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                )
                 .clip(dockShape)
                 .clickable(onClick = onOpenSheet)
                 .testTag("chat_expand_toggle")
@@ -787,7 +1558,7 @@ fun RefineWithAiFloatingDock(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(26.dp)
+                            .size(28.dp)
                             .clip(CircleShape)
                             .background(minesafBrandGradient()),
                         contentAlignment = Alignment.Center
@@ -796,7 +1567,7 @@ fun RefineWithAiFloatingDock(
                             imageVector = Icons.Outlined.AutoAwesome,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                     Text(
@@ -814,14 +1585,16 @@ fun RefineWithAiFloatingDock(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Surface(
-                        color = Color(0x33E11D48),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
                         shape = RoundedCornerShape(999.dp)
                     ) {
                         Text(
                             text = activeScope.shortLabel,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFFFDA4AF),
+                            color = MaterialTheme.colorScheme.primaryContainer.let {
+                                if (isDark) Color(0xFF5EEAD4) else Color.White
+                            },
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
@@ -830,7 +1603,7 @@ fun RefineWithAiFloatingDock(
                     Icon(
                         imageVector = Icons.Outlined.ExpandLess,
                         contentDescription = "Open Refine with AI Drawer",
-                        tint = Color.White.copy(alpha = 0.85f),
+                        tint = Color.White.copy(alpha = 0.88f),
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -859,14 +1632,14 @@ fun RefineWithAiBottomSheet(
     val isDark = LocalMinesafDarkTheme.current
 
     val quickActions = remember(studio.chatTarget) {
-        if (studio.chatTarget == EditTarget.SCRIPT) {
-            listOf("Check Hook Strength", "Recheck Keywords", "Fix Pacing", "Policy Safe Check")
-        } else {
-            listOf("Shorter & Punchier", "Keyword First", "Add Curiosity", "Check CTR Score")
+        when (studio.chatTarget) {
+            EditTarget.SCRIPT -> listOf("Check Hook Strength", "Recheck Keywords", "Fix Pacing", "Policy Safe Check")
+            EditTarget.POLL -> listOf("Yes / No Poll", "3–4 Choice Options", "Shorter Question", "Toggle Other Slot")
+            else -> listOf("Shorter & Punchier", "Keyword First", "Add Curiosity", "Check CTR Score")
         }
     }
 
-    val threadBg = if (isDark) Color(0xFF131520) else Color(0xFFF8FAFC)
+    val threadBg = if (isDark) Color(0xFF0B0F17) else Color(0xFFF8FAFC)
     val dynamicPlaceholder = if (studio.chatTarget == EditTarget.SCRIPT) {
         "Ask about your script..."
     } else {
@@ -879,23 +1652,17 @@ fun RefineWithAiBottomSheet(
         }
     }
 
-    ModalBottomSheet(
+    com.example.ui.components.SkripzoFloatingModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = { BottomSheetDefaults.DragHandle() }
+        sheetState = sheetState
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(horizontal = 14.dp)
-                .padding(bottom = 14.dp),
+                .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Header: "Minesaf AI Chat" + Green "On-Device" Badge + Close (✕) Button
+            // Header: "SKRIPZO Chat" + Green "On-Device" Badge + Close (✕) Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -921,23 +1688,24 @@ fun RefineWithAiBottomSheet(
                         )
                     }
                     Text(
-                        text = "Minesaf AI Chat",
+                        text = "SKRIPZO Chat",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val (badgeBg, badgeFg) = com.example.ui.theme.skripzoSuccessColors(isDark)
                     Surface(
-                        color = if (isDark) Color(0x3316A34A) else Color(0xFFDCFCE7),
-                        border = BorderStroke(0.75.dp, Color(0x5515803D)),
+                        color = badgeBg,
+                        border = BorderStroke(0.75.dp, com.example.ui.theme.skripzoSuccessBorder(isDark)),
                         shape = RoundedCornerShape(999.dp)
                     ) {
                         Text(
                             text = "On-Device",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (isDark) Color(0xFF86EFAC) else Color(0xFF15803D),
+                            color = badgeFg,
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -959,7 +1727,7 @@ fun RefineWithAiBottomSheet(
                 }
             }
 
-            // Target Scope Bar with 5 tabs: Title | Desc | Tags | Keys | Script
+            // Target Scope Bar with 6 tabs: Title | Desc | # Tags | Keys | Poll | Script
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -969,7 +1737,7 @@ fun RefineWithAiBottomSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     EditTarget.entries.forEach { target ->
                         val selected = studio.chatTarget == target
@@ -978,7 +1746,8 @@ fun RefineWithAiBottomSheet(
                             color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 40.dp)
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(9.dp))
                                 .clickable { onSelectTarget(target) }
                                 .testTag("chat_target_${target.name.lowercase()}")
@@ -989,9 +1758,9 @@ fun RefineWithAiBottomSheet(
                             ) {
                                 Text(
                                     text = target.shortLabel,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     softWrap = false,
                                     textAlign = TextAlign.Center
@@ -1002,7 +1771,7 @@ fun RefineWithAiBottomSheet(
                 }
             }
 
-            // Chat Thread Container (#F8FAFC in Light Mode)
+            // Chat Thread Container
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = threadBg,
@@ -1043,7 +1812,7 @@ fun RefineWithAiBottomSheet(
                                 border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 44.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable(enabled = !studio.isChatProcessing) { onQuickChipClick(chip) }
                                     .testTag("chat_quick_${chip.lowercase().replace(" ", "_").replace("&", "and")}")
@@ -1070,7 +1839,7 @@ fun RefineWithAiBottomSheet(
                 }
             }
 
-            // Bottom Pill-Shaped Input Bar + Circular Rose Send Button
+            // Bottom Pill-Shaped Input Bar + Circular Accent Send Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1101,7 +1870,7 @@ fun RefineWithAiBottomSheet(
                         .clip(CircleShape)
                         .background(
                             if (canSend) {
-                                Brush.linearGradient(listOf(Color(0xFFE11D48), Color(0xFFBE123C)))
+                                minesafBrandGradient()
                             } else {
                                 Brush.linearGradient(
                                     listOf(
@@ -1125,12 +1894,18 @@ fun RefineWithAiBottomSheet(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Send,
                             contentDescription = "Send AI Prompt",
-                            tint = if (canSend) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
+            com.example.ui.components.SkripzoBrandingMicroFooter(
+                text = com.example.ui.components.SKRIPZO_FOOTER_AI_DISCLAIMER,
+                topSpacing = 16.dp,
+                bottomPadding = 16.dp,
+                tag = "legacy_refine_ai_disclaimer_footer"
+            )
         }
     }
 }
@@ -1160,20 +1935,22 @@ private fun ChatDrawerMessageRow(
                     Text(
                         text = "You • ${message.target.shortLabel}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.82f)
+                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.82f)
                     )
                     Text(
                         text = message.text,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White
+                        color = MaterialTheme.colorScheme.onPrimary
                     )
                 }
             }
         } else {
             val hasPreview = message.previewBody.isNotBlank() || message.proposedItems.isNotEmpty()
+            val (okBg, okFg) = com.example.ui.theme.skripzoSuccessColors(isDark)
+            val okRim = com.example.ui.theme.skripzoSuccessBorder(isDark)
             Surface(
                 shape = RoundedCornerShape(topStart = 4.dp, topEnd = 14.dp, bottomStart = 14.dp, bottomEnd = 14.dp),
-                color = if (isDark) Color(0xFF1D2030) else Color.White,
+                color = if (isDark) Color.White.copy(alpha = 0.06f) else Color.White,
                 border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.fillMaxWidth(0.94f)
             ) {
@@ -1187,7 +1964,7 @@ private fun ChatDrawerMessageRow(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Minesaf AI • ${message.target.shortLabel}",
+                            text = "SKRIPZO • ${message.target.shortLabel}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
@@ -1197,7 +1974,7 @@ private fun ChatDrawerMessageRow(
                                 text = "✓ Applied",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF15803D)
+                                color = okFg
                             )
                         }
                     }
@@ -1209,12 +1986,10 @@ private fun ChatDrawerMessageRow(
                     )
 
                     if (hasPreview) {
-                        val previewCardBg = if (isDark) Color(0xFF16241F) else Color(0xFFF0FDF4)
-                        val previewBorder = if (isDark) Color(0x4522C55E) else Color(0x5516A34A)
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = previewCardBg,
-                            border = BorderStroke(0.85.dp, previewBorder),
+                            color = okBg,
+                            border = BorderStroke(0.85.dp, okRim),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -1226,7 +2001,7 @@ private fun ChatDrawerMessageRow(
                                         text = message.previewHeadline,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isDark) Color(0xFF86EFAC) else Color(0xFF166534)
+                                        color = okFg
                                     )
                                 }
                                 if (message.previewBody.isNotBlank()) {
@@ -1244,16 +2019,16 @@ private fun ChatDrawerMessageRow(
                                         onClick = onApply,
                                         enabled = !message.applied && message.proposedItems.isNotEmpty() && !isProcessing,
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color(0xFF16A34A),
-                                            contentColor = Color.White,
-                                            disabledContainerColor = Color(0xFF16A34A).copy(alpha = 0.45f),
-                                            disabledContentColor = Color.White
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                                            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.40f),
+                                            disabledContentColor = MaterialTheme.colorScheme.onPrimary
                                         ),
                                         shape = RoundedCornerShape(9.dp),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                         modifier = Modifier
                                             .weight(0.92f)
-                                            .height(42.dp)
+                                            .height(48.dp)
                                             .testTag("chat_apply_button_${message.id}")
                                     ) {
                                         Text(
@@ -1272,7 +2047,7 @@ private fun ChatDrawerMessageRow(
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                                         modifier = Modifier
                                             .weight(1.08f)
-                                            .height(42.dp)
+                                            .height(48.dp)
                                             .testTag("chat_retry_button_${message.id}")
                                     ) {
                                         Text(

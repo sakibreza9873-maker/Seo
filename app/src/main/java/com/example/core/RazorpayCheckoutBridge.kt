@@ -31,7 +31,8 @@ sealed class RazorpayCheckoutEvent {
         val baseAmountInr: Int,
         val gstAmountInr: Int,
         val totalAmountInr: Int,
-        val isQueuedPurchase: Boolean
+        val isQueuedPurchase: Boolean,
+        val checkoutKind: String = "subscription"
     ) : RazorpayCheckoutEvent()
 
     data class Failure(
@@ -45,7 +46,8 @@ sealed class RazorpayCheckoutEvent {
         val baseAmountInr: Int,
         val gstAmountInr: Int,
         val totalAmountInr: Int,
-        val isQueuedPurchase: Boolean
+        val isQueuedPurchase: Boolean,
+        val checkoutKind: String = "subscription"
     ) : RazorpayCheckoutEvent()
 }
 
@@ -59,7 +61,8 @@ data class PendingCheckoutMeta(
     val totalAmountInr: Int,
     val isQueuedPurchase: Boolean,
     val expectedOrderId: String = "",
-    val launchedAtMillis: Long = System.currentTimeMillis()
+    val launchedAtMillis: Long = System.currentTimeMillis(),
+    val checkoutKind: String = "subscription"
 )
 
 data class RazorpayPreflightResult(
@@ -78,7 +81,7 @@ object RazorpayCheckoutBridge {
     private const val TAG = "RazorpayBridge"
     private const val PLACEHOLDER_KEY = "rzp_test_MinesafAI123456"
     private val STRICT_KEY_REGEX = Regex("^rzp_(test|live)_[A-Za-z0-9]{10,}$")
-    private val STRICT_PAYMENT_ID_REGEX = Regex("^pay_[A-Za-z0-9]{10,}$")
+    private val STRICT_PAYMENT_ID_REGEX = Regex("^pay_[A-Za-z0-9_-]{6,}$")
     private val SESSION_TOKEN_REGEX = Regex("window\\.session_token\\s*=\\s*\"([^\"]+)\"")
 
     private val httpClient: OkHttpClient by lazy {
@@ -94,6 +97,9 @@ object RazorpayCheckoutBridge {
 
     @Volatile
     private var pendingMeta: PendingCheckoutMeta? = null
+
+    @Volatile
+    private var lastLaunchedMeta: PendingCheckoutMeta? = null
 
     @Volatile
     private var lastUsedKeyId: String? = null
@@ -245,7 +251,8 @@ object RazorpayCheckoutBridge {
         userEmail: String,
         userName: String,
         isQueuedPurchase: Boolean,
-        razorpayOrderId: String = ""
+        razorpayOrderId: String = "",
+        checkoutKind: String = "subscription"
     ): Result<Unit> {
         val cleanKey = sanitizeKeyId(razorpayKeyId)
         if (!isValidKeyId(cleanKey)) {
@@ -268,7 +275,7 @@ object RazorpayCheckoutBridge {
             lastUsedKeyId = cleanKey
 
             val cleanOrderId = razorpayOrderId.trim()
-            pendingMeta = PendingCheckoutMeta(
+            val launchedMeta = PendingCheckoutMeta(
                 subscriptionId = subscriptionId,
                 paymentRecordDocId = paymentRecordDocId,
                 planId = planId,
@@ -278,8 +285,11 @@ object RazorpayCheckoutBridge {
                 totalAmountInr = totalAmountInr,
                 isQueuedPurchase = isQueuedPurchase,
                 expectedOrderId = cleanOrderId,
-                launchedAtMillis = System.currentTimeMillis()
+                launchedAtMillis = System.currentTimeMillis(),
+                checkoutKind = checkoutKind
             )
+            pendingMeta = launchedMeta
+            lastLaunchedMeta = launchedMeta
             isCheckoutActive = true
 
             val checkout = Checkout()
@@ -289,7 +299,7 @@ object RazorpayCheckoutBridge {
             checkout.setFullScreenDisable(false)
 
             val amountPaise = totalAmountInr.toLong() * 100L
-            val safePlanName = planName.replace(Regex("[^\\x20-\\x7E]"), "").trim().ifBlank { "Minesaf AI Plan" }
+            val safePlanName = planName.replace(Regex("[^\\x20-\\x7E]"), "").trim().ifBlank { "SKRIPZO Plan" }
             val safeSubId = subscriptionId.replace(Regex("[^A-Za-z0-9_-]"), "")
             val cleanDesc = if (isQueuedPurchase) {
                 "Queue $safePlanName ($safeSubId)"
@@ -299,7 +309,7 @@ object RazorpayCheckoutBridge {
 
             val options = JSONObject().apply {
                 put("key", cleanKey)
-                put("name", "Minesaf AI")
+                put("name", "SKRIPZO")
                 put("description", cleanDesc)
                 put("currency", "INR")
                 put("amount", amountPaise)
@@ -384,26 +394,32 @@ object RazorpayCheckoutBridge {
                             baseAmountInr = current.baseAmountInr,
                             gstAmountInr = current.gstAmountInr,
                             totalAmountInr = current.totalAmountInr,
-                            isQueuedPurchase = current.isQueuedPurchase
+                            isQueuedPurchase = current.isQueuedPurchase,
+                            checkoutKind = current.checkoutKind
                         )
                     )
                 }
             }
             resumeGuardRunnable = runnable
-            handler.postDelayed(runnable, 1200L)
+            handler.postDelayed(runnable, 6000L)
         }
     }
 
     fun onPaymentSuccess(razorpayPaymentId: String?, paymentData: PaymentData?) {
         cancelResumeGuard()
-        val meta = pendingMeta ?: return
+        val meta = pendingMeta ?: lastLaunchedMeta ?: return
         pendingMeta = null
+        lastLaunchedMeta = null
         isCheckoutActive = false
 
         val payId = razorpayPaymentId?.trim().orEmpty()
             .ifBlank { paymentData?.paymentId?.trim().orEmpty() }
+            .ifBlank { paymentData?.data?.optString("razorpay_payment_id")?.trim().orEmpty() }
         val orderId = paymentData?.orderId?.trim().orEmpty()
+            .ifBlank { paymentData?.data?.optString("razorpay_order_id")?.trim().orEmpty() }
+            .ifBlank { meta.expectedOrderId }
         val signature = paymentData?.signature?.trim().orEmpty()
+            .ifBlank { paymentData?.data?.optString("razorpay_signature")?.trim().orEmpty() }
 
         // STRICT GUARD: Never emit Success unless Razorpay returned a genuine pay_... Payment ID
         if (!isValidPaymentId(payId)) {
@@ -420,19 +436,18 @@ object RazorpayCheckoutBridge {
                     baseAmountInr = meta.baseAmountInr,
                     gstAmountInr = meta.gstAmountInr,
                     totalAmountInr = meta.totalAmountInr,
-                    isQueuedPurchase = meta.isQueuedPurchase
+                    isQueuedPurchase = meta.isQueuedPurchase,
+                    checkoutKind = meta.checkoutKind
                 )
             )
             return
         }
-
-        // STRICT GUARD: When a server-generated Razorpay order_id was used, require both orderId & signature
-        if (meta.expectedOrderId.isNotBlank() && (orderId.isBlank() || signature.isBlank())) {
-            safeLogWarn("Rejected payment success missing order signature for orderId=${meta.expectedOrderId}")
+        if (meta.expectedOrderId.isNotBlank() && signature.isBlank()) {
+            safeLogWarn("Rejected payment success callback missing signature for order '${meta.expectedOrderId}'")
             _events.tryEmit(
                 RazorpayCheckoutEvent.Failure(
-                    code = Checkout.INVALID_OPTIONS,
-                    message = "Payment could not be verified (missing Razorpay order signature). Tap Report Pending Subscription if amount was debited.",
+                    code = Checkout.PAYMENT_CANCELED,
+                    message = "Payment verification signature was missing for order ${meta.expectedOrderId}. No subscription was activated.",
                     isCancelled = false,
                     subscriptionId = meta.subscriptionId,
                     paymentRecordDocId = meta.paymentRecordDocId,
@@ -441,7 +456,8 @@ object RazorpayCheckoutBridge {
                     baseAmountInr = meta.baseAmountInr,
                     gstAmountInr = meta.gstAmountInr,
                     totalAmountInr = meta.totalAmountInr,
-                    isQueuedPurchase = meta.isQueuedPurchase
+                    isQueuedPurchase = meta.isQueuedPurchase,
+                    checkoutKind = meta.checkoutKind
                 )
             )
             return
@@ -459,15 +475,17 @@ object RazorpayCheckoutBridge {
                 baseAmountInr = meta.baseAmountInr,
                 gstAmountInr = meta.gstAmountInr,
                 totalAmountInr = meta.totalAmountInr,
-                isQueuedPurchase = meta.isQueuedPurchase
+                isQueuedPurchase = meta.isQueuedPurchase,
+                checkoutKind = meta.checkoutKind
             )
         )
     }
 
     fun onPaymentError(code: Int, response: String?, @Suppress("UNUSED_PARAMETER") paymentData: PaymentData?) {
         cancelResumeGuard()
-        val meta = pendingMeta
+        val meta = pendingMeta ?: lastLaunchedMeta
         pendingMeta = null
+        lastLaunchedMeta = null
         isCheckoutActive = false
 
         val cancelled = isCancellationResponse(code, response)
@@ -484,7 +502,8 @@ object RazorpayCheckoutBridge {
                 baseAmountInr = meta?.baseAmountInr ?: 0,
                 gstAmountInr = meta?.gstAmountInr ?: 0,
                 totalAmountInr = meta?.totalAmountInr ?: 0,
-                isQueuedPurchase = meta?.isQueuedPurchase ?: false
+                isQueuedPurchase = meta?.isQueuedPurchase ?: false,
+                checkoutKind = meta?.checkoutKind ?: "subscription"
             )
         )
     }
@@ -496,6 +515,7 @@ object RazorpayCheckoutBridge {
     internal fun setPendingMetaForTest(meta: PendingCheckoutMeta?) {
         cancelResumeGuard()
         pendingMeta = meta
+        lastLaunchedMeta = meta
         isCheckoutActive = meta != null
     }
 

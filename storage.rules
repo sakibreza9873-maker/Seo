@@ -1,0 +1,26 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isVerifiedAdminEmail() {
+      return request.auth != null &&
+             request.auth.token.email_verified == true &&
+             (
+               request.auth.token.email == 'meetfreeblog@gmail.com' ||
+               request.auth.token.email == 'sakibreza9873@gmail.com'
+             );
+    }
+
+    // Remote Festival Theme Engine: public read for cached WebP download, admin-only image writes
+    match /app_theme/{fileName} {
+      allow read: if true;
+      allow write: if isVerifiedAdminEmail()
+                   && request.resource.size < 5 * 1024 * 1024
+                   && request.resource.contentType.matches('image/(webp|png|jpeg)');
+    }
+
+    // Default deny everything else
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

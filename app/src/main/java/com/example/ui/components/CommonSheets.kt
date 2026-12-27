@@ -5,20 +5,29 @@ import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -28,9 +37,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,7 +76,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.example.R
@@ -95,10 +111,11 @@ fun PromoPopupDialog(
 ) {
     val context = LocalContext.current
     Dialog(onDismissRequest = onDismiss) {
+        val isDark = com.example.ui.theme.LocalMinesafDarkTheme.current
         Card(
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = com.example.ui.theme.minesafGlassSheetColor(isDark)),
+            border = BorderStroke(1.dp, com.example.ui.theme.minesafGlassBorderBrush(isDark = isDark, highlighted = true)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -122,13 +139,24 @@ fun PromoPopupDialog(
                         onClick = onDismiss,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xAA0F172A))
+                            .padding(4.dp)
+                            .size(48.dp)
                             .testTag("promo_close_button")
                     ) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Close Promo", tint = Color.White)
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xB80B0F17)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Outlined.Close,
+                                contentDescription = "Close Promo",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
                 Column(
@@ -188,26 +216,20 @@ fun LegalAndSupportBottomSheet(
         LegalSupportTab.FAQ -> cmsConfig.faq
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
-    ) {
+    SkripzoFloatingModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
+                .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Legal & Global Support",
+                text = "Help, Legal & Customer Care",
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "minesaf.in • ${supportConfig.supportEmail.ifBlank { "support@minesaf.in" }}",
+                text = "SKRIPZO • A minesaf.in Studio • ${supportConfig.supportEmail.ifBlank { "support@minesaf.in" }}",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -288,6 +310,12 @@ fun LegalAndSupportBottomSheet(
                     Text("Close")
                 }
             }
+            SkripzoBrandingMicroFooter(
+                text = SKRIPZO_FOOTER_BRANDING,
+                topSpacing = 16.dp,
+                bottomPadding = 16.dp,
+                tag = "legal_support_micro_footer"
+            )
         }
     }
 }
@@ -305,17 +333,11 @@ fun EditProfileBottomSheet(
     var uniqueUserId by remember(profile) { mutableStateOf(profile.uniqueUserId) }
     var youtubeHandle by remember(profile) { mutableStateOf(profile.youtubeHandle) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
-    ) {
+    SkripzoFloatingModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
+                .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
@@ -397,6 +419,12 @@ fun EditProfileBottomSheet(
                 },
                 modifier = Modifier.testTag("save_profile_changes_button")
             )
+            SkripzoBrandingMicroFooter(
+                text = SKRIPZO_FOOTER_BRANDING,
+                topSpacing = 16.dp,
+                bottomPadding = 16.dp,
+                tag = "edit_profile_micro_footer"
+            )
         }
     }
 }
@@ -408,7 +436,8 @@ fun LanguagePickerBottomSheet(
     selectedLanguage: String,
     includeAutoDetect: Boolean,
     onSelect: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    subtitle: String? = null
 ) {
     var query by remember { mutableStateOf("") }
     val baseList = remember(includeAutoDetect) {
@@ -417,64 +446,185 @@ fun LanguagePickerBottomSheet(
     val filtered = remember(query, baseList) {
         if (query.isBlank()) baseList else baseList.filter { it.contains(query, ignoreCase = true) }
     }
+    val resolvedSubtitle = subtitle ?: if (includeAutoDetect) {
+        "Detect or choose script language"
+    } else {
+        "Language for titles, tags & SEO pack"
+    }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
-    ) {
+    SkripzoFloatingModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp)
+                .padding(horizontal = 18.dp)
         ) {
-            Text(text = title, style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Search language...") },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(10.dp))
+            // Header row: globe icon badge | title + subtitle | circular close (X)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(Color(0xFFEAF7F1))
+                        .border(1.dp, Color(0xFFCCE4DA), RoundedCornerShape(13.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    com.example.ui.studio.SeoGlobeIcon(
+                        color = SkripzoNeuTokens.EmeraldActive,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = SkripzoNeuTokens.InkPrimary
+                    )
+                    Text(
+                        text = resolvedSubtitle,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                        color = SkripzoNeuTokens.InkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(38.dp)
+                        .skripzoNeuShadow(cornerRadius = 19.dp, darkBlurPx = 10f, darkOffsetYPx = 3f, darkAlpha = 0.30f)
+                        .clip(CircleShape)
+                        .background(com.example.ui.components.SkripzoNeuTokens.CardSurface)
+                        .border(1.dp, Color(0xFFDCEAE4), CircleShape)
+                        .clickable(role = Role.Button, onClick = onDismiss)
+                        .semantics { contentDescription = "Close $title" }
+                        .testTag("language_sheet_close_btn"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = null,
+                        tint = SkripzoNeuTokens.InkSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // Recessed "Search language..." input
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(com.example.ui.components.SkripzoNeuTokens.Canvas)
+                    .border(1.dp, Color(0xFFCDE0D8), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = null,
+                    tint = SkripzoNeuTokens.InkMuted,
+                    modifier = Modifier.size(19.dp)
+                )
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "Search language...",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                            color = SkripzoNeuTokens.InkMuted
+                        )
+                    }
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            color = SkripzoNeuTokens.InkPrimary,
+                            fontSize = 14.sp
+                        ),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(SkripzoNeuTokens.EmeraldActive),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("language_sheet_search_input")
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .heightIn(max = 360.dp)
             ) {
                 items(filtered) { lang ->
+                    val isSelected = lang == selectedLanguage
+                    val displayLabel = if (lang == "Auto-Detect") "Auto-Detect (Recommended)" else lang
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSelected) Color(0xFFE6F6EE) else Color.Transparent)
+                            .clickable(role = Role.RadioButton) {
                                 onSelect(lang)
                                 onDismiss()
                             }
-                            .padding(horizontal = 12.dp, vertical = 14.dp),
+                            .padding(horizontal = 14.dp, vertical = 14.dp)
+                            .testTag("language_option_${lang.lowercase().replace(" ", "_")}"),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = lang,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (lang == selectedLanguage) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            text = displayLabel,
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = 15.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                            ),
+                            color = if (isSelected) SkripzoNeuTokens.EmeraldActive else SkripzoNeuTokens.InkPrimary
                         )
-                        if (lang == selectedLanguage) {
-                            Icon(
-                                Icons.Outlined.CheckCircle,
-                                contentDescription = "Selected",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                        if (isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .size(21.dp)
+                                    .clip(CircleShape)
+                                    .background(SkripzoNeuTokens.EmeraldActive),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = "Selected",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
+            SkripzoBrandingMicroFooter(
+                text = SKRIPZO_FOOTER_BRANDING,
+                topSpacing = 16.dp,
+                bottomPadding = 16.dp,
+                includeTopDivider = true,
+                tag = "language_picker_micro_footer"
+            )
         }
     }
 }
@@ -487,8 +637,10 @@ fun CmsReaderDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val isDark = com.example.ui.theme.LocalMinesafDarkTheme.current
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = com.example.ui.theme.minesafGlassSheetColor(isDark),
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(
@@ -530,17 +682,11 @@ fun NotificationsBottomSheet(
 ) {
     val context = LocalContext.current
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
-    ) {
+    SkripzoFloatingModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
+                .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -673,6 +819,12 @@ fun NotificationsBottomSheet(
                     }
                 }
             }
+            SkripzoBrandingMicroFooter(
+                text = SKRIPZO_FOOTER_BRANDING,
+                topSpacing = 16.dp,
+                bottomPadding = 16.dp,
+                tag = "notifications_micro_footer"
+            )
         }
     }
 }
@@ -684,7 +836,18 @@ fun PendingSubscriptionReportDialog(
     isSubmitting: Boolean,
     defaultSubscriptionId: String = "",
     defaultPaymentReference: String = "",
-    onSubmit: (plan: SubscriptionPlanConfig, amountPaidInr: Int, paymentReference: String, issueNote: String, subscriptionId: String) -> Unit,
+    defaultPaymentStatus: String = "pending",
+    submittedReport: com.example.data.model.PendingSubscriptionReport? = null,
+    submitErrorMessage: String? = null,
+    onSubmit: (
+        plan: SubscriptionPlanConfig,
+        amountPaidInr: Int,
+        paymentReference: String,
+        whatsappNumber: String,
+        issueNote: String,
+        subscriptionId: String,
+        paymentStatus: String
+    ) -> Unit,
     onDismiss: () -> Unit
 ) {
     val availablePlans = remember(plans) { plans.ifEmpty { com.example.data.model.defaultSubscriptionPlans(gstPercent) } }
@@ -692,23 +855,185 @@ fun PendingSubscriptionReportDialog(
     var amountPaidText by remember(selectedPlan, gstPercent) {
         mutableStateOf(selectedPlan.totalWithGstInr(gstPercent).toString())
     }
+    var paymentStatus by remember(defaultPaymentStatus) {
+        mutableStateOf(if (defaultPaymentStatus.equals("failed", ignoreCase = true)) "failed" else "pending")
+    }
     var subscriptionIdInput by remember(defaultSubscriptionId) { mutableStateOf(defaultSubscriptionId) }
     var paymentRef by remember(defaultPaymentReference) { mutableStateOf(defaultPaymentReference) }
+    var whatsappNumber by remember { mutableStateOf("") }
     var issueNote by remember { mutableStateOf("") }
+    var attemptedSubmit by remember { mutableStateOf(false) }
+
+    val whatsappErrorReason = remember(whatsappNumber) {
+        com.example.data.model.validateReportWhatsappNumber(whatsappNumber)
+    }
+    val isWhatsappValid = whatsappErrorReason == null
+    val showWhatsappError = (attemptedSubmit || whatsappNumber.isNotBlank()) && !isWhatsappValid
+
+    fun triggerSubmit() {
+        attemptedSubmit = true
+        if (!isWhatsappValid) return
+        val amt = amountPaidText.toIntOrNull()?.takeIf { it > 0 } ?: selectedPlan.totalWithGstInr(gstPercent)
+        val statusLabel = if (paymentStatus == "failed") "Failed" else "Pending"
+        val normalizedWhatsapp = com.example.data.model.normalizeReportWhatsappNumber(whatsappNumber)
+        val cleanNote = issueNote.trim().ifBlank {
+            "$statusLabel subscription payment reported by user (WhatsApp: $normalizedWhatsapp)."
+        }
+        onSubmit(
+            selectedPlan,
+            amt,
+            paymentRef.trim(),
+            normalizedWhatsapp,
+            cleanNote,
+            subscriptionIdInput.trim(),
+            paymentStatus
+        )
+    }
+
+    if (submittedReport != null) {
+        val reportRefCode = remember(submittedReport.id) {
+            "#${submittedReport.id.take(10).uppercase()}"
+        }
+        val paymentStatusLabel = if (submittedReport.paymentStatus.equals("failed", ignoreCase = true)) {
+            "Failed Payment"
+        } else {
+            "Pending Payment"
+        }
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                    Text(
+                        text = "Report Submitted",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .testTag("pending_report_submitted_confirmation_card"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Your subscription payment report has been saved and sent to the Admin Panel. Our team will verify your payment and reach out on WhatsApp.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Reference: $reportRefCode • Status: Pending Admin Review",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = "Payment Status: $paymentStatusLabel",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = "Plan & Amount: ${submittedReport.planName} • ${DeviceUtils.formatInr(submittedReport.amountPaidInr)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = "WhatsApp Contact: ${submittedReport.whatsappNumber}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            if (submittedReport.paymentReference.isNotBlank() && submittedReport.paymentReference != "Not provided") {
+                                Text(
+                                    text = "UTR / Payment Ref: ${submittedReport.paymentReference}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                            if (submittedReport.subscriptionId.isNotBlank()) {
+                                Text(
+                                    text = "Subscription ID: ${submittedReport.subscriptionId}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("pending_report_done_button")
+                ) {
+                    Text("Done")
+                }
+            }
+        )
+        return
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Report Pending Subscription", style = MaterialTheme.typography.titleLarge) },
+        title = { Text("Report Failed / Pending Subscription", style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Select the plan you paid for and enter your Subscription ID or Razorpay Payment ID / UPI UTR reference so Admin can verify and activate or queue it.",
+                    text = "Select whether your payment is Pending or Failed, choose your plan, and enter your WhatsApp Number (mandatory) so Admin can verify and activate your subscription.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                // Payment Status Selector (Pending / Failed)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Payment Status:",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    FilterChip(
+                        selected = paymentStatus == "pending",
+                        onClick = { paymentStatus = "pending" },
+                        label = { Text("Pending") },
+                        modifier = Modifier.testTag("pending_report_status_pending")
+                    )
+                    FilterChip(
+                        selected = paymentStatus == "failed",
+                        onClick = { paymentStatus = "failed" },
+                        label = { Text("Failed") },
+                        modifier = Modifier.testTag("pending_report_status_failed")
+                    )
+                }
+
+                // Plan Selector
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -733,6 +1058,44 @@ fun PendingSubscriptionReportDialog(
                         )
                     }
                 }
+
+                OutlinedTextField(
+                    value = whatsappNumber,
+                    onValueChange = { input ->
+                        if (input.length <= 20 && input.all { it.isDigit() || it == '+' || it == ' ' || it == '-' || it == '(' || it == ')' }) {
+                            whatsappNumber = input
+                        }
+                    },
+                    label = { Text("WhatsApp Number * (Required)") },
+                    placeholder = { Text("+91 98765 43210") },
+                    singleLine = true,
+                    isError = showWhatsappError,
+                    supportingText = {
+                        Text(
+                            text = when {
+                                isWhatsappValid ->
+                                    "✓ Valid WhatsApp number (${com.example.data.model.normalizeReportWhatsappNumber(whatsappNumber)})"
+                                showWhatsappError ->
+                                    whatsappErrorReason ?: "Enter a valid 10–15 digit WhatsApp number."
+                                else ->
+                                    "Mandatory: Enter your 10–15 digit WhatsApp number so Admin can contact you."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = when {
+                                isWhatsappValid -> MaterialTheme.colorScheme.primary
+                                showWhatsappError -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.testTag("pending_report_whatsapp_validation_text")
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pending_report_whatsapp_input")
+                )
+
                 OutlinedTextField(
                     value = amountPaidText,
                     onValueChange = { if (it.all(Char::isDigit) && it.length <= 6) amountPaidText = it },
@@ -744,33 +1107,36 @@ fun PendingSubscriptionReportDialog(
                         .fillMaxWidth()
                         .testTag("pending_report_amount_input")
                 )
-                OutlinedTextField(
-                    value = subscriptionIdInput,
-                    onValueChange = { subscriptionIdInput = it.trim().take(48) },
-                    label = { Text("Subscription ID (Optional)") },
-                    placeholder = { Text("MSUB-YYYYMMDD-XXXXXX") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("pending_report_sub_id_input")
-                )
+
                 OutlinedTextField(
                     value = paymentRef,
                     onValueChange = { paymentRef = it.trim().take(80) },
-                    label = { Text("Razorpay Payment ID / UPI Ref *") },
-                    placeholder = { Text("pay_... or 12-digit UTR") },
+                    label = { Text("UTR / Razorpay Payment ID (Optional)") },
+                    placeholder = { Text("pay_... or 12-digit UPI UTR if available") },
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("pending_report_ref_input")
                 )
+
+                OutlinedTextField(
+                    value = subscriptionIdInput,
+                    onValueChange = { subscriptionIdInput = it.trim().take(48) },
+                    label = { Text("Subscription ID (Optional)") },
+                    placeholder = { Text("Optional reference") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pending_report_sub_id_input")
+                )
+
                 OutlinedTextField(
                     value = issueNote,
                     onValueChange = { issueNote = it.take(300) },
-                    label = { Text("Details (Optional)") },
-                    placeholder = { Text("Payment succeeded in UPI app but plan is still pending...") },
+                    label = { Text("Issue Note (Optional)") },
+                    placeholder = { Text("Amount debited via UPI / payment failed after approval...") },
                     minLines = 2,
                     maxLines = 4,
                     shape = RoundedCornerShape(10.dp),
@@ -778,18 +1144,56 @@ fun PendingSubscriptionReportDialog(
                         .fillMaxWidth()
                         .testTag("pending_report_note_input")
                 )
+
+                if (!submitErrorMessage.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pending_report_submit_error_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ReportProblem,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = submitErrorMessage,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedButton(
+                                onClick = { triggerSubmit() },
+                                enabled = !isSubmitting,
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .testTag("pending_report_retry_button")
+                            ) {
+                                Text("Retry", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = {
-                    val amt = amountPaidText.toIntOrNull() ?: selectedPlan.totalWithGstInr(gstPercent)
-                    onSubmit(selectedPlan, amt, paymentRef, issueNote, subscriptionIdInput)
-                },
-                enabled = !isSubmitting && paymentRef.trim().length >= 4,
+                onClick = { triggerSubmit() },
+                enabled = !isSubmitting,
                 modifier = Modifier.testTag("submit_pending_report_button")
             ) {
-                Text(if (isSubmitting) "Sending..." else "Send to Admin")
+                Text(if (isSubmitting) "Submitting..." else "Submit Report")
             }
         },
         dismissButton = {

@@ -109,6 +109,27 @@ object DeviceUtils {
         return digest.joinToString("") { "%02x".format(it) }
     }
 
+    const val GENESIS_LEDGER_HASH = "GENESIS_MINESAF_V1"
+
+    /**
+     * Computes deterministic SHA-256 hash for an append-only chained wallet/referral ledger entry.
+     * Any client-side or database tampering with `deltaInr`, `balanceAfterInr`, `seqNumber`, or `refId`
+     * breaks the hash chain and triggers a server-side security flag.
+     */
+    fun computeWalletLedgerHash(
+        prevTxHash: String,
+        userId: String,
+        seqNumber: Long,
+        txType: String,
+        deltaInr: Long,
+        balanceAfterInr: Long,
+        refId: String
+    ): String {
+        val prev = prevTxHash.trim().ifBlank { GENESIS_LEDGER_HASH }
+        val canonical = "$prev|$userId|$seqNumber|$txType|$deltaInr|$balanceAfterInr|${refId.trim()}"
+        return sha256Hex(canonical)
+    }
+
     fun normalizeAccessId(raw: String): String {
         return raw.trim()
             .uppercase(Locale.US)

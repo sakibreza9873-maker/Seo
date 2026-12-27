@@ -1,16 +1,17 @@
 package com.example.ui.auth
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.animation.AnimatedContent
+import android.widget.Toast
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -28,65 +30,217 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.AlternateEmail
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Cake
-import androidx.compose.material.icons.outlined.CardGiftcard
-import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.R
-import com.example.ui.components.MinesafCard
-import com.example.ui.components.MinesafGradientButton
-import com.example.ui.components.MinesafIconBadge
-import com.example.ui.components.minesafGlassTextFieldColors
+import com.example.ui.components.SkripzoIconMark
 import com.example.ui.theme.LocalMinesafDarkTheme
-import com.example.ui.theme.minesafBrandGradient
-import com.example.ui.theme.minesafGlassBorderBrush
-import com.example.ui.theme.minesafSubtleHeaderGradient
+import com.example.ui.theme.rememberSkripzoReducedMotion
 import com.example.viewmodel.AuthGateState
 import com.example.viewmodel.AuthViewModel
 
-private enum class AuthSegment(val label: String) {
-    CREATE_ACCOUNT("Create Account"),
-    LOGIN("Login")
+// Exact "Mint Breeze • Light" Soft Neumorphism palette locked to Reference Image 1
+private val NeuCanvas = Color(0xFFF3FBF8)
+private val NeuCanvasGlowCenter = Color(0xFFFFFFFF)
+private val NeuCanvasCornerTint = Color(0xFFE4F6EF)
+private val NeuCardSurface = Color(0xFFFAFEFC)
+private val NeuRaisedSurface = Color(0xFFF9FDFB)
+private val NeuPillSurface = Color(0xFFEDF7F3)
+private val NeuShadowDark = Color(0xFFB3CCC3)
+private val NeuShadowSoft = Color(0xFFCDE1DA)
+private val NeuHighlightLight = Color(0xFFFFFFFF)
+private val NeuInkPrimary = Color(0xFF0F241D)
+private val NeuInkSecondary = Color(0xFF4D665D)
+private val NeuInkMuted = Color(0xFF6B8078)
+private val NeuMintLink = Color(0xFF0F9D6E)
+private val NeuErrorBg = Color(0xFFFEECEC)
+private val NeuErrorInk = Color(0xFFDC2626)
+
+/**
+ * Draws dual Soft Neumorphic extruded shadows (top-left white highlight + bottom-right cool-mint shadow).
+ */
+private fun Modifier.softNeumorphicShadow(
+    cornerRadius: Dp,
+    elevationScale: Float = 1f,
+    darkBlurPx: Float = 38f,
+    darkOffsetYPx: Float = 14f,
+    darkOffsetXPx: Float = 8f,
+    darkAlpha: Float = 0.55f,
+    lightBlurPx: Float = 26f,
+    lightOffsetPx: Float = 8f,
+    lightAlpha: Float = 0.95f
+): Modifier = drawBehind {
+    val radiusPx = cornerRadius.toPx()
+    val scale = elevationScale.coerceIn(0f, 1.2f)
+    drawIntoCanvas { canvas ->
+        // Soft pure-white top-left highlight shadow
+        val lightPaint = Paint().apply {
+            isAntiAlias = true
+            asFrameworkPaint().apply {
+                color = android.graphics.Color.TRANSPARENT
+                setShadowLayer(
+                    (lightBlurPx * scale).coerceAtLeast(1f),
+                    -lightOffsetPx * scale,
+                    -lightOffsetPx * scale,
+                    NeuHighlightLight.copy(alpha = lightAlpha * scale).toArgb()
+                )
+            }
+        }
+        canvas.drawRoundRect(
+            0f,
+            0f,
+            size.width,
+            size.height,
+            radiusPx,
+            radiusPx,
+            lightPaint
+        )
+
+        // Cool-mint soft bottom-right ambient shadow
+        val darkPaint = Paint().apply {
+            isAntiAlias = true
+            asFrameworkPaint().apply {
+                color = android.graphics.Color.TRANSPARENT
+                setShadowLayer(
+                    (darkBlurPx * scale).coerceAtLeast(1f),
+                    darkOffsetXPx * scale,
+                    darkOffsetYPx * scale,
+                    NeuShadowDark.copy(alpha = darkAlpha * scale).toArgb()
+                )
+            }
+        }
+        canvas.drawRoundRect(
+            0f,
+            0f,
+            size.width,
+            size.height,
+            radiusPx,
+            radiusPx,
+            darkPaint
+        )
+    }
+}
+
+/**
+ * Crisp multicolor Google 'G' vector mark drawn on Compose Canvas (no external asset dependency).
+ */
+@Composable
+private fun GoogleGLogo(
+    modifier: Modifier = Modifier
+) {
+    Canvas(
+        modifier = modifier.semantics {
+            contentDescription = "Google"
+            role = Role.Image
+        }
+    ) {
+        val w = size.width
+        val h = size.height
+        val stroke = w * 0.21f
+        val inset = stroke * 0.52f
+        val arcTopLeft = Offset(inset, inset)
+        val arcSize = Size(w - inset * 2f, h - inset * 2f)
+
+        // Blue right-bottom curve
+        drawArc(
+            color = Color(0xFF4285F4),
+            startAngle = -14f,
+            sweepAngle = 59f,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Butt)
+        )
+        // Green bottom curve
+        drawArc(
+            color = Color(0xFF34A853),
+            startAngle = 44f,
+            sweepAngle = 92f,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Butt)
+        )
+        // Yellow left curve
+        drawArc(
+            color = Color(0xFFFBBC05),
+            startAngle = 135f,
+            sweepAngle = 90f,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Butt)
+        )
+        // Red top curve
+        drawArc(
+            color = Color(0xFFEA4335),
+            startAngle = 224f,
+            sweepAngle = 96f,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Butt)
+        )
+        // Blue horizontal bar completing the 'G'
+        val barPath = Path().apply {
+            val cy = h * 0.50f
+            val half = stroke * 0.49f
+            moveTo(w * 0.51f, cy - half)
+            lineTo(w - inset * 0.15f, cy - half)
+            lineTo(w - inset * 0.15f, cy + half)
+            lineTo(w * 0.51f, cy + half)
+            close()
+        }
+        drawPath(path = barPath, color = Color(0xFF4285F4))
+    }
 }
 
 @Composable
@@ -95,689 +249,629 @@ fun AuthScreen(
     onSignOutRequested: () -> Unit
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val isAppDarkTheme = LocalMinesafDarkTheme.current
+    val reducedMotion = rememberSkripzoReducedMotion()
+
+    // Ensure crisp dark status/navigation bar icons on the Mint Breeze Light Welcome screen
+    if (!view.isInEditMode) {
+        DisposableEffect(view, isAppDarkTheme) {
+            val window = (view.context as? Activity)?.window
+            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+            controller?.isAppearanceLightStatusBars = true
+            controller?.isAppearanceLightNavigationBars = true
+            onDispose {
+                controller?.isAppearanceLightStatusBars = !isAppDarkTheme
+                controller?.isAppearanceLightNavigationBars = !isAppDarkTheme
+            }
+        }
+    }
 
     val gateState by authViewModel.gateState.collectAsStateWithLifecycle()
-    val formState by authViewModel.formState.collectAsStateWithLifecycle()
     val errorMessage by authViewModel.errorMessage.collectAsStateWithLifecycle()
     val infoMessage by authViewModel.infoMessage.collectAsStateWithLifecycle()
     val isSubmitting by authViewModel.isSubmitting.collectAsStateWithLifecycle()
 
     var isGoogleLoading by remember { mutableStateOf(false) }
-    var activeSegment by rememberSaveable { mutableStateOf(AuthSegment.CREATE_ACCOUNT) }
+    var showHelpSupportSheet by remember { mutableStateOf(false) }
 
-    val isDark = LocalMinesafDarkTheme.current
-    Box(
-        modifier = Modifier
+    val googleBtnInteraction = remember { MutableInteractionSource() }
+    val isGooglePressed by googleBtnInteraction.collectIsPressedAsState()
+    val googleBtnScale by animateFloatAsState(
+        targetValue = if (isGooglePressed && !isGoogleLoading && !isSubmitting) 0.975f else 1f,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 120),
+        label = "google_btn_press_scale"
+    )
+    val googleBtnElevation by animateFloatAsState(
+        targetValue = if (isGooglePressed && !isGoogleLoading && !isSubmitting) 0.30f else 1f,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 120),
+        label = "google_btn_press_shadow"
+    )
+
+    val festivalActive = com.example.ui.components.LocalGlobalFestivalThemeState.current.isFestivalActive
+    val authRootModifier = if (festivalActive) {
+        Modifier
             .fillMaxSize()
             .background(Color.Transparent)
-            .imePadding(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        // Subtle Luminous Glass Top Wash bleeding edge-to-edge behind status bar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(230.dp)
-                .background(minesafSubtleHeaderGradient(isDark))
-        )
+            .imePadding()
+    } else {
+        Modifier
+            .fillMaxSize()
+            .background(NeuCanvas)
+            .drawBehind {
+                // Subtle ambient radial glow matching reference Soft Neumorphism canvas
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(NeuCanvasGlowCenter.copy(alpha = 0.72f), NeuCanvas, NeuCanvasCornerTint.copy(alpha = 0.52f)),
+                        center = Offset(size.width * 0.5f, size.height * 0.24f),
+                        radius = size.maxDimension * 0.78f
+                    )
+                )
+            }
+            .imePadding()
+    }
 
-                Column(
+    Box(
+        modifier = authRootModifier,
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Spacer(Modifier.height(16.dp))
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Centered SKRIPZO logo inside raised white Soft Neumorphic outer frame
+                Box(
                     modifier = Modifier
-                        .widthIn(max = 560.dp)
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .size(116.dp)
+                        .softNeumorphicShadow(
+                            cornerRadius = 32.dp,
+                            darkBlurPx = 42f,
+                            darkOffsetXPx = 6f,
+                            darkOffsetYPx = 14f,
+                            darkAlpha = 0.52f,
+                            lightBlurPx = 28f,
+                            lightOffsetPx = 9f,
+                            lightAlpha = 0.98f
+                        )
+                        .clip(RoundedCornerShape(32.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(Color(0xFFFFFFFF), Color(0xFFF3FAF7))
+                            )
+                        )
+                        .padding(14.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    // Frameless floating glass brand lockup
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = Color.White,
-                        shadowElevation = if (isDark) 4.dp else 6.dp,
-                        modifier = Modifier.size(84.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawBehind {
+                                drawIntoCanvas { canvas ->
+                                    val p = Paint().apply {
+                                        isAntiAlias = true
+                                        asFrameworkPaint().apply {
+                                            color = android.graphics.Color.TRANSPARENT
+                                            setShadowLayer(
+                                                18f,
+                                                0f,
+                                                8f,
+                                                Color(0x400A211B).toArgb()
+                                            )
+                                        }
+                                    }
+                                    canvas.drawRoundRect(
+                                        2f,
+                                        2f,
+                                        size.width - 2f,
+                                        size.height - 2f,
+                                        20.dp.toPx(),
+                                        20.dp.toPx(),
+                                        p
+                                    )
+                                }
+                            }
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_minesaf_logo_1795108928408),
-                            contentDescription = "Minesaf AI Official Logo",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(6.dp)
+                        SkripzoIconMark(
+                            modifier = Modifier.fillMaxSize(),
+                            showSquircleBase = true,
+                            contentDescription = "SKRIPZO Logo"
                         )
                     }
+                }
 
-                    Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(22.dp))
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                Text(
+                    text = "SKRIPZO",
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontSize = 36.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = NeuInkPrimary,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                // Soft Neumorphic Pill Subtitle
+                Box(
+                    modifier = Modifier
+                        .softNeumorphicShadow(
+                            cornerRadius = 999.dp,
+                            darkBlurPx = 18f,
+                            darkOffsetXPx = 3f,
+                            darkOffsetYPx = 6f,
+                            darkAlpha = 0.50f,
+                            lightBlurPx = 14f,
+                            lightOffsetPx = 5f,
+                            lightAlpha = 0.96f
+                        )
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xFFF6FCFA), NeuPillSurface)
+                            )
+                        )
+                        .drawBehind {
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.85f),
+                                cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                                style = Stroke(width = 1.dp.toPx())
+                            )
+                        }
+                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "A minesaf.in Studio • Creator Studio",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.1.sp
+                        ),
+                        color = NeuInkPrimary.copy(alpha = 0.86f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(Modifier.height(36.dp))
+
+                if (!errorMessage.isNullOrBlank()) {
+                    Surface(
+                        color = NeuErrorBg,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, NeuErrorInk.copy(alpha = 0.22f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 14.dp)
                     ) {
                         Text(
-                            text = "Minesaf AI",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontWeight = FontWeight.ExtraBold
+                            text = errorMessage!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NeuErrorInk,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(999.dp)
-                        ) {
-                            Text(
-                                text = "minesaf.in",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
                     }
+                }
 
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Create Smarter. Rank Faster.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(Modifier.height(10.dp))
-
-                    // Lightweight borderless translucent creator value pill
+                if (!infoMessage.isNullOrBlank()) {
                     Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
-                        shape = RoundedCornerShape(999.dp)
+                        color = Color(0xFFE3F7F0),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, NeuMintLink.copy(alpha = 0.28f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 14.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Bolt,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "Local SEO Engine  •  12:00 AM Sync  •  Ad-Free Plans",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = infoMessage!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NeuInkPrimary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                        )
                     }
+                }
 
-                    Spacer(Modifier.height(16.dp))
-
-                    if (!errorMessage.isNullOrBlank()) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 12.dp)
-                        ) {
-                            Text(
-                                text = errorMessage!!,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
-                    }
-
-                    if (!infoMessage.isNullOrBlank()) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 12.dp)
-                        ) {
-                            Text(
-                                text = infoMessage!!,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
-                    }
-
-                    when (val state = gateState) {
-                        is AuthGateState.CheckingProfile -> {
+                when (val state = gateState) {
+                    is AuthGateState.CheckingProfile -> {
+                        NeuSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 32.dp),
+                                    .padding(vertical = 22.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 CircularProgressIndicator(
-                                    color = MaterialTheme.colorScheme.primary,
-                                    strokeWidth = 2.5.dp,
+                                    color = NeuMintLink,
+                                    strokeWidth = 2.6.dp,
                                     modifier = Modifier.size(30.dp)
                                 )
                                 Text(
-                                    text = "Opening Minesaf AI Studio...",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    text = "Opening SKRIPZO Studio...",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = NeuInkPrimary,
                                     textAlign = TextAlign.Center
                                 )
                             }
                         }
+                    }
 
-                        is AuthGateState.AccountBlocked -> {
-                            MinesafCard(
-                                borderColor = MaterialTheme.colorScheme.error,
-                                contentPadding = 20.dp
-                            ) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    MinesafIconBadge(
-                                        icon = Icons.Outlined.Shield,
-                                        contentDescription = "Account Suspended",
-                                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                                        iconTint = MaterialTheme.colorScheme.error,
-                                        size = 52.dp,
-                                        iconSize = 28.dp
-                                    )
-                                    Text(
-                                        text = "Account Restricted",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Access for ${state.email} has been paused by an administrator. Contact Minesaf AI Support for assistance.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    MinesafGradientButton(
-                                        text = "Visit Support Center",
-                                        leadingIcon = Icons.AutoMirrored.Outlined.OpenInNew,
-                                        onClick = {
-                                            runCatching {
-                                                context.startActivity(
-                                                    Intent(
-                                                        Intent.ACTION_VIEW,
-                                                        Uri.parse(state.supportConfig.supportUrl.ifBlank { "https://minesaf.in/support" })
-                                                    )
-                                                )
-                                            }
-                                        }
-                                    )
-                                    TextButton(onClick = onSignOutRequested) {
-                                        Text("Sign Out")
-                                    }
-                                }
-                            }
-                        }
-
-                        is AuthGateState.Unauthenticated,
-                        is AuthGateState.NeedsProfileCompletion,
-                        is AuthGateState.Ready -> {
-                            val isFinishingSignedInProfile = state is AuthGateState.NeedsProfileCompletion
-                            val currentSegment = if (isFinishingSignedInProfile) AuthSegment.CREATE_ACCOUNT else activeSegment
-                            val glassInputColors = minesafGlassTextFieldColors()
-
-                            // Open Edge-to-Edge Luminous Glass Auth Flow (no heavy outer box)
+                    is AuthGateState.AccountBlocked -> {
+                        NeuSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                // Two-Way Segmented Switcher (hidden only when finishing signed-in profile)
-                                if (!isFinishingSignedInProfile) {
-                                    AuthSegmentedControl(
-                                        selected = currentSegment,
-                                        onSelect = {
-                                            activeSegment = it
-                                            authViewModel.clearMessages()
-                                        }
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(NeuErrorBg),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Shield,
+                                        contentDescription = "Account Suspended",
+                                        tint = NeuErrorInk,
+                                        modifier = Modifier.size(26.dp)
                                     )
                                 }
-
-                                AnimatedContent(
-                                    targetState = currentSegment,
-                                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
-                                    label = "auth_segment_content"
-                                ) { segment ->
-                                    when (segment) {
-                                        AuthSegment.CREATE_ACCOUNT -> {
-                                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                    Text(
-                                                        text = if (isFinishingSignedInProfile) {
-                                                            "Complete Your Creator Profile"
-                                                        } else {
-                                                            "Create Your Creator Account"
-                                                        },
-                                                        style = MaterialTheme.typography.headlineSmall,
-                                                        color = MaterialTheme.colorScheme.onSurface
-                                                    )
-                                                    Text(
-                                                        text = "On-device MSR Script-to-SEO engine — Title, Description, Keywords & Hashtags.",
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                                ) {
-                                                    OutlinedTextField(
-                                                        value = formState.firstName,
-                                                        onValueChange = { v -> authViewModel.updateForm { it.copy(firstName = v) } },
-                                                        label = {
-                                                            Text(
-                                                                text = "First Name",
-                                                                maxLines = 1,
-                                                                softWrap = false,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
-                                                        },
-                                                        singleLine = true,
-                                                        shape = RoundedCornerShape(14.dp),
-                                                        colors = glassInputColors,
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .testTag("first_name_input")
-                                                    )
-                                                    OutlinedTextField(
-                                                        value = formState.lastName,
-                                                        onValueChange = { v -> authViewModel.updateForm { it.copy(lastName = v) } },
-                                                        label = {
-                                                            Text(
-                                                                text = "Last Name",
-                                                                maxLines = 1,
-                                                                softWrap = false,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
-                                                        },
-                                                        singleLine = true,
-                                                        shape = RoundedCornerShape(14.dp),
-                                                        colors = glassInputColors,
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .testTag("last_name_input")
-                                                    )
-                                                }
-
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                                ) {
-                                                    OutlinedTextField(
-                                                        value = formState.ageText,
-                                                        onValueChange = { v ->
-                                                            if (v.all { it.isDigit() } && v.length <= 3) {
-                                                                authViewModel.updateForm { it.copy(ageText = v) }
-                                                            }
-                                                        },
-                                                        label = {
-                                                            Text(
-                                                                text = "Age",
-                                                                maxLines = 1,
-                                                                softWrap = false,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
-                                                        },
-                                                        leadingIcon = {
-                                                            Icon(Icons.Outlined.Cake, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                        },
-                                                        singleLine = true,
-                                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                                        shape = RoundedCornerShape(14.dp),
-                                                        colors = glassInputColors,
-                                                        modifier = Modifier
-                                                            .width(108.dp)
-                                                            .testTag("age_input")
-                                                    )
-                                                    OutlinedTextField(
-                                                        value = formState.uniqueUserId,
-                                                        onValueChange = { v -> authViewModel.updateForm { it.copy(uniqueUserId = v) } },
-                                                        label = {
-                                                            Text(
-                                                                text = "Unique User ID",
-                                                                maxLines = 1,
-                                                                softWrap = false,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
-                                                        },
-                                                        placeholder = { Text("@yourhandle", maxLines = 1) },
-                                                        leadingIcon = {
-                                                            Icon(Icons.Outlined.AlternateEmail, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                        },
-                                                        singleLine = true,
-                                                        shape = RoundedCornerShape(14.dp),
-                                                        colors = glassInputColors,
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .testTag("unique_user_id_input")
-                                                    )
-                                                }
-
-                                                Text(
-                                                    text = "Use your YouTube Channel Handle as your User ID if you want.",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                Text(
+                                    text = "Account Restricted",
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = NeuInkPrimary
+                                )
+                                Text(
+                                    text = "Access for ${state.email} has been paused by an administrator. Contact support@minesaf.in for assistance.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = NeuInkSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                                Surface(
+                                    color = NeuMintLink,
+                                    shape = RoundedCornerShape(14.dp),
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(
+                                                    Intent.ACTION_VIEW,
+                                                    Uri.parse(state.supportConfig.supportUrl.ifBlank { "https://minesaf.in/support" })
                                                 )
-
-                                                OutlinedTextField(
-                                                    value = formState.youtubeHandle,
-                                                    onValueChange = { v -> authViewModel.updateForm { it.copy(youtubeHandle = v) } },
-                                                    label = {
-                                                        Text(
-                                                            "YouTube Channel Handle (Optional)",
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    },
-                                                    placeholder = { Text("@MinesafCreator", maxLines = 1) },
-                                                    leadingIcon = {
-                                                        Icon(Icons.Outlined.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                    },
-                                                    singleLine = true,
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    colors = glassInputColors,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .testTag("youtube_handle_input")
-                                                )
-
-                                                OutlinedTextField(
-                                                    value = formState.referralCode,
-                                                    onValueChange = { v ->
-                                                        authViewModel.updateForm {
-                                                            it.copy(referralCode = v.lowercase().filter { c -> c.isLetterOrDigit() }.take(10))
-                                                        }
-                                                    },
-                                                    label = {
-                                                        Text(
-                                                            "Referral Code (Optional)",
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    },
-                                                    placeholder = { Text("Optional friend referral code", maxLines = 1) },
-                                                    leadingIcon = {
-                                                        Icon(Icons.Outlined.CardGiftcard, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                    },
-                                                    singleLine = true,
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    colors = glassInputColors,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .testTag("referral_code_input")
-                                                )
-
-                                                OutlinedTextField(
-                                                    value = formState.emailPreview,
-                                                    onValueChange = { v -> authViewModel.updateForm { it.copy(emailPreview = v) } },
-                                                    label = {
-                                                        Text(
-                                                            "Email Address",
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    },
-                                                    placeholder = { Text("Verified via Google Email picker", maxLines = 1) },
-                                                    leadingIcon = {
-                                                        Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                    },
-                                                    enabled = !isFinishingSignedInProfile,
-                                                    singleLine = true,
-                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    colors = glassInputColors,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .testTag("email_input")
-                                                )
-
-                                                Spacer(Modifier.height(2.dp))
-
-                                                MinesafGradientButton(
-                                                    text = if (isFinishingSignedInProfile) {
-                                                        "Activate Creator Studio"
-                                                    } else {
-                                                        "Create Account"
-                                                    },
-                                                    leadingIcon = Icons.Outlined.PersonAdd,
-                                                    isLoading = isGoogleLoading || isSubmitting,
-                                                    loadingText = "Setting up your Studio...",
-                                                    height = 52.dp,
-                                                    onClick = {
-                                                        if (isFinishingSignedInProfile) {
-                                                            authViewModel.completeAccountCreation()
-                                                        } else {
-                                                            isGoogleLoading = true
-                                                            authViewModel.clearMessages()
-                                                            onGoogleSignInClicked(
-                                                                context = context,
-                                                                credentialManager = credentialManager,
-                                                                onAuthSuccess = { user ->
-                                                                    isGoogleLoading = false
-                                                                    authViewModel.evaluateAuthenticatedSession(
-                                                                        user = user,
-                                                                        autoCreateIfFormFilled = true
-                                                                    )
-                                                                },
-                                                                onAuthError = { msg ->
-                                                                    isGoogleLoading = false
-                                                                    authViewModel.setError(msg)
-                                                                },
-                                                                scope = scope,
-                                                                onAuthCancelled = {
-                                                                    isGoogleLoading = false
-                                                                }
-                                                            )
-                                                        }
-                                                    },
-                                                    modifier = Modifier.testTag("create_account_button")
-                                                )
-                                            }
+                                            )
                                         }
-
-                                        AuthSegment.LOGIN -> {
-                                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                    Text(
-                                                        text = "Welcome Back, Creator",
-                                                        style = MaterialTheme.typography.headlineSmall,
-                                                        color = MaterialTheme.colorScheme.onSurface
-                                                    )
-                                                    Text(
-                                                        text = "Sign in to manage your SEO assets, ad-free membership, and synced projects.",
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-
-                                                OutlinedTextField(
-                                                    value = formState.emailPreview,
-                                                    onValueChange = { v -> authViewModel.updateForm { it.copy(emailPreview = v) } },
-                                                    label = { Text("Email Address", maxLines = 1) },
-                                                    placeholder = { Text("you@gmail.com (verified via Google)", maxLines = 1) },
-                                                    leadingIcon = {
-                                                        Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                    },
-                                                    singleLine = true,
-                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    colors = glassInputColors,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .testTag("login_email_input")
-                                                )
-
-                                                MinesafGradientButton(
-                                                    text = "Continue with Google",
-                                                    leadingIcon = Icons.AutoMirrored.Outlined.Login,
-                                                    isLoading = isGoogleLoading || isSubmitting,
-                                                    loadingText = "Signing in with Google...",
-                                                    height = 54.dp,
-                                                    onClick = {
-                                                        isGoogleLoading = true
-                                                        authViewModel.clearMessages()
-                                                        onGoogleSignInClicked(
-                                                            context = context,
-                                                            credentialManager = credentialManager,
-                                                            onAuthSuccess = { user ->
-                                                                isGoogleLoading = false
-                                                                authViewModel.evaluateAuthenticatedSession(
-                                                                    user = user,
-                                                                    autoCreateIfFormFilled = false
-                                                                )
-                                                            },
-                                                            onAuthError = { msg ->
-                                                                isGoogleLoading = false
-                                                                authViewModel.setError(msg)
-                                                            },
-                                                            scope = scope,
-                                                            onAuthCancelled = {
-                                                                isGoogleLoading = false
-                                                            }
-                                                        )
-                                                    },
-                                                    modifier = Modifier.testTag("google_sign_in_button")
-                                                )
-
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Surface(
-                                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                                                        shape = RoundedCornerShape(999.dp)
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                                            verticalAlignment = Alignment.CenterVertically
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = Icons.Outlined.Shield,
-                                                                contentDescription = null,
-                                                                tint = MaterialTheme.colorScheme.secondary,
-                                                                modifier = Modifier.size(14.dp)
-                                                            )
-                                                            Spacer(Modifier.width(4.dp))
-                                                            Text(
-                                                                text = "Instant Cloud Sync",
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                                                            )
-                                                        }
-                                                    }
-                                                    TextButton(
-                                                        onClick = {
-                                                            runCatching {
-                                                                context.startActivity(
-                                                                    Intent(
-                                                                        Intent.ACTION_VIEW,
-                                                                        Uri.parse("https://accounts.google.com/signin/recovery")
-                                                                    )
-                                                                )
-                                                            }
-                                                        },
-                                                        modifier = Modifier.testTag("forgot_password_link")
-                                                    ) {
-                                                        Text(
-                                                            text = "Account Recovery?",
-                                                            style = MaterialTheme.typography.labelMedium,
-                                                            color = MaterialTheme.colorScheme.primary
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 50.dp)
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "Visit Support Center",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
                                 }
-
-                                if (isFinishingSignedInProfile) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
-                                    TextButton(
-                                        onClick = onSignOutRequested,
-                                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                                    ) {
-                                        Text("Use a different Google account")
-                                    }
+                                TextButton(onClick = onSignOutRequested) {
+                                    Text("Sign Out", color = NeuInkSecondary)
                                 }
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(18.dp))
-                    Text(
-                        text = "Video SEO Studio • Midnight 12:00 AM Daily Sync • minesaf.in",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(32.dp))
-                }
-            }
-        }
+                    is AuthGateState.Unauthenticated,
+                    is AuthGateState.NeedsProfileCompletion,
+                    is AuthGateState.Ready -> {
+                        val isFinishingSignedInProfile = state is AuthGateState.NeedsProfileCompletion
+                        val isBusy = isGoogleLoading || isSubmitting
 
-@Composable
-private fun AuthSegmentedControl(
-    selected: AuthSegment,
-    onSelect: (AuthSegment) -> Unit
-) {
-    val isDark = LocalMinesafDarkTheme.current
-    val brandGradient = minesafBrandGradient()
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.72f else 0.85f),
-        border = BorderStroke(0.65.dp, minesafGlassBorderBrush(isDark)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            AuthSegment.entries.forEach { segment ->
-                val isSelected = selected == segment
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (isSelected) {
-                                brandGradient
-                            } else {
-                                Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                        // Main Single Extruded Soft Neumorphic Sign-In Card (24dp radius, NO blue top border)
+                        NeuSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "Welcome to SKRIPZO",
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontSize = 23.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = (-0.2).sp
+                                    ),
+                                    color = NeuInkPrimary,
+                                    textAlign = TextAlign.Center
+                                )
+
+                                Spacer(Modifier.height(10.dp))
+
+                                Text(
+                                    text = "Sign in with Google to access your scripts, notes, and studio.",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 15.sp,
+                                        lineHeight = 22.sp
+                                    ),
+                                    color = NeuInkSecondary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
+
+                                Spacer(Modifier.height(26.dp))
+
+                                // Tactile Raised Soft Neumorphic "Continue with Google" Button (120ms press-in)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .graphicsLayer {
+                                            scaleX = googleBtnScale
+                                            scaleY = googleBtnScale
+                                        }
+                                        .softNeumorphicShadow(
+                                            cornerRadius = 16.dp,
+                                            elevationScale = googleBtnElevation,
+                                            darkBlurPx = 22f,
+                                            darkOffsetXPx = 3f,
+                                            darkOffsetYPx = 8f,
+                                            darkAlpha = 0.52f,
+                                            lightBlurPx = 16f,
+                                            lightOffsetPx = 5f,
+                                            lightAlpha = 0.96f
+                                        )
+                                        .height(58.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = if (isGooglePressed && !isBusy) {
+                                                    listOf(Color(0xFFEDF6F2), Color(0xFFF6FCFA))
+                                                } else {
+                                                    listOf(Color(0xFFFFFFFF), NeuRaisedSurface)
+                                                }
+                                            )
+                                        )
+                                        .drawBehind {
+                                            drawRoundRect(
+                                                color = Color.White.copy(alpha = 0.92f),
+                                                cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
+                                                style = Stroke(width = 1.dp.toPx())
+                                            )
+                                        }
+                                        .semantics {
+                                            contentDescription = "Continue with Google"
+                                        }
+                                        .clickable(
+                                            enabled = !isBusy,
+                                            role = Role.Button,
+                                            interactionSource = googleBtnInteraction,
+                                            indication = null
+                                        ) {
+                                            if (isFinishingSignedInProfile) {
+                                                authViewModel.completeAccountCreation()
+                                            } else {
+                                                isGoogleLoading = true
+                                                authViewModel.clearMessages()
+                                                onGoogleSignInClicked(
+                                                    context = context,
+                                                    credentialManager = credentialManager,
+                                                    onAuthSuccess = { user ->
+                                                        isGoogleLoading = false
+                                                        authViewModel.evaluateAuthenticatedSession(
+                                                            user = user,
+                                                            autoCreateIfFormFilled = true
+                                                        )
+                                                    },
+                                                    onAuthError = { msg ->
+                                                        isGoogleLoading = false
+                                                        authViewModel.setError(msg)
+                                                    },
+                                                    scope = scope,
+                                                    onAuthCancelled = {
+                                                        isGoogleLoading = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        .testTag("google_sign_in_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isBusy) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = NeuMintLink,
+                                                strokeWidth = 2.2.dp,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Text(
+                                                text = "Signing in...",
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontSize = 15.5.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = NeuInkPrimary
+                                            )
+                                        }
+                                    } else {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            GoogleGLogo(modifier = Modifier.size(22.dp))
+                                            Text(
+                                                text = "Continue with Google",
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontSize = 16.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    letterSpacing = 0.05.sp
+                                                ),
+                                                color = NeuInkPrimary
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(Modifier.height(10.dp))
+
+                                // Clean mint "Need Help? >" link directly below button (>=48dp touch target)
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable(role = Role.Button) {
+                                            showHelpSupportSheet = true
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                        .testTag("need_help_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Need Help?",
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Medium
+                                            ),
+                                            color = NeuMintLink
+                                        )
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                            contentDescription = null,
+                                            tint = NeuMintLink,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+
+                                if (isFinishingSignedInProfile) {
+                                    Spacer(Modifier.height(6.dp))
+                                    HorizontalDivider(color = NeuShadowSoft.copy(alpha = 0.5f))
+                                    TextButton(onClick = onSignOutRequested) {
+                                        Text(
+                                            text = "Use a different Google account",
+                                            color = NeuInkSecondary
+                                        )
+                                    }
+                                }
                             }
-                        )
-                        .clickable { onSelect(segment) }
-                        .testTag("auth_segment_${segment.name.lowercase()}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = segment.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                        }
+                    }
                 }
             }
+
+            // Minimal single-line footer
+            Text(
+                text = "By continuing, you agree to Terms & Privacy • minesaf.in",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Normal,
+                    letterSpacing = 0.05.sp
+                ),
+                color = NeuInkMuted,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 24.dp, bottom = 8.dp)
+            )
         }
+    }
+
+    if (showHelpSupportSheet) {
+        HelpSupportBottomSheet(
+            onDismiss = { showHelpSupportSheet = false },
+            onSubmitTicket = { email, mobileNumber, problem, onComplete ->
+                authViewModel.submitHelpSupportTicket(
+                    email = email,
+                    mobileNumber = mobileNumber,
+                    problem = problem
+                ) { result ->
+                    onComplete(result)
+                    if (result.isSuccess) {
+                        showHelpSupportSheet = false
+                        Toast.makeText(
+                            context,
+                            "Request sent. Our team will contact you soon.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        )
     }
 }
 
+@Composable
+private fun NeuSurfaceCard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .softNeumorphicShadow(
+                cornerRadius = 24.dp,
+                darkBlurPx = 44f,
+                darkOffsetXPx = 6f,
+                darkOffsetYPx = 16f,
+                darkAlpha = 0.50f,
+                lightBlurPx = 30f,
+                lightOffsetPx = 10f,
+                lightAlpha = 0.98f
+            )
+            .clip(RoundedCornerShape(24.dp))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFFFFFFFF), NeuCardSurface)
+                )
+            )
+            .drawBehind {
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.92f),
+                    cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
+            .padding(horizontal = 24.dp, vertical = 28.dp)
+    ) {
+        content()
+    }
+}

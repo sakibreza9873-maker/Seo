@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <linearGradient id="skripzoFgUpper" x1="120" y1="100" x2="360" y2="270" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="55%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+    <linearGradient id="skripzoFgLower" x1="160" y1="250" x2="400" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="55%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="skripzoFgSpark" x1="340" y1="88" x2="430" y2="176" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FB7185"/>
+      <stop offset="100%" stop-color="#E11D48"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="512" height="512" fill="#0F172A"/>
+  <path d="M168 102 H324 C331 102 335 110 331 116 L306 154 C304 157 300 159 296 159 H188 C181 159 175 165 175 172 V186 C175 193 181 199 188 199 H318 C325 199 329 207 325 213 L297 245 C294 248 290 250 285 250 H156 C132 250 114 232 114 208 V156 C114 126 138 102 168 102 Z" fill="url(#skripzoFgUpper)"/>
+  <path d="M344 410 H188 C181 410 177 402 181 396 L206 358 C208 355 212 353 216 353 H324 C331 353 337 347 337 340 V326 C337 319 331 313 324 313 H194 C187 313 183 305 187 299 L215 267 C218 264 222 262 227 262 H356 C380 262 398 280 398 304 V356 C398 386 374 410 344 410 Z" fill="url(#skripzoFgLower)"/>
+  <path d="M384 86 L396 116 L426 128 L396 140 L384 170 L372 140 L342 128 L372 116 Z" fill="url(#skripzoFgSpark)"/>
+  <rect x="114" y="362" width="46" height="24" rx="12" fill="#06B6D4"/>
+</svg>

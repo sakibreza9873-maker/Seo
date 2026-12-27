@@ -7,6 +7,6 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
-    <color name="minesaf_blush_bg">#FFFEEDF0</color>
-    <color name="minesaf_primary_red">#FFF32F3E</color>
+    <color name="minesaf_blush_bg">#FF0B0F17</color>
+    <color name="minesaf_primary_red">#FF14B8A6</color>
 </resources>

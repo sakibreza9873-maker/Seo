@@ -24,18 +24,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.DataSaverOn
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -86,13 +90,12 @@ fun ToolsScreen(
 
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncingCloud.collectAsStateWithLifecycle()
-    val analysis by viewModel.scriptAnalysis.collectAsStateWithLifecycle()
-    val isAnalyzing by viewModel.isAnalyzingScript.collectAsStateWithLifecycle()
     val studio by viewModel.studioState.collectAsStateWithLifecycle()
     val brandKit by viewModel.brandKit.collectAsStateWithLifecycle()
     val adminState by viewModel.adminState.collectAsStateWithLifecycle()
+    val engines by viewModel.engines.collectAsStateWithLifecycle()
+    val isAdFree by viewModel.isAdFreeUser.collectAsStateWithLifecycle()
 
-    var analyzerInput by remember { mutableStateOf("") }
     var brandName by remember { mutableStateOf("") }
     var niche by remember { mutableStateOf("") }
     var primaryHex by remember { mutableStateOf("#1E3A5F") }
@@ -147,7 +150,7 @@ fun ToolsScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Script Intelligence, Brand Kit & Cloud SEO Metadata Backup",
+                            text = "Brand Kit & Cloud SEO Metadata Backup",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -169,93 +172,119 @@ fun ToolsScreen(
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (adminState.isAdmin) {
-                item {
-                    MinesafCard {
-                        MinesafSectionHeader(
-                            title = "Admin Segmented Broadcast",
-                            subtitle = "Send targeted announcements to specific plan segments",
-                            icon = Icons.Outlined.Notifications,
-                            iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            iconTint = MaterialTheme.colorScheme.primary
-                        )
+            item {
+                val freeCount = engines.count { !it.requiresSubscription }
+                val paidCount = engines.count { it.requiresSubscription }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf("all" to "All Users", "free" to "Free Only", "paid" to "Paid Only").forEach { (key, label) ->
-                                val selected = targetPlanSegment == key
-                                OutlinedButton(
-                                    onClick = { targetPlanSegment = key },
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-                                        containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
-                                    ),
-                                    modifier = Modifier.weight(1f)
+                MinesafCard {
+                    MinesafSectionHeader(
+                        title = "Active AI Modules Status",
+                        subtitle = if (isAdFree) {
+                            "Pro Active • HookIQ, CutIQ, RankIQ & ScanIQ unlocked"
+                        } else {
+                            "$freeCount Free • $paidCount Pro (Subscription unlocks all 4 modules)"
+                        },
+                        icon = Icons.Outlined.WorkspacePremium,
+                        iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        iconTint = MaterialTheme.colorScheme.primary
+                    )
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        engines.forEach { engine ->
+                            val isPaidModule = engine.requiresSubscription
+                            val isUnlockedForCurrentUser = !engine.isLockedForUser(isAdFree)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (isUnlockedForCurrentUser) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                    } else {
+                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+                                    }
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isUnlockedForCurrentUser) {
+                                                    Icons.Outlined.CheckCircle
+                                                } else {
+                                                    Icons.Outlined.Lock
+                                                },
+                                                contentDescription = null,
+                                                tint = if (isUnlockedForCurrentUser) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.secondary
+                                                },
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = engine.displayName,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        Text(
+                                            text = engine.description.ifBlank {
+                                                if (isPaidModule) "Pro Studio SEO module" else "Free Studio SEO module"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    Spacer(Modifier.width(8.dp))
+
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (isUnlockedForCurrentUser) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.secondaryContainer
+                                        }
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                !isPaidModule -> "FREE"
+                                                isAdFree -> "UNLOCKED"
+                                                else -> "PRO"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (isUnlockedForCurrentUser) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                            },
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
-
-                        OutlinedTextField(
-                            value = broadcastTitle,
-                            onValueChange = { broadcastTitle = it },
-                            label = { Text("Broadcast Title") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = glassInputColors,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        OutlinedTextField(
-                            value = broadcastMessage,
-                            onValueChange = { broadcastMessage = it },
-                            label = { Text("Message body...") },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = glassInputColors,
-                            modifier = Modifier.fillMaxWidth(),
-                            minLines = 3
-                        )
-
-                        OutlinedTextField(
-                            value = broadcastActionUrl,
-                            onValueChange = { broadcastActionUrl = it },
-                            label = { Text("Action Link URL (optional https://...)") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = glassInputColors,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        MinesafGradientButton(
-                            text = "Send Broadcast to ${when(targetPlanSegment) { "free" -> "Free Users"; "paid" -> "Paid Users"; else -> "All Users" }}",
-                            leadingIcon = Icons.Outlined.Notifications,
-                            height = 50.dp,
-                            onClick = {
-                                if (broadcastTitle.isBlank() || broadcastMessage.isBlank()) {
-                                    viewModel.showToast("Please enter a title and message.")
-                                    return@MinesafGradientButton
-                                }
-                                viewModel.adminSendBroadcast(
-                                    title = broadcastTitle,
-                                    message = broadcastMessage,
-                                    targetPlan = targetPlanSegment,
-                                    category = broadcastCategory,
-                                    actionUrl = broadcastActionUrl
-                                ) {
-                                    broadcastTitle = ""
-                                    broadcastMessage = ""
-                                    broadcastActionUrl = ""
-                                }
-                            },
-                            modifier = Modifier.testTag("send_segmented_broadcast_button")
-                        )
                     }
                 }
             }
@@ -373,101 +402,7 @@ fun ToolsScreen(
                 }
             }
 
-            // 2. Script Intelligence Analyzer
-            item {
-                MinesafCard(showTopAccentStrip = true) {
-                    MinesafSectionHeader(
-                        title = "Script Intelligence Analyzer",
-                        subtitle = "Hook strength, clarity, estimated runtime & search intent",
-                        icon = Icons.Outlined.Analytics
-                    )
-
-                    OutlinedTextField(
-                        value = analyzerInput,
-                        onValueChange = { analyzerInput = it },
-                        placeholder = {
-                            Text(
-                                if (studio.scriptText.isNotBlank()) "Leave blank to analyze your current Studio script..."
-                                else "Paste a script here to analyze locally..."
-                            )
-                        },
-                        minLines = 3,
-                        maxLines = 6,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = glassInputColors,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    MinesafGradientButton(
-                        text = "Analyze Script Intelligence",
-                        leadingIcon = Icons.Outlined.Analytics,
-                        isLoading = isAnalyzing,
-                        loadingText = "Analyzing Script...",
-                        height = 50.dp,
-                        onClick = {
-                            viewModel.analyzeCurrentScript(analyzerInput.takeIf { it.isNotBlank() })
-                        },
-                        modifier = Modifier.testTag("analyze_script_button")
-                    )
-
-                    analysis?.let { res ->
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.78f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    MetricTile(
-                                        label = "Hook",
-                                        value = "${res.hookStrengthScore}/100",
-                                        progress = res.hookStrengthScore / 100f,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    MetricTile(
-                                        label = "Clarity",
-                                        value = "${res.clarityScore}/100",
-                                        progress = res.clarityScore / 100f,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    MetricTile(
-                                        label = "Runtime",
-                                        value = "${res.estimatedRuntimeSeconds}s",
-                                        progress = null,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
-                                    Text(
-                                        text = "Search Intent: ${res.searchIntent}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
-                                }
-                                res.suggestions.forEach { tip ->
-                                    Text(
-                                        text = "• $tip",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 3. Creator Brand Kit
+            // 2. Creator Brand Kit
             item {
                 val primarySwatch = remember(primaryHex) { parseSafeHexColor(primaryHex, Color(0xFF1E3A5F)) }
                 val accentSwatch = remember(accentHex) { parseSafeHexColor(accentHex, Color(0xFF0F766E)) }

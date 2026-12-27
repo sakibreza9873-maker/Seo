@@ -7,6 +7,7 @@ import com.example.data.model.PaymentRecord
 import com.example.data.model.PlansConfig
 import com.example.data.model.SubscriptionPlanConfig
 import com.razorpay.Checkout
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -58,7 +59,7 @@ class ExampleUnitTest {
                 isQueuedPurchase = false
             )
         )
-        val eventDeferred = async { RazorpayCheckoutBridge.events.first() }
+        val eventDeferred = async(start = CoroutineStart.UNDISPATCHED) { RazorpayCheckoutBridge.events.first() }
         RazorpayCheckoutBridge.onPaymentSuccess("PAY_RZP_TEST_FAKE12345", null)
         val event = eventDeferred.await()
         assertTrue("Expected Failure for synthetic/mock payment ID", event is RazorpayCheckoutEvent.Failure)
@@ -83,7 +84,7 @@ class ExampleUnitTest {
                 expectedOrderId = "order_AbCdEf12345678"
             )
         )
-        val eventDeferred = async { RazorpayCheckoutBridge.events.first() }
+        val eventDeferred = async(start = CoroutineStart.UNDISPATCHED) { RazorpayCheckoutBridge.events.first() }
         RazorpayCheckoutBridge.onPaymentSuccess("pay_Q1a2B3c4D5e6F7", null)
         val event = eventDeferred.await()
         assertTrue("Expected Failure when order_id was required but signature is missing", event is RazorpayCheckoutEvent.Failure)
@@ -104,7 +105,7 @@ class ExampleUnitTest {
                 isQueuedPurchase = false
             )
         )
-        val eventDeferred = async { RazorpayCheckoutBridge.events.first() }
+        val eventDeferred = async(start = CoroutineStart.UNDISPATCHED) { RazorpayCheckoutBridge.events.first() }
         RazorpayCheckoutBridge.onPaymentSuccess("pay_Q1a2B3c4D5e6F7", null)
         val event = eventDeferred.await()
         assertTrue(event is RazorpayCheckoutEvent.Success)
@@ -128,7 +129,7 @@ class ExampleUnitTest {
                 isQueuedPurchase = false
             )
         )
-        val eventDeferred = async { RazorpayCheckoutBridge.events.first() }
+        val eventDeferred = async(start = CoroutineStart.UNDISPATCHED) { RazorpayCheckoutBridge.events.first() }
         RazorpayCheckoutBridge.onPaymentError(Checkout.PAYMENT_CANCELED, "Payment cancelled by user", null)
         val event = eventDeferred.await()
         assertTrue(event is RazorpayCheckoutEvent.Failure)

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,16 +38,15 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.WorkspacePremium
-import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AddCircle
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.CardGiftcard
-import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.WorkspacePremium
@@ -57,12 +58,14 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -87,36 +90,75 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.core.AdGateManager
 import com.example.core.AdPlacement
+import com.example.core.AiModelManagerSync
+import com.example.core.AppIntegrityGuard
+import com.example.core.FestivalThemeManager
 import com.example.core.MinesafAdManager
+import com.example.core.NoteAudioAndDictationManager
+import com.example.core.OrderNotificationHelper
+import com.example.core.OrderUpdateNotifier
 import com.example.core.RazorpayCheckoutBridge
+import com.example.core.SessionSecurityManager
+import com.example.core.SkripzoStoriesManager
+import com.example.core.SkripzoTtsManager
+import com.example.core.ToolAccessDecision
+import com.example.core.ToolConfigManager
+import com.example.core.UploadReminderScheduler
 import com.example.core.configureAppCheck
 import com.example.core.isFirebaseInitialized
+import com.example.data.ai.StudioUtilityToolId
 import com.example.data.local.PreferencesRepository
+import com.example.data.local.ScriptNoteEntity
 import com.example.data.local.UserAppPreferences
+import com.example.data.remote.ChannelReviewRepository
+import java.util.UUID
+import com.example.teleprompter.TeleprompterOverlayManager
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.performGoogleSignOut
+import com.example.ui.components.FestivalGreetingPopupDialog
+import com.example.ui.components.GlobalThemeBackground
+import com.example.ui.components.MinesafGradientButton
 import com.example.ui.components.MinesafObsidianBackdrop
 import com.example.ui.components.NotificationsBottomSheet
 import com.example.ui.components.PendingSubscriptionReportDialog
 import com.example.ui.components.PromoPopupDialog
+import com.example.ui.components.SecurityLockScreen
+import com.example.ui.components.SkripzoBottomTabKey
+import com.example.ui.components.SkripzoOnboardingOverlay
+import com.example.ui.components.SkripzoSharedBottomBar
+import com.example.ui.components.ToolMaintenanceDialog
+import com.example.ui.components.minesafGlassTextFieldColors
+import com.example.ui.notes.ScriptNotesWorkspace
 import com.example.ui.plans.PlansScreen
 import com.example.ui.profile.ProfileScreen
-import com.example.ui.projects.ProjectsScreen
-import com.example.ui.referral.ReferralScreen
 import com.example.ui.splash.MinesafSplashScreen
+import com.example.ui.studio.FeedPreviewScreen
+import com.example.ui.studio.MediaExtractorScreen
 import com.example.ui.studio.OfflineLocalStudioScreen
+import com.example.ui.studio.FullScreenUtilityToolWorkspace
+import com.example.ui.studio.ProChannelReviewScreen
+import com.example.ui.studio.STUDIO_TOOLS
+import com.example.ui.studio.StudioHubScreen
 import com.example.ui.studio.StudioScreen
+import com.example.ui.studio.StudioToolTarget
+import com.example.ui.studio.UploadReminderScreen
+import com.example.ui.stories.StoryViewerOverlay
+import com.example.ui.teleprompter.TeleprompterScreen
 import com.example.ui.theme.LocalMinesafDarkTheme
 import com.example.ui.theme.MinesafTheme
 import com.example.ui.theme.minesafGlassBorderBrush
+import com.example.ui.theme.minesafGlassSurfaceColor
 import com.example.ui.theme.minesafGlowUnderlineBrush
 import com.example.ui.theme.minesafNavPillRimBrush
 import com.example.ui.theme.minesafSpecularTopHighlight
+import com.example.ui.theme.rememberSkripzoReducedMotion
 import com.example.ui.tools.ToolsScreen
 import com.example.viewmodel.AuthGateState
 import com.example.viewmodel.AuthViewModel
@@ -141,11 +183,10 @@ private enum class MainTab(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    STUDIO("studio", "Studio", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
-    PROJECTS("projects", "Projects", Icons.Filled.Folder, Icons.Outlined.Folder),
+    STUDIO("studio", "Studio", Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
+    CREATE("create", "Create", Icons.Filled.AddCircle, Icons.Outlined.AddCircle),
     PLANS("plans", "Plans", Icons.Filled.WorkspacePremium, Icons.Outlined.WorkspacePremium),
-    REFER("refer", "Refer", Icons.Filled.CardGiftcard, Icons.Outlined.CardGiftcard),
-    PROFILE("profile", "Profile", Icons.Filled.Person, Icons.Outlined.Person)
+    ACCOUNT("account", "Account", Icons.Filled.Person, Icons.Outlined.Person)
 }
 
 private fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
@@ -159,12 +200,68 @@ private fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 class MainActivity : ComponentActivity(), PaymentResultWithDataListener, ExternalWalletListener {
 
     private var wasBackgrounded: Boolean = false
+    private val pendingDeepLinkTarget = androidx.compose.runtime.mutableStateOf<String?>(null)
+    private val pendingReferralCode = androidx.compose.runtime.mutableStateOf<String?>(null)
+    private val pendingToolDeepLinkId = androidx.compose.runtime.mutableStateOf<String?>(null)
+    private val pendingOrderId = androidx.compose.runtime.mutableStateOf<String?>(null)
+    private val pendingOpenOrderChat = androidx.compose.runtime.mutableStateOf(false)
+
+    private fun parseIncomingDeepLink(incomingIntent: Intent?) {
+        val uri = incomingIntent?.data ?: return
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        val host = uri.host?.lowercase().orEmpty()
+        val path = uri.path.orEmpty().lowercase()
+        val segments = uri.pathSegments.orEmpty().map { it.trim() }.filter { it.isNotBlank() }
+
+        val referralFromQuery = uri.getQueryParameter("code")
+            ?: uri.getQueryParameter("ref")
+            ?: uri.getQueryParameter("referral")
+        when {
+            scheme == "skripzo" && host == "referral" -> {
+                val code = referralFromQuery?.trim().orEmpty().ifBlank { segments.firstOrNull().orEmpty() }
+                if (code.isNotBlank()) pendingReferralCode.value = code.filter { it.isLetterOrDigit() }.take(16)
+            }
+            scheme == "skripzo" && host == "tool" -> {
+                val toolId = segments.firstOrNull().orEmpty().ifBlank { uri.getQueryParameter("id").orEmpty() }
+                if (toolId.isNotBlank()) pendingToolDeepLinkId.value = toolId.lowercase()
+            }
+            (scheme == "https" || scheme == "http") && host == "minesaf.in" && path.startsWith("/skripzo") -> {
+                val subPath = segments.dropWhile { it.equals("skripzo", ignoreCase = true) }
+                when (subPath.firstOrNull()?.lowercase()) {
+                    "referral", "refer", "invite" -> {
+                        val code = referralFromQuery?.trim().orEmpty().ifBlank { subPath.getOrNull(1).orEmpty() }
+                        if (code.isNotBlank()) pendingReferralCode.value = code.filter { it.isLetterOrDigit() }.take(16)
+                    }
+                    "tool", "tools" -> {
+                        val toolId = subPath.getOrNull(1).orEmpty().ifBlank { uri.getQueryParameter("id").orEmpty() }
+                        if (toolId.isNotBlank()) pendingToolDeepLinkId.value = toolId.lowercase()
+                    }
+                    else -> {
+                        if (!referralFromQuery.isNullOrBlank()) {
+                            pendingReferralCode.value = referralFromQuery.trim().filter { it.isLetterOrDigit() }.take(16)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // CRITICAL: Configure Firebase App Check BEFORE setContent or any Firebase SDK calls
         configureAppCheck(this, intent)
         enableEdgeToEdge()
+        val integrityResult = AppIntegrityGuard.check(applicationContext)
+        FestivalThemeManager.initializeFromLocalCache(applicationContext)
+        AiModelManagerSync.initializeFromLocalCache(applicationContext)
+        ToolConfigManager.initializeFromLocalCache(applicationContext)
+        OrderNotificationHelper.ensureChannel(applicationContext)
+        pendingDeepLinkTarget.value = intent?.getStringExtra(UploadReminderScheduler.EXTRA_NAV_TARGET)
+        parseIncomingDeepLink(intent)
+        intent?.getStringExtra(OrderNotificationHelper.EXTRA_ORDER_ID)?.takeIf { it.isNotBlank() }?.let { oid ->
+            pendingOrderId.value = oid
+            pendingOpenOrderChat.value = intent.getBooleanExtra(OrderNotificationHelper.EXTRA_OPEN_CHAT, false)
+        }
 
         val prefsRepository = PreferencesRepository(applicationContext)
 
@@ -172,16 +269,40 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener, Externa
             val appPrefs by prefsRepository.preferencesFlow.collectAsStateWithLifecycle(
                 initialValue = UserAppPreferences()
             )
+            val festivalThemeState by FestivalThemeManager.themeState.collectAsStateWithLifecycle()
+            val deepLink by pendingDeepLinkTarget
+            val refDeepLink by pendingReferralCode
+            val toolDeepLink by pendingToolDeepLinkId
+            val orderDeepLink by pendingOrderId
+            val openChatDeepLink by pendingOpenOrderChat
             MinesafTheme(themeMode = appPrefs.themeMode) {
-                MinesafObsidianBackdrop {
-                    MinesafAppRoot()
+                GlobalThemeBackground(themeState = festivalThemeState) {
+                    MinesafObsidianBackdrop {
+                        if (!integrityResult.isValid) {
+                            SecurityLockScreen(
+                                message = integrityResult.message,
+                                reasonCode = integrityResult.reasonCode
+                            )
+                        } else {
+                            MinesafAppRoot(
+                                prefsRepository = prefsRepository,
+                                pendingNavTarget = deepLink,
+                                onConsumeNavTarget = { pendingDeepLinkTarget.value = null },
+                                pendingReferralCode = refDeepLink,
+                                onConsumeReferralCode = { pendingReferralCode.value = null },
+                                pendingToolDeepLinkId = toolDeepLink,
+                                onConsumeToolDeepLink = { pendingToolDeepLinkId.value = null },
+                                pendingOrderId = orderDeepLink,
+                                pendingOpenOrderChat = openChatDeepLink,
+                                onConsumeOrderTarget = {
+                                    pendingOrderId.value = null
+                                    pendingOpenOrderChat.value = false
+                                }
+                            )
+                        }
+                    }
                 }
             }
-        }
-
-        // Defer non-critical AdMob warm-up until after the first Compose frame draws (<300ms startup)
-        window.decorView.post {
-            MinesafAdManager.initialize(applicationContext)
         }
     }
 
@@ -202,6 +323,17 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener, Externa
         super.onStop()
         if (!isChangingConfigurations) {
             wasBackgrounded = true
+            SkripzoTtsManager.stop()
+            NoteAudioAndDictationManager.releaseAll(discardActiveMemoRecording = false)
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (!isChangingConfigurations) {
+            SkripzoTtsManager.shutdown()
+            NoteAudioAndDictationManager.releaseAll(discardActiveMemoRecording = true)
+            TeleprompterOverlayManager.hideOverlay()
         }
     }
 
@@ -210,6 +342,14 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener, Externa
         setIntent(intent)
         if (intent.hasExtra("FIREBASE_APPCHECK_DEBUG_TOKEN")) {
             configureAppCheck(this, intent)
+        }
+        intent.getStringExtra(UploadReminderScheduler.EXTRA_NAV_TARGET)?.let { target ->
+            pendingDeepLinkTarget.value = target
+        }
+        parseIncomingDeepLink(intent)
+        intent.getStringExtra(OrderNotificationHelper.EXTRA_ORDER_ID)?.takeIf { it.isNotBlank() }?.let { oid ->
+            pendingOrderId.value = oid
+            pendingOpenOrderChat.value = intent.getBooleanExtra(OrderNotificationHelper.EXTRA_OPEN_CHAT, false)
         }
     }
 
@@ -233,7 +373,18 @@ private tailrec fun Context.findMainActivity(): Activity? = when (this) {
 }
 
 @Composable
-private fun MinesafAppRoot() {
+private fun MinesafAppRoot(
+    prefsRepository: PreferencesRepository,
+    pendingNavTarget: String? = null,
+    onConsumeNavTarget: () -> Unit = {},
+    pendingReferralCode: String? = null,
+    onConsumeReferralCode: () -> Unit = {},
+    pendingToolDeepLinkId: String? = null,
+    onConsumeToolDeepLink: () -> Unit = {},
+    pendingOrderId: String? = null,
+    pendingOpenOrderChat: Boolean = false,
+    onConsumeOrderTarget: () -> Unit = {}
+) {
     val context = LocalContext.current
     val firebaseReady = remember(context) { isFirebaseInitialized(context) }
     if (!firebaseReady) {
@@ -252,11 +403,11 @@ private fun MinesafAppRoot() {
         .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
 
     var autoSignInAttempted by rememberSaveable { mutableStateOf(false) }
-    // Fast, non-blocking branded splash (~680ms) while instant local session check runs at t=0
+    // Fast, non-blocking branded splash (~260ms) while instant local session check runs at t=0
     var showLaunchSplash by rememberSaveable { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
-        delay(680L)
+        delay(260L)
         showLaunchSplash = false
     }
 
@@ -305,9 +456,10 @@ private fun MinesafAppRoot() {
         else -> "auth"
     }
 
+    val reducedMotion = rememberSkripzoReducedMotion()
     Crossfade(
         targetState = routeTarget,
-        animationSpec = tween(durationMillis = 240),
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 220),
         label = "minesaf_root_route"
     ) { target ->
         when {
@@ -322,6 +474,16 @@ private fun MinesafAppRoot() {
                 key(readyUid) {
                     MinesafAuthenticatedShell(
                         uid = readyUid,
+                        prefsRepository = prefsRepository,
+                        pendingNavTarget = pendingNavTarget,
+                        onConsumeNavTarget = onConsumeNavTarget,
+                        pendingReferralCode = pendingReferralCode,
+                        onConsumeReferralCode = onConsumeReferralCode,
+                        pendingToolDeepLinkId = pendingToolDeepLinkId,
+                        onConsumeToolDeepLink = onConsumeToolDeepLink,
+                        pendingOrderId = pendingOrderId,
+                        pendingOpenOrderChat = pendingOpenOrderChat,
+                        onConsumeOrderTarget = onConsumeOrderTarget,
                         onSignOut = handleSignOut
                     )
                 }
@@ -339,9 +501,20 @@ private fun MinesafAppRoot() {
 @Composable
 private fun MinesafAuthenticatedShell(
     uid: String,
+    prefsRepository: PreferencesRepository,
+    pendingNavTarget: String? = null,
+    onConsumeNavTarget: () -> Unit = {},
+    pendingReferralCode: String? = null,
+    onConsumeReferralCode: () -> Unit = {},
+    pendingToolDeepLinkId: String? = null,
+    onConsumeToolDeepLink: () -> Unit = {},
+    pendingOrderId: String? = null,
+    pendingOpenOrderChat: Boolean = false,
+    onConsumeOrderTarget: () -> Unit = {},
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
+    val shellScope = rememberCoroutineScope()
     val mainViewModel: MinesafMainViewModel = viewModel(
         key = "minesaf_vm_$uid",
         factory = MinesafMainViewModel.provideFactory(context, uid)
@@ -349,6 +522,7 @@ private fun MinesafAuthenticatedShell(
 
     val promoConfig by mainViewModel.promoConfig.collectAsStateWithLifecycle()
     val showPromoPopup by mainViewModel.showPromoPopup.collectAsStateWithLifecycle()
+    val showNewUserReferralPopup by mainViewModel.showNewUserReferralPopup.collectAsStateWithLifecycle()
     val toastMessage by mainViewModel.toastMessage.collectAsStateWithLifecycle()
     val errorBanner by mainViewModel.errorBanner.collectAsStateWithLifecycle()
     val notifications by mainViewModel.notifications.collectAsStateWithLifecycle()
@@ -361,19 +535,223 @@ private fun MinesafAuthenticatedShell(
     val isAdFreeUser by mainViewModel.isAdFreeUser.collectAsStateWithLifecycle()
     val userProfile by mainViewModel.userProfile.collectAsStateWithLifecycle()
     val studioState by mainViewModel.studioState.collectAsStateWithLifecycle()
+    val scriptNotes by mainViewModel.scriptNotes.collectAsStateWithLifecycle()
+    val activeTeleprompterDoc by mainViewModel.activeTeleprompterDoc.collectAsStateWithLifecycle()
+    val userPrefs by mainViewModel.userPreferences.collectAsStateWithLifecycle()
+    val festivalThemeState by FestivalThemeManager.themeState.collectAsStateWithLifecycle()
+    val stories by SkripzoStoriesManager.stories.collectAsStateWithLifecycle()
+    val activeNotesCount = remember(scriptNotes) { scriptNotes.count { !it.archived } }
+
+    val apiProvidersConfig by mainViewModel.apiProvidersConfig.collectAsStateWithLifecycle()
+    val toolConfigs by ToolConfigManager.configs.collectAsStateWithLifecycle()
+    val channelReviewRepo = remember(context) { ChannelReviewRepository(context) }
+    val serverVerifiedSubscribed = remember(userProfile, isAdFreeUser) {
+        AdGateManager.isServerVerifiedSubscribed(userProfile) || (userProfile == null && isAdFreeUser)
+    }
+
+    androidx.compose.runtime.DisposableEffect(uid) {
+        FestivalThemeManager.attachLiveSync(context, uid)
+        SkripzoStoriesManager.attachLiveSync(context, uid)
+        AiModelManagerSync.attachLiveSync(context, uid)
+        ToolConfigManager.attachLiveSync(context)
+        OrderUpdateNotifier.attach(context, uid)
+        SessionSecurityManager.attachAndRegisterSession(
+            context = context,
+            uid = uid,
+            onCurrentSessionRevoked = {
+                mainViewModel.showToast("Signed out from another device.")
+                onSignOut()
+            }
+        )
+        onDispose {
+            FestivalThemeManager.detachLiveSync()
+            SkripzoStoriesManager.detachLiveSync()
+            AiModelManagerSync.detachLiveSync()
+            ToolConfigManager.detachLiveSync()
+            OrderUpdateNotifier.detach()
+            SessionSecurityManager.detach()
+        }
+    }
+
+    LaunchedEffect(userPrefs.ttsSpeed, userPrefs.ttsMuted) {
+        com.example.core.SkripzoTtsManager.setSpeechRate(userPrefs.ttsSpeed)
+        com.example.core.SkripzoTtsManager.setMuted(userPrefs.ttsMuted)
+    }
 
     var currentTab by rememberSaveable { mutableStateOf(MainTab.STUDIO) }
     var showToolsScreen by rememberSaveable { mutableStateOf(false) }
     var showNotificationsSheet by rememberSaveable { mutableStateOf(false) }
     var showPendingReportDialog by rememberSaveable { mutableStateOf(false) }
+    var showScriptNotesSheet by rememberSaveable { mutableStateOf(false) }
+    var showTeleprompterReader by rememberSaveable { mutableStateOf(false) }
+    var showUploadReminder by rememberSaveable { mutableStateOf(false) }
+    var showFeedPreview by rememberSaveable { mutableStateOf(false) }
+    var showMediaExtractor by rememberSaveable { mutableStateOf(false) }
+    var showProChannelReview by rememberSaveable { mutableStateOf(false) }
+    var showStoryViewer by rememberSaveable { mutableStateOf(false) }
+    var activeUtilityToolName by rememberSaveable { mutableStateOf<String?>(null) }
+    var blockedToolState by remember { mutableStateOf<ToolAccessDecision.Blocked?>(null) }
     var initialAppOpenAttempted by rememberSaveable { mutableStateOf(false) }
     var dismissedAnnouncement by rememberSaveable { mutableStateOf("") }
+
+    val activeUtilityTool = remember(activeUtilityToolName) {
+        activeUtilityToolName?.let { name -> StudioUtilityToolId.entries.firstOrNull { it.name == name } }
+    }
+
+    val gateToolLaunch: (String, String, () -> Unit) -> Unit = { toolId, fallbackTitle, onAllowed ->
+        val decision = ToolConfigManager.evaluateAccess(
+            toolId = toolId,
+            fallbackTitle = fallbackTitle,
+            isSubscribed = serverVerifiedSubscribed
+        )
+        when (decision) {
+            ToolAccessDecision.Allowed -> onAllowed()
+            is ToolAccessDecision.Blocked -> blockedToolState = decision
+        }
+    }
+
+    val openTeleprompterDefault: () -> Unit = {
+        gateToolLaunch("teleprompter", "Teleprompter") {
+            val currentDoc = activeTeleprompterDoc
+            if (currentDoc.body.isBlank()) {
+                val latestNote = scriptNotes.firstOrNull { !it.archived && it.body.isNotBlank() }
+                when {
+                    studioState.scriptText.isNotBlank() -> mainViewModel.openInTeleprompter(
+                        title = studioState.result?.titles?.firstOrNull().orEmpty().ifBlank { "Create (+) Script" },
+                        body = studioState.scriptText,
+                        sourceId = "create_draft",
+                        language = studioState.outputLanguage
+                    )
+                    latestNote != null -> mainViewModel.openInTeleprompter(
+                        title = latestNote.title,
+                        body = latestNote.body,
+                        sourceId = latestNote.id,
+                        language = studioState.outputLanguage
+                    )
+                }
+            }
+            showTeleprompterReader = true
+        }
+    }
+
+    LaunchedEffect(pendingOrderId, pendingOpenOrderChat) {
+        if (!pendingOrderId.isNullOrBlank()) {
+            showProChannelReview = true
+        }
+    }
+
+    LaunchedEffect(pendingNavTarget, toolConfigs) {
+        when (pendingNavTarget) {
+            UploadReminderScheduler.TARGET_RANKIQ -> {
+                onConsumeNavTarget()
+                gateToolLaunch("rankiq", "RankIQ + Poll") {
+                    mainViewModel.prepareCreateForModule("msr_seo", openSetupIfReady = true)
+                    showUploadReminder = false
+                    currentTab = MainTab.CREATE
+                }
+            }
+            UploadReminderScheduler.TARGET_TELEPROMPTER -> {
+                onConsumeNavTarget()
+                showUploadReminder = false
+                openTeleprompterDefault()
+            }
+        }
+    }
+
+    LaunchedEffect(pendingReferralCode) {
+        val code = pendingReferralCode?.trim().orEmpty()
+        if (code.isNotBlank()) {
+            currentTab = MainTab.PLANS
+            mainViewModel.showToast("Referral code $code pre-filled!")
+        }
+    }
+
+    LaunchedEffect(pendingToolDeepLinkId, toolConfigs) {
+        val rawId = pendingToolDeepLinkId?.trim()?.lowercase().orEmpty()
+        if (rawId.isBlank()) return@LaunchedEffect
+        onConsumeToolDeepLink()
+        when (rawId) {
+            "rankiq", "msr_seo" -> gateToolLaunch("rankiq", "RankIQ + Poll") {
+                mainViewModel.prepareCreateForModule("msr_seo", openSetupIfReady = true)
+                currentTab = MainTab.CREATE
+            }
+            "hookiq", "msr_hook" -> gateToolLaunch("hookiq", "HookIQ") {
+                mainViewModel.prepareCreateForModule("msr_hook", openSetupIfReady = true)
+                currentTab = MainTab.CREATE
+            }
+            "cutiq", "msr_shorts" -> gateToolLaunch("cutiq", "CutIQ") {
+                mainViewModel.prepareCreateForModule("msr_shorts", openSetupIfReady = true)
+                currentTab = MainTab.CREATE
+            }
+            "scaniq", "msr_verify" -> gateToolLaunch("scaniq", "ScanIQ") {
+                mainViewModel.prepareCreateForModule("msr_verify", openSetupIfReady = true)
+                currentTab = MainTab.CREATE
+            }
+            "teleprompter" -> openTeleprompterDefault()
+            "script_notes", "notes" -> gateToolLaunch("script_notes", "Script Notes") { showScriptNotesSheet = true }
+            "upload_reminder", "reminder" -> gateToolLaunch("upload_reminder", "Upload Reminder") { showUploadReminder = true }
+            "feed_preview", "preview" -> gateToolLaunch("feed_preview", "Feed Preview") { showFeedPreview = true }
+            "voxiq", "media_extractor" -> gateToolLaunch("voxiq", "Media Extractor") { showMediaExtractor = true }
+            "pro_channel_review", "review" -> gateToolLaunch("pro_channel_review", "Pro Channel Review") { showProChannelReview = true }
+            else -> {
+                val matchUtil = StudioUtilityToolId.entries.firstOrNull {
+                    it.name.equals(rawId, ignoreCase = true) ||
+                        it.name.replace("_", "").equals(rawId.replace("_", "").replace("-", ""), ignoreCase = true)
+                }
+                if (matchUtil != null) {
+                    gateToolLaunch(matchUtil.name.lowercase(), matchUtil.title) {
+                        activeUtilityToolName = matchUtil.name
+                    }
+                } else {
+                    val matchSpec = STUDIO_TOOLS.firstOrNull { it.id.equals(rawId, ignoreCase = true) }
+                    when (val target = matchSpec?.target) {
+                        is StudioToolTarget.UtilitySheet -> gateToolLaunch(matchSpec.id, matchSpec.title) {
+                            activeUtilityToolName = target.toolId.name
+                        }
+                        is StudioToolTarget.AiModule -> gateToolLaunch(matchSpec.id, matchSpec.title) {
+                            if (target.engineId == null) {
+                                showMediaExtractor = true
+                            } else {
+                                mainViewModel.prepareCreateForModule(target.engineId, openSetupIfReady = true)
+                                currentTab = MainTab.CREATE
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+        }
+    }
+
+    BackHandler(enabled = activeUtilityTool != null) {
+        activeUtilityToolName = null
+    }
+    BackHandler(enabled = showUploadReminder) {
+        showUploadReminder = false
+    }
+    BackHandler(enabled = showFeedPreview) {
+        showFeedPreview = false
+    }
+    BackHandler(enabled = showMediaExtractor) {
+        showMediaExtractor = false
+    }
+    BackHandler(enabled = showProChannelReview) {
+        showProChannelReview = false
+    }
+    BackHandler(enabled = showToolsScreen) {
+        showToolsScreen = false
+    }
+    BackHandler(enabled = showScriptNotesSheet && !showTeleprompterReader) {
+        showScriptNotesSheet = false
+    }
+    BackHandler(enabled = showTeleprompterReader) {
+        showTeleprompterReader = false
+    }
 
     val visibleTabs = remember(studioControls.plansSectionEnabled, studioControls.referralSectionEnabled) {
         MainTab.entries.filter { tab ->
             when (tab) {
-                MainTab.PLANS -> studioControls.plansSectionEnabled
-                MainTab.REFER -> studioControls.referralSectionEnabled
+                MainTab.PLANS -> studioControls.plansSectionEnabled || studioControls.referralSectionEnabled
                 else -> true
             }
         }
@@ -391,7 +769,7 @@ private fun MinesafAuthenticatedShell(
     val activity = remember(context) { context.findMainActivity() }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    if (studioControls.maintenanceMode && !adminState.isAdmin) {
+    if (userProfile != null && studioControls.maintenanceMode && !adminState.isAdmin) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -425,7 +803,7 @@ private fun MinesafAuthenticatedShell(
                     )
                     Text(
                         text = studioControls.maintenanceMessage.ifBlank {
-                            "Minesaf AI Studio is undergoing quick maintenance. We will be right back shortly."
+                            "SKRIPZO Studio is undergoing quick maintenance. We will be right back shortly."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -444,8 +822,10 @@ private fun MinesafAuthenticatedShell(
         return
     }
 
-    LaunchedEffect(adsConfig, isAdFreeUser) {
-        MinesafAdManager.updateState(context, adsConfig, isAdFreeUser)
+    LaunchedEffect(userProfile != null, adsConfig, isAdFreeUser) {
+        if (userProfile != null) {
+            MinesafAdManager.updateState(context, adsConfig, isAdFreeUser)
+        }
     }
 
     LaunchedEffect(userProfile != null, isAdFreeUser, adsConfig.adsEnabled) {
@@ -508,236 +888,493 @@ private fun MinesafAuthenticatedShell(
                 )
             }
         }
+    } else if (showUploadReminder) {
+        UploadReminderScreen(
+            adsConfig = adsConfig,
+            isSubscribed = serverVerifiedSubscribed,
+            initialCloudStreak = userProfile?.uploadStreakCount?.toInt() ?: 0,
+            initialCloudLastDate = userProfile?.lastUploadDoneDate.orEmpty(),
+            onSyncStreakToCloud = { streak, lastDate ->
+                shellScope.launch {
+                    channelReviewRepo.syncUploadStreakToCloud(uid, streak, lastDate)
+                }
+            },
+            onOpenRankIq = {
+                gateToolLaunch("rankiq", "RankIQ + Poll") {
+                    showUploadReminder = false
+                    mainViewModel.prepareCreateForModule("msr_seo", openSetupIfReady = true)
+                    currentTab = MainTab.CREATE
+                }
+            },
+            onOpenTeleprompter = {
+                showUploadReminder = false
+                openTeleprompterDefault()
+            },
+            onOpenPlans = {
+                showUploadReminder = false
+                currentTab = MainTab.PLANS
+            },
+            onClose = { showUploadReminder = false },
+            onToast = { msg -> mainViewModel.showToast(msg) }
+        )
+    } else if (showFeedPreview) {
+        FeedPreviewScreen(
+            initialTitle = studioState.result?.titles?.firstOrNull().orEmpty(),
+            adsConfig = adsConfig,
+            isSubscribed = serverVerifiedSubscribed,
+            activity = activity,
+            onOpenPlans = {
+                showFeedPreview = false
+                currentTab = MainTab.PLANS
+            },
+            onClose = { showFeedPreview = false }
+        )
+    } else if (showMediaExtractor) {
+        MediaExtractorScreen(
+            preferredLanguage = studioState.outputLanguage,
+            adsConfig = adsConfig,
+            isSubscribed = serverVerifiedSubscribed,
+            activity = activity,
+            onSendToTeleprompter = { title, body ->
+                mainViewModel.openInTeleprompter(title, body, "media_extractor", studioState.outputLanguage)
+                showMediaExtractor = false
+                showTeleprompterReader = true
+            },
+            onSaveToScriptNotes = { title, body ->
+                val now = System.currentTimeMillis()
+                val (wc, cc, est) = ScriptNoteEntity.computeMetrics(body)
+                mainViewModel.upsertScriptNote(
+                    ScriptNoteEntity(
+                        id = "note_${UUID.randomUUID().toString().take(10)}",
+                        ownerUid = uid,
+                        title = title,
+                        body = body,
+                        tagLabel = "Extracted",
+                        colorHex = "#0F9D6E",
+                        wordCount = wc,
+                        charCount = cc,
+                        estimatedSeconds = est,
+                        createdAtMillis = now,
+                        updatedAtMillis = now
+                    )
+                )
+                mainViewModel.showToast("Saved to Script Notes!")
+            },
+            onOpenPlans = {
+                showMediaExtractor = false
+                currentTab = MainTab.PLANS
+            },
+            onClose = { showMediaExtractor = false },
+            onToast = { msg -> mainViewModel.showToast(msg) }
+        )
+    } else if (showProChannelReview) {
+        ProChannelReviewScreen(
+            userProfile = userProfile,
+            razorpayKeyId = plansConfig.razorpayKeyId,
+            backendBaseUrl = apiProvidersConfig.backendBaseUrl,
+            initialOrderIdToOpen = pendingOrderId,
+            initialOpenChat = pendingOpenOrderChat,
+            onConsumeInitialOrderTarget = onConsumeOrderTarget,
+            onClose = { showProChannelReview = false },
+            onToast = { msg -> mainViewModel.showToast(msg) }
+        )
+    } else if (activeUtilityTool != null) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.navigationBarsPadding()
+                )
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                FullScreenUtilityToolWorkspace(
+                    tool = activeUtilityTool,
+                    initialScript = studioState.scriptText,
+                    initialTitleA = studioState.result?.titles?.getOrNull(0).orEmpty(),
+                    initialTitleB = studioState.result?.titles?.getOrNull(1).orEmpty(),
+                    outputLanguage = studioState.outputLanguage,
+                    hasActiveResultBundle = studioState.result != null,
+                    adsConfig = adsConfig,
+                    isSubscribed = serverVerifiedSubscribed,
+                    activity = activity,
+                    onApplyScriptToCreate = { updatedText ->
+                        mainViewModel.updateStudio { it.copy(scriptText = updatedText) }
+                        mainViewModel.prepareCreateForModule(null)
+                        activeUtilityToolName = null
+                        currentTab = MainTab.CREATE
+                    },
+                    onExportActiveBundle = {
+                        mainViewModel.exportCurrentStudioBundleJson()
+                        activeUtilityToolName = null
+                    },
+                    onOpenPlans = {
+                        activeUtilityToolName = null
+                        currentTab = MainTab.PLANS
+                    },
+                    onClose = { activeUtilityToolName = null },
+                    onToast = { msg -> mainViewModel.showToast(msg) }
+                )
+            }
+        }
     } else {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useRail = maxWidth >= 600.dp
-            val isResultsDockVisible = currentTab == MainTab.STUDIO &&
-                studioState.currentStep == StudioWizardStep.RESULTS &&
-                studioState.result != null &&
-                !studioState.isGenerating
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val useRail = maxWidth >= 600.dp
+                val isResultsDockVisible = currentTab == MainTab.CREATE &&
+                    studioState.currentStep == StudioWizardStep.RESULTS &&
+                    studioState.result != null &&
+                    !studioState.isGenerating
 
-            Scaffold(
-                containerColor = Color.Transparent,
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                bottomBar = {
-                    if (!useRail) {
-                        MinesafDockedBottomBar(
-                            tabs = visibleTabs,
-                            currentTab = currentTab,
-                            onSelectTab = { currentTab = it }
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    snackbarHost = {
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier
+                                .navigationBarsPadding()
+                                .padding(
+                                    bottom = when {
+                                        useRail -> 16.dp
+                                        isResultsDockVisible -> 118.dp
+                                        else -> 98.dp
+                                    }
+                                )
                         )
                     }
-                },
-                snackbarHost = {
-                    SnackbarHost(
-                        hostState = snackbarHostState,
+                ) { innerPadding ->
+                    Box(
                         modifier = Modifier
-                            .padding(
-                                bottom = when {
-                                    useRail -> 16.dp
-                                    isResultsDockVisible -> 64.dp
-                                    else -> 8.dp
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .consumeWindowInsets(innerPadding)
+                    ) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            if (useRail) {
+                                val railDark = LocalMinesafDarkTheme.current
+                                NavigationRail(
+                                    containerColor = minesafGlassSurfaceColor(isDark = railDark, elevated = true),
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .statusBarsPadding()
+                                        .navigationBarsPadding()
+                                ) {
+                                    visibleTabs.forEach { tab ->
+                                        val selected = currentTab == tab
+                                        NavigationRailItem(
+                                            selected = selected,
+                                            onClick = { currentTab = tab },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                    contentDescription = tab.label
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = tab.label,
+                                                    maxLines = 1,
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                                )
+                                            },
+                                            colors = NavigationRailItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                            ),
+                                            modifier = Modifier.testTag("nav_rail_${tab.route}")
+                                        )
+                                    }
                                 }
-                            )
-                    )
-                }
-            ) { innerPadding ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                ) {
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        if (useRail) {
-                            NavigationRail(
-                                containerColor = MaterialTheme.colorScheme.surface,
+                                VerticalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
+                            }
+
+                            Box(
                                 modifier = Modifier
+                                    .weight(1f)
                                     .fillMaxHeight()
-                                    .statusBarsPadding()
-                                    .navigationBarsPadding()
                             ) {
-                                visibleTabs.forEach { tab ->
-                                    val selected = currentTab == tab
-                                    NavigationRailItem(
-                                        selected = selected,
-                                        onClick = { currentTab = tab },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                contentDescription = tab.label
-                                            )
+                                when (currentTab) {
+                                    MainTab.STUDIO -> StudioHubScreen(
+                                        viewModel = mainViewModel,
+                                        onOpenNotifications = { showNotificationsSheet = true },
+                                        onOpenPlans = {
+                                            if (studioControls.plansSectionEnabled || studioControls.referralSectionEnabled) {
+                                                currentTab = MainTab.PLANS
+                                            } else {
+                                                mainViewModel.showToast("Plans section is temporarily paused by Admin.")
+                                            }
                                         },
-                                        label = {
-                                            Text(
-                                                text = tab.label,
-                                                maxLines = 1,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                                            )
+                                        onOpenScriptNotes = {
+                                            gateToolLaunch("script_notes", "Script Notes") {
+                                                showScriptNotesSheet = true
+                                            }
                                         },
-                                        colors = NavigationRailItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        ),
-                                        modifier = Modifier.testTag("nav_rail_${tab.route}")
+                                        onOpenTeleprompter = openTeleprompterDefault,
+                                        onLaunchCreateWithModule = { engineId ->
+                                            val spec = STUDIO_TOOLS.firstOrNull {
+                                                (it.target as? StudioToolTarget.AiModule)?.engineId == engineId
+                                            }
+                                            val toolId = spec?.id ?: when (engineId) {
+                                                "msr_seo" -> "rankiq"
+                                                "msr_hook" -> "hookiq"
+                                                "msr_shorts" -> "cutiq"
+                                                "msr_verify" -> "scaniq"
+                                                null -> "voxiq"
+                                                else -> engineId
+                                            }
+                                            val fallbackTitle = spec?.title ?: "AI Tool"
+                                            gateToolLaunch(toolId, fallbackTitle) {
+                                                if (engineId == null) {
+                                                    showMediaExtractor = true
+                                                } else {
+                                                    mainViewModel.prepareCreateForModule(engineId, openSetupIfReady = true)
+                                                    currentTab = MainTab.CREATE
+                                                }
+                                            }
+                                        },
+                                        onOpenUtilityTool = { util ->
+                                            val spec = STUDIO_TOOLS.firstOrNull {
+                                                (it.target as? StudioToolTarget.UtilitySheet)?.toolId == util
+                                            }
+                                            gateToolLaunch(spec?.id ?: util.name.lowercase(), spec?.title ?: util.title) {
+                                                activeUtilityToolName = util.name
+                                            }
+                                        },
+                                        onOpenUploadReminder = {
+                                            gateToolLaunch("upload_reminder", "Upload Reminder") {
+                                                showUploadReminder = true
+                                            }
+                                        },
+                                        onOpenFeedPreview = {
+                                            gateToolLaunch("feed_preview", "Feed Preview") {
+                                                showFeedPreview = true
+                                            }
+                                        },
+                                        onOpenProChannelReview = {
+                                            gateToolLaunch("pro_channel_review", "Pro Channel Review") {
+                                                showProChannelReview = true
+                                            }
+                                        },
+                                        onOpenStoryViewer = {
+                                            if (stories.isNotEmpty()) {
+                                                showStoryViewer = true
+                                            }
+                                        }
+                                    )
+
+                                    MainTab.CREATE -> StudioScreen(
+                                        viewModel = mainViewModel,
+                                        onOpenTeleprompter = openTeleprompterDefault,
+                                        onOpenNotifications = { showNotificationsSheet = true },
+                                        onOpenPlans = {
+                                            if (studioControls.plansSectionEnabled || studioControls.referralSectionEnabled) {
+                                                currentTab = MainTab.PLANS
+                                            } else {
+                                                mainViewModel.showToast("Plans section is temporarily paused by Admin.")
+                                            }
+                                        }
+                                    )
+
+                                    MainTab.PLANS -> PlansScreen(
+                                        viewModel = mainViewModel,
+                                        onOpenPendingReport = { showPendingReportDialog = true },
+                                        initialReferralCode = pendingReferralCode.orEmpty(),
+                                        onConsumeInitialReferralCode = onConsumeReferralCode
+                                    )
+
+                                    MainTab.ACCOUNT -> ProfileScreen(
+                                        viewModel = mainViewModel,
+                                        onOpenCreate = { currentTab = MainTab.CREATE },
+                                        onOpenScriptNotes = {
+                                            gateToolLaunch("script_notes", "Script Notes") {
+                                                showScriptNotesSheet = true
+                                            }
+                                        },
+                                        onOpenPlans = {
+                                            if (studioControls.plansSectionEnabled || studioControls.referralSectionEnabled) {
+                                                currentTab = MainTab.PLANS
+                                            } else {
+                                                mainViewModel.showToast("Plans section is temporarily paused by Admin.")
+                                            }
+                                        },
+                                        onOpenPendingReport = { showPendingReportDialog = true },
+                                        onOpenProChannelReview = {
+                                            gateToolLaunch("pro_channel_review", "Pro Channel Review") {
+                                                showProChannelReview = true
+                                            }
+                                        },
+                                        onSignOut = onSignOut,
+                                        onAccountDeleted = onSignOut
                                     )
                                 }
+
+                                val bannerText = studioControls.announcementBanner.trim()
+                                if (bannerText.isNotBlank() && bannerText != dismissedAnnouncement && errorBanner.isNullOrBlank()) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .statusBarsPadding()
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                                            .clickable(enabled = studioControls.announcementUrl.startsWith("https://") || studioControls.announcementUrl.startsWith("http://")) {
+                                                runCatching {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(studioControls.announcementUrl.trim())))
+                                                }
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Notifications,
+                                                contentDescription = "Announcement",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = bannerText,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            IconButton(onClick = { dismissedAnnouncement = bannerText }) {
+                                                Icon(
+                                                    Icons.Default.Close,
+                                                    contentDescription = "Dismiss Announcement",
+                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Non-blocking floating top error banner (auto-dismisses after 3s)
+                                if (!errorBanner.isNullOrBlank()) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .statusBarsPadding()
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = errorBanner!!,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            IconButton(onClick = { mainViewModel.clearError() }) {
+                                                Icon(
+                                                    Icons.Default.Close,
+                                                    contentDescription = "Dismiss Error",
+                                                    tint = MaterialTheme.colorScheme.onErrorContainer
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                            VerticalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
                         }
 
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                        ) {
-                            when (currentTab) {
-                                MainTab.STUDIO -> StudioScreen(
-                                    viewModel = mainViewModel,
-                                    onOpenNotifications = { showNotificationsSheet = true },
-                                    onOpenPlans = {
-                                        if (studioControls.plansSectionEnabled) {
-                                            currentTab = MainTab.PLANS
-                                        } else {
-                                            mainViewModel.showToast("Plans section is temporarily paused by Admin.")
-                                        }
-                                    }
-                                )
-
-                                MainTab.PROJECTS -> ProjectsScreen(
-                                    viewModel = mainViewModel,
-                                    onOpenInStudio = { currentTab = MainTab.STUDIO }
-                                )
-
-                                MainTab.PLANS -> PlansScreen(
-                                    viewModel = mainViewModel,
-                                    onOpenPendingReport = { showPendingReportDialog = true }
-                                )
-
-                                MainTab.REFER -> ReferralScreen(
-                                    viewModel = mainViewModel
-                                )
-
-                                MainTab.PROFILE -> ProfileScreen(
-                                    viewModel = mainViewModel,
-                                    onOpenTools = {
-                                        if (!studioControls.toolsSectionEnabled) {
-                                            mainViewModel.showToast("Creator Tools are temporarily paused by Admin.")
-                                        } else {
-                                            MinesafAdManager.showInterstitialIfReady(
-                                                activity = activity,
-                                                placement = AdPlacement.TOOLS_TRANSITION_INTERSTITIAL
-                                            ) {
-                                                showToolsScreen = true
-                                            }
-                                        }
-                                    },
-                                    onOpenPlans = {
-                                        if (studioControls.plansSectionEnabled) {
-                                            currentTab = MainTab.PLANS
-                                        } else {
-                                            mainViewModel.showToast("Plans section is temporarily paused by Admin.")
-                                        }
-                                    },
-                                    onOpenNotifications = { showNotificationsSheet = true },
-                                    onOpenPendingReport = { showPendingReportDialog = true },
-                                    onSignOut = onSignOut,
-                                    onAccountDeleted = onSignOut
-                                )
-                            }
-
-                            val bannerText = studioControls.announcementBanner.trim()
-                            if (bannerText.isNotBlank() && bannerText != dismissedAnnouncement && errorBanner.isNullOrBlank()) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                                    modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .statusBarsPadding()
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                                        .clickable(enabled = studioControls.announcementUrl.startsWith("https://") || studioControls.announcementUrl.startsWith("http://")) {
-                                            runCatching {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(studioControls.announcementUrl.trim())))
-                                            }
-                                        }
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.Notifications,
-                                            contentDescription = "Announcement",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = bannerText,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        IconButton(onClick = { dismissedAnnouncement = bannerText }) {
-                                            Icon(
-                                                Icons.Default.Close,
-                                                contentDescription = "Dismiss Announcement",
-                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                        }
+                        if (!useRail) {
+                            val sharedTabs = remember(visibleTabs) {
+                                visibleTabs.map { tab ->
+                                    when (tab) {
+                                        MainTab.STUDIO -> SkripzoBottomTabKey.STUDIO
+                                        MainTab.CREATE -> SkripzoBottomTabKey.CREATE
+                                        MainTab.PLANS -> SkripzoBottomTabKey.PLANS
+                                        MainTab.ACCOUNT -> SkripzoBottomTabKey.ACCOUNT
                                     }
                                 }
                             }
-
-                            // Non-blocking floating top error banner (auto-dismisses after 3s)
-                            if (!errorBanner.isNullOrBlank()) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
-                                    modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .statusBarsPadding()
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = errorBanner!!,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        IconButton(onClick = { mainViewModel.clearError() }) {
-                                            Icon(
-                                                Icons.Default.Close,
-                                                contentDescription = "Dismiss Error",
-                                                tint = MaterialTheme.colorScheme.onErrorContainer
-                                            )
-                                        }
-                                    }
-                                }
+                            val selectedShared = when (currentTab) {
+                                MainTab.STUDIO -> SkripzoBottomTabKey.STUDIO
+                                MainTab.CREATE -> SkripzoBottomTabKey.CREATE
+                                MainTab.PLANS -> SkripzoBottomTabKey.PLANS
+                                MainTab.ACCOUNT -> SkripzoBottomTabKey.ACCOUNT
                             }
+                            SkripzoSharedBottomBar(
+                                tabs = sharedTabs,
+                                selectedTab = selectedShared,
+                                onSelectTab = { picked ->
+                                    currentTab = when (picked) {
+                                        SkripzoBottomTabKey.STUDIO -> MainTab.STUDIO
+                                        SkripzoBottomTabKey.CREATE -> MainTab.CREATE
+                                        SkripzoBottomTabKey.PLANS -> MainTab.PLANS
+                                        SkripzoBottomTabKey.ACCOUNT -> MainTab.ACCOUNT
+                                    }
+                                },
+                                reducedMotion = userPrefs.reducedMotion || rememberSkripzoReducedMotion(),
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
                         }
                     }
                 }
             }
-        }
+    }
+
+    if (showScriptNotesSheet && !showTeleprompterReader) {
+        ScriptNotesWorkspace(
+            notes = scriptNotes,
+            ownerUid = uid,
+            defaultLanguage = studioState.outputLanguage,
+            onUpsertNote = { note -> mainViewModel.upsertScriptNote(note) },
+            onTogglePin = { noteId, pinned -> mainViewModel.togglePinScriptNote(noteId, pinned) },
+            onSetArchived = { noteId, archived -> mainViewModel.setScriptNoteArchived(noteId, archived) },
+            onDuplicateNote = { noteId -> mainViewModel.duplicateScriptNote(noteId) },
+            onDeleteNotePermanently = { note -> mainViewModel.deleteScriptNotePermanently(note) },
+            onSendToTeleprompter = { title, body, noteId ->
+                mainViewModel.openInTeleprompter(title, body, noteId, studioState.outputLanguage)
+                showTeleprompterReader = true
+            },
+            onSendToCreate = { body ->
+                mainViewModel.sendNoteTextToCreate(body)
+                showScriptNotesSheet = false
+                currentTab = MainTab.CREATE
+            },
+            onToast = { msg -> mainViewModel.showToast(msg) },
+            onClose = { showScriptNotesSheet = false }
+        )
+    }
+
+    if (showTeleprompterReader) {
+        TeleprompterScreen(
+            document = activeTeleprompterDoc,
+            availableNotes = scriptNotes,
+            currentCreateDraftScript = studioState.scriptText,
+            onUpdateActiveDocument = { doc -> mainViewModel.updateTeleprompterDocument(doc) },
+            onToast = { msg -> mainViewModel.showToast(msg) },
+            onClose = { showTeleprompterReader = false }
+        )
     }
 
     if (showNotificationsSheet) {
@@ -752,135 +1389,252 @@ private fun MinesafAuthenticatedShell(
         val latestIssueRecord = remember(myPaymentRecords) {
             myPaymentRecords.firstOrNull { it.status == "pending" || it.status == "failed" || it.status == "initiated" }
         }
+        val submittedReport by mainViewModel.lastSubmittedSubscriptionReport.collectAsStateWithLifecycle()
+        val submitErrorMessage by mainViewModel.pendingReportSubmitError.collectAsStateWithLifecycle()
+        val defaultStatus = remember(latestIssueRecord) {
+            if (latestIssueRecord?.status?.equals("failed", ignoreCase = true) == true) "failed" else "pending"
+        }
         PendingSubscriptionReportDialog(
             plans = plansConfig.plans,
             gstPercent = plansConfig.effectiveGstPercent,
             isSubmitting = isProcessingCommerce,
             defaultSubscriptionId = latestIssueRecord?.subscriptionId.orEmpty(),
             defaultPaymentReference = latestIssueRecord?.paymentId.orEmpty(),
-            onSubmit = { plan, amt, ref, note, subId ->
+            defaultPaymentStatus = defaultStatus,
+            submittedReport = submittedReport,
+            submitErrorMessage = submitErrorMessage,
+            onSubmit = { plan, amt, ref, whatsapp, note, subId, payStatus ->
                 mainViewModel.submitPendingSubscriptionReport(
                     plan = plan,
                     amountPaidInr = amt,
                     paymentReference = ref,
+                    whatsappNumber = whatsapp,
                     issueNote = note,
-                    subscriptionId = subId
-                ) {
-                    showPendingReportDialog = false
-                }
+                    subscriptionId = subId,
+                    paymentStatus = payStatus
+                )
             },
-            onDismiss = { showPendingReportDialog = false }
+            onDismiss = {
+                mainViewModel.clearPendingSubscriptionReportDialogState()
+                showPendingReportDialog = false
+            }
         )
     }
 
-    if (showPromoPopup) {
+    if (showNewUserReferralPopup && userProfile?.referredByCode.isNullOrBlank()) {
+        NewUserReferralPopupDialog(
+            isSubmitting = isProcessingCommerce,
+            myOwnCode = userProfile?.referralCode.orEmpty(),
+            initialCode = pendingReferralCode.orEmpty(),
+            onApplyCode = { enteredCode ->
+                if (enteredCode.equals(userProfile?.referralCode.orEmpty(), ignoreCase = true) && enteredCode.isNotBlank()) {
+                    mainViewModel.showToast("Please enter a friend's code — you cannot apply your own referral code.")
+                } else {
+                    mainViewModel.claimReferralCodeManually(enteredCode) {
+                        mainViewModel.dismissNewUserReferralPopup()
+                    }
+                }
+            },
+            onDismissPermanently = {
+                mainViewModel.dismissNewUserReferralPopup()
+            }
+        )
+    } else if (showPromoPopup) {
         PromoPopupDialog(
             promo = promoConfig,
             onDismiss = { mainViewModel.dismissPromoPopup() }
         )
+    } else if (festivalThemeState.shouldShowGreetingPopup) {
+        FestivalGreetingPopupDialog(
+            title = festivalThemeState.popupTitle,
+            message = festivalThemeState.popupMessage,
+            onContinue = {
+                FestivalThemeManager.markGreetingPopupSeen(context, festivalThemeState.festivalId)
+            }
+        )
+    }
+
+    if (showStoryViewer && stories.isNotEmpty()) {
+        val storyUserName = remember(userProfile) {
+            userProfile?.let { "${it.firstName} ${it.lastName}".trim().ifBlank { it.uniqueUserId } }.orEmpty()
+        }
+        StoryViewerOverlay(
+            stories = stories,
+            currentUid = uid,
+            userName = storyUserName,
+            userEmail = userProfile?.email.orEmpty(),
+            activePlan = userProfile?.planName.orEmpty().ifBlank { "Free" },
+            onClose = { showStoryViewer = false }
+        )
+    }
+
+    blockedToolState?.let { blocked ->
+        ToolMaintenanceDialog(
+            toolTitle = blocked.title,
+            message = blocked.message,
+            isPaidGate = blocked.isPaidGate,
+            onUpgradeClick = if (studioControls.plansSectionEnabled) {
+                { currentTab = MainTab.PLANS }
+            } else null,
+            onDismiss = { blockedToolState = null }
+        )
+    }
+
+    if (!userPrefs.hasSeenOnboarding) {
+        SkripzoOnboardingOverlay(
+            onFinish = {
+                shellScope.launch {
+                    prefsRepository.setHasSeenOnboarding(true)
+                }
+            }
+        )
     }
 }
 
-/**
- * Crisp Docked Google / YouTube Studio Material 3 Bottom Navigation Bar.
- * Pure elevated surface with top hairline divider, clean active pill behind icon,
- * generous 48dp+ touch targets, and proper navigationBarsPadding().
- */
 @Composable
-private fun MinesafDockedBottomBar(
-    tabs: List<MainTab>,
-    currentTab: MainTab,
-    onSelectTab: (MainTab) -> Unit
+private fun NewUserReferralPopupDialog(
+    isSubmitting: Boolean,
+    myOwnCode: String,
+    initialCode: String = "",
+    onApplyCode: (String) -> Unit,
+    onDismissPermanently: () -> Unit
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
+    var codeInput by rememberSaveable(initialCode) {
+        mutableStateOf(initialCode.trim().lowercase().filter { it.isLetterOrDigit() }.take(12))
+    }
+    val glassInputColors = minesafGlassTextFieldColors()
+
+    Dialog(onDismissRequest = onDismissPermanently) {
+        val isDark = LocalMinesafDarkTheme.current
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = com.example.ui.theme.minesafGlassSheetColor(isDark),
+            border = BorderStroke(1.dp, com.example.ui.theme.minesafGlassBorderBrush(isDark = isDark, highlighted = true)),
+            tonalElevation = 0.dp,
+            shadowElevation = if (isDark) 0.dp else 10.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .testTag("new_user_referral_popup_dialog")
         ) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(0.75.dp)
-                    .background(MaterialTheme.colorScheme.outline)
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(62.dp)
-                    .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                tabs.forEach { tab ->
-                    val selected = currentTab == tab
-                    val activeTint by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        animationSpec = tween(100),
-                        label = "nav_tab_tint_${tab.route}"
-                    )
-                    val indicatorBg by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            Color.Transparent
-                        },
-                        animationSpec = tween(100),
-                        label = "nav_indicator_bg_${tab.route}"
-                    )
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = ripple(bounded = true, color = MaterialTheme.colorScheme.primary),
-                                onClick = { onSelectTab(tab) }
-                            )
-                            .testTag("nav_tab_${tab.route}"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .width(52.dp)
-                                .height(30.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(indicatorBg),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.size(42.dp)
                         ) {
-                            Icon(
-                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                contentDescription = tab.label,
-                                tint = activeTint,
-                                modifier = Modifier.size(21.dp)
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CardGiftcard,
+                                    contentDescription = "Referral Gift",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        Column {
+                            Text(
+                                text = "Have a Referral Code?",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Optional • Quick welcome perk",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                lineHeight = 13.sp
-                            ),
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = activeTint,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                    }
+
+                    IconButton(
+                        onClick = onDismissPermanently,
+                        modifier = Modifier.testTag("dismiss_referral_popup_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close referral popup",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+
+                Text(
+                    text = "Welcome to SKRIPZO! If a friend invited you, enter their referral code below — or close this popup to jump straight into your studio.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = codeInput,
+                    onValueChange = { raw ->
+                        codeInput = raw.trim().lowercase().filter { it.isLetterOrDigit() }.take(12)
+                    },
+                    placeholder = { Text("Enter friend's code (optional)", maxLines = 1) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.CardGiftcard,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = glassInputColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("new_user_referral_popup_input")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onDismissPermanently,
+                        enabled = !isSubmitting,
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .height(48.dp)
+                            .testTag("skip_referral_popup_button")
+                    ) {
+                        Text(
+                            text = "Skip for now",
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    MinesafGradientButton(
+                        text = "Apply Code",
+                        isLoading = isSubmitting,
+                        loadingText = "Linking...",
+                        enabled = !isSubmitting && codeInput.length >= 4 && !codeInput.equals(myOwnCode, ignoreCase = true),
+                        height = 48.dp,
+                        onClick = { onApplyCode(codeInput) },
+                        modifier = Modifier
+                            .weight(1.1f)
+                            .testTag("apply_referral_popup_button")
+                    )
                 }
             }
         }
     }
 }
+

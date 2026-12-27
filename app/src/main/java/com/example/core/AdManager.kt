@@ -14,6 +14,12 @@ import com.google.android.gms.ads.interstitial.InterstitialAd
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
 import com.google.android.gms.ads.rewarded.RewardedAd
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 enum class AdPlacement {
@@ -84,19 +90,41 @@ object MinesafAdManager {
     val shouldServeAds: Boolean
         get() = config.adsEnabled && !isAdFreeUser
 
+    private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     fun initialize(context: Context) {
         val ctx = context.applicationContext
         appContext = ctx
         if (!initialized.compareAndSet(false, true)) return
+        initScope.launch {
+            sanitizeCorruptVariationsSeedFiles(ctx)
+            runCatching {
+                MobileAds.initialize(ctx) {
+                    Log.d(TAG, "Google Mobile Ads SDK initialized.")
+                    initScope.launch {
+                        withContext(Dispatchers.Main) {
+                            if (shouldServeAds) {
+                                preloadAll(ctx)
+                            }
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "MobileAds initialization skipped: ${err.localizedMessage}")
+            }
+        }
+    }
+
+    private fun sanitizeCorruptVariationsSeedFiles(ctx: Context) {
         runCatching {
-            MobileAds.initialize(ctx) {
-                Log.d(TAG, "Google Mobile Ads SDK initialized.")
-                if (shouldServeAds) {
-                    preloadAll(ctx)
+            val webViewDir = File(ctx.dataDir, "app_webview")
+            if (webViewDir.isDirectory) {
+                webViewDir.listFiles()?.forEach { f ->
+                    if (f.isFile && f.name.startsWith("variations_seed") && f.length() == 0L) {
+                        f.delete()
+                    }
                 }
             }
-        }.onFailure { err ->
-            Log.w(TAG, "MobileAds initialization skipped: ${err.localizedMessage}")
         }
     }
 
@@ -112,6 +140,11 @@ object MinesafAdManager {
 
         if (!shouldServeAds) {
             clearCachedAds()
+            return
+        }
+
+        if (!initialized.get()) {
+            initialize(ctx)
             return
         }
 

@@ -3,13 +3,20 @@ package com.example.ui.plans
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,608 +27,326 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DeleteForever
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.ReportProblem
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Verified
-import androidx.compose.material.icons.outlined.WorkspacePremium
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.core.AdPlacement
-import com.example.core.DeviceUtils
-import com.example.data.model.PaymentCheckoutReceipt
-import com.example.data.model.PaymentRecord
-import com.example.data.model.PendingSubscriptionReport
-import com.example.data.model.PlansConfig
 import com.example.data.model.SubscriptionPlanConfig
-import com.example.ui.components.MinesafBannerAd
-import com.example.ui.components.MinesafCard
-import com.example.ui.components.MinesafGradientButton
-import com.example.ui.components.MinesafKpiItem
-import com.example.ui.components.MinesafKpiStrip
-import com.example.ui.components.MinesafSectionHeader
-import com.example.ui.components.MinesafStudioTopBar
-import com.example.ui.components.MinesafTabSpec
-import com.example.ui.components.MinesafUnderlineTabBar
-import com.example.ui.theme.LocalMinesafDarkTheme
+import com.example.data.model.UserProfile
+import com.example.data.model.defaultSubscriptionPlans
+import com.example.ui.components.NeuSegmentItem
+import com.example.ui.components.SKRIPZO_FLOATING_NAV_SCROLL_CLEARANCE
+import com.example.ui.components.SkripzoLightSystemBarsEffect
+import com.example.ui.components.SkripzoNeuButton
+import com.example.ui.components.SkripzoNeuCanvasBackground
+import com.example.ui.components.SkripzoNeuCard
+import com.example.ui.components.SkripzoNeuSegmentedBar
+import com.example.ui.components.SkripzoNeuTokens
+import com.example.ui.components.skripzoNeuShadow
+import com.example.ui.theme.rememberSkripzoReducedMotion
 import com.example.viewmodel.MinesafMainViewModel
 
-private enum class PlansSectionTab(val label: String) {
-    PLANS("Plans"),
-    HISTORY("History"),
-    SUPPORT("Support")
-}
+private const val TAB_PLANS = "plans"
+private const val TAB_REFER = "refer"
+private const val TAB_HISTORY = "history"
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlansScreen(
     viewModel: MinesafMainViewModel,
-    onOpenPendingReport: () -> Unit
+    onOpenPendingReport: () -> Unit,
+    initialReferralCode: String = "",
+    onConsumeInitialReferralCode: () -> Unit = {}
 ) {
+    SkripzoLightSystemBarsEffect()
+
     val context = LocalContext.current
-    val activity = context.findActivity()
+    val scheme = MaterialTheme.colorScheme
+    val reducedMotion = rememberSkripzoReducedMotion()
+
     val profile by viewModel.userProfile.collectAsStateWithLifecycle()
     val plansConfig by viewModel.plansConfig.collectAsStateWithLifecycle()
-    val pendingReports by viewModel.pendingReports.collectAsStateWithLifecycle()
+    val studioControls by viewModel.studioControls.collectAsStateWithLifecycle()
+    val referralConfig by viewModel.referralConfig.collectAsStateWithLifecycle()
+    val referralRewards by viewModel.referralRewards.collectAsStateWithLifecycle()
+    val withdrawalRequests by viewModel.withdrawalRequests.collectAsStateWithLifecycle()
+    val referralSummary by viewModel.referralWalletSummary.collectAsStateWithLifecycle()
     val visiblePaymentRecords by viewModel.visiblePaymentRecords.collectAsStateWithLifecycle()
-    val lifetimeSpendInr by viewModel.lifetimeSpendInr.collectAsStateWithLifecycle()
     val isProcessing by viewModel.isProcessingCommerce.collectAsStateWithLifecycle()
-    val checkoutStatusLabel by viewModel.checkoutStatusLabel.collectAsStateWithLifecycle()
     val lastReceipt by viewModel.lastPaymentReceipt.collectAsStateWithLifecycle()
-    val apiProviders by viewModel.apiProvidersConfig.collectAsStateWithLifecycle()
-    val adsConfig by viewModel.adsConfig.collectAsStateWithLifecycle()
     val isAdFree by viewModel.isAdFreeUser.collectAsStateWithLifecycle()
-    val isDark = LocalMinesafDarkTheme.current
+    val pendingReportSubmitError by viewModel.pendingReportSubmitError.collectAsStateWithLifecycle()
 
-    var activeSectionTab by remember { mutableStateOf(PlansSectionTab.PLANS) }
+    var activeTab by rememberSaveable { mutableStateOf(TAB_PLANS) }
+    var selectedPlanId by rememberSaveable { mutableStateOf("plan_3m") }
     var checkoutPlan by remember { mutableStateOf<SubscriptionPlanConfig?>(null) }
-    var showAllPaymentsSheet by remember { mutableStateOf(false) }
-    var showAllPendingReports by remember { mutableStateOf(false) }
-    var paymentPendingDelete by remember { mutableStateOf<PaymentRecord?>(null) }
-    var showClearPaymentHistoryConfirm by remember { mutableStateOf(false) }
+    var prefilledReferralCode by rememberSaveable { mutableStateOf("") }
 
-    val hasActivePaid = isAdFree
-    val enabledPlans = remember(plansConfig.plans) { plansConfig.plans.filter { it.enabled } }
-    var selectedPlanId by remember { mutableStateOf("") }
-    LaunchedEffect(enabledPlans) {
-        if (enabledPlans.isNotEmpty() && enabledPlans.none { it.id == selectedPlanId }) {
-            selectedPlanId = (enabledPlans.firstOrNull { it.id == "plan_3m" || it.id == "plan_1y" } ?: enabledPlans.first()).id
+    androidx.compose.runtime.LaunchedEffect(initialReferralCode) {
+        val clean = initialReferralCode.trim()
+        if (clean.isNotBlank()) {
+            prefilledReferralCode = clean
+            activeTab = TAB_REFER
+            onConsumeInitialReferralCode()
         }
     }
-    val selectedPlan = enabledPlans.firstOrNull { it.id == selectedPlanId } ?: enabledPlans.firstOrNull()
+
+    var showReportSheet by remember { mutableStateOf(false) }
+    var reportInitialPlanId by remember { mutableStateOf("") }
+    var reportInitialPaymentRef by remember { mutableStateOf("") }
+    var reportInitialSubId by remember { mutableStateOf("") }
+
     val effectiveGst = plansConfig.effectiveGstPercent
-    val gatewayReady = plansConfig.razorpayEnabled && plansConfig.hasValidRazorpayKey
-
-    val expiresMs = profile?.planExpiresAt?.toDate()?.time ?: 0L
-    val daysLeft = profile?.activePlanDaysRemaining() ?: 0
-    val activePlanName = profile?.planName?.ifBlank { "Free Plan" } ?: "Free Plan"
-    val activeSubId = profile?.activeSubscriptionId.orEmpty().trim()
-    val queued = profile?.queuedPlans.orEmpty()
-    var showAllQueued by remember { mutableStateOf(false) }
-
-    val sectionTabs = remember(enabledPlans.size, visiblePaymentRecords.size, pendingReports.size) {
-        listOf(
-            MinesafTabSpec(PlansSectionTab.PLANS.name, "Plans (${enabledPlans.size})", "plans_tab_plans"),
-            MinesafTabSpec(
-                PlansSectionTab.HISTORY.name,
-                if (visiblePaymentRecords.isNotEmpty()) "History (${visiblePaymentRecords.size})" else "History",
-                "plans_tab_history"
-            ),
-            MinesafTabSpec(
-                PlansSectionTab.SUPPORT.name,
-                if (pendingReports.isNotEmpty()) "Support (${pendingReports.size})" else "Support",
-                "plans_tab_support"
-            )
-        )
+    val gstEnabled = plansConfig.gstEnabled && effectiveGst > 0
+    val gstOffLabel = plansConfig.effectiveGstOffLabel
+    val enabledPlans = remember(plansConfig.plans, effectiveGst) {
+        val list = plansConfig.plans.filter { it.enabled }
+        if (list.isNotEmpty()) list else defaultSubscriptionPlans(effectiveGst)
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // 1. Crisp Google / YouTube Studio Top App Bar
-        MinesafStudioTopBar(
-            title = "Plans & Billing",
-            subtitle = "100% Ad-Free (+$effectiveGst% GST) • Razorpay",
-            actions = {
-                Surface(
-                    color = if (hasActivePaid) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(999.dp)
-                ) {
-                    Text(
-                        text = if (hasActivePaid) "AD-FREE" else "FREE",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (hasActivePaid) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
-            }
-        )
+    LaunchedEffect(enabledPlans) {
+        if (enabledPlans.none { it.id == selectedPlanId }) {
+            selectedPlanId = (enabledPlans.firstOrNull { it.id == "plan_3m" } ?: enabledPlans.first()).id
+        }
+    }
 
-        // 2. Compact Current Membership & Queued Plans Summary Strip (always visible & uncluttered)
+    LaunchedEffect(studioControls.referralSectionEnabled) {
+        if (!studioControls.referralSectionEnabled && activeTab == TAB_REFER) {
+            activeTab = TAB_PLANS
+        }
+    }
+
+    // Dismiss silent user-cancelled checkout receipts cleanly so no stray alert appears
+    LaunchedEffect(lastReceipt) {
+        val r = lastReceipt
+        if (r != null && !r.success && r.cancelled) {
+            viewModel.dismissPaymentReceipt()
+        }
+    }
+
+    val selectedPlan = enabledPlans.firstOrNull { it.id == selectedPlanId } ?: enabledPlans.first()
+    val hasReachedMaxPlans = profile?.hasReachedMaxPlanLimit() == true
+
+    val segments = remember(studioControls.referralSectionEnabled) {
+        buildList {
+            add(NeuSegmentItem(TAB_PLANS, "Plans", "plans_tab_plans"))
+            if (studioControls.referralSectionEnabled) {
+                add(NeuSegmentItem(TAB_REFER, "Refer & Earn", "plans_tab_refer"))
+            }
+            add(NeuSegmentItem(TAB_HISTORY, "History", "plans_tab_history"))
+        }
+    }
+
+    SkripzoNeuCanvasBackground(glowCenterYFraction = 0.14f) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-                .testTag("current_membership_summary_card"),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .fillMaxSize()
+                .statusBarsPadding()
+                .widthIn(max = 600.dp)
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 20.dp)
         ) {
-            MinesafKpiStrip(
-                items = listOf(
-                    MinesafKpiItem(
-                        label = "Active Plan",
-                        value = activePlanName,
-                        caption = if (hasActivePaid) "Ad-Free" else "Ad-Supported",
-                        highlight = hasActivePaid
+            Spacer(Modifier.height(10.dp))
+
+            // 1. Clean Top Header: "Plans" left | circular "?" Help button right (zero clutter)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Plans",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.4).sp
                     ),
-                    MinesafKpiItem(
-                        label = "Expiry / Left",
-                        value = if (hasActivePaid) "${daysLeft}d left" else "No expiry",
-                        caption = if (hasActivePaid && expiresMs > 0L) DeviceUtils.formatDateShort(expiresMs) else "Upgrade anytime",
-                        highlight = hasActivePaid
-                    ),
-                    MinesafKpiItem(
-                        label = "Total Paid",
-                        value = DeviceUtils.formatInr(lifetimeSpendInr.toInt()),
-                        caption = "Lifetime",
-                        highlight = lifetimeSpendInr > 0L
-                    )
+                    color = scheme.onSurface,
+                    modifier = Modifier.testTag("plans_screen_title")
                 )
+
+                // Circular raised "?" Help button (>=48dp touch target)
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .semantics {
+                            contentDescription = "Payment Help & Report Issue"
+                        }
+                        .clickable(
+                            role = Role.Button,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            reportInitialPlanId = selectedPlan.id
+                            reportInitialPaymentRef = ""
+                            reportInitialSubId = ""
+                            viewModel.clearPendingSubscriptionReportDialogState()
+                            showReportSheet = true
+                        }
+                        .testTag("plans_help_btn"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .skripzoNeuShadow(
+                                cornerRadius = 19.dp,
+                                darkBlurPx = 12f,
+                                darkOffsetXPx = 2f,
+                                darkOffsetYPx = 4f,
+                                darkAlpha = 0.34f,
+                                shadowColor = SkripzoNeuTokens.ShadowDark,
+                                highlightColor = SkripzoNeuTokens.HighlightLight
+                            )
+                            .clip(CircleShape)
+                            .background(scheme.surface)
+                            .border(1.dp, SkripzoNeuTokens.Divider, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "?",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = scheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // 2. Segmented Tabs: Plans | Refer & Earn | History
+            SkripzoNeuSegmentedBar(
+                items = segments,
+                selectedKey = activeTab,
+                onSelect = { activeTab = it },
+                reducedMotion = reducedMotion
             )
 
-            if (queued.isNotEmpty() || activeSubId.isNotBlank()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(10.dp),
+            Spacer(Modifier.height(14.dp))
+
+            // 3. Scrollable Tab Body with full clearance above floating bottom nav
+            AnimatedContent(
+                targetState = activeTab,
+                transitionSpec = {
+                    if (reducedMotion) {
+                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                    } else {
+                        fadeIn(tween(170)) togetherWith fadeOut(tween(120))
+                    }
+                },
+                label = "plans_tab_switch",
+                modifier = Modifier.weight(1f)
+            ) { tab ->
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = queued.isNotEmpty()) { showAllQueued = !showAllQueued }
-                        .testTag("toggle_queued_plans_button")
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(bottom = maxOf(110.dp, SKRIPZO_FLOATING_NAV_SCROLL_CLEARANCE)),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Schedule,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = if (queued.isNotEmpty()) {
-                                        "Queued Plans (${queued.size}): ${queued.first().planName} auto-starts on expiry"
-                                    } else {
-                                        "Sub ID: $activeSubId • Smart Queueing ready"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (queued.isNotEmpty()) {
-                                Text(
-                                    text = if (showAllQueued) "Hide" else "View",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-
-                        if (showAllQueued && queued.isNotEmpty()) {
-                            queued.forEachIndexed { index, q ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 2.dp)
-                                        .testTag("queued_plan_row_$index"),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "#${index + 1} • ${q.planName} (${q.durationDays}d)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = "QUEUED",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. Crisp Google / YouTube Underline Tab Bar (Plans | History | Support)
-        MinesafUnderlineTabBar(
-            tabs = sectionTabs,
-            selectedKey = activeSectionTab.name,
-            onSelect = { key ->
-                PlansSectionTab.entries.firstOrNull { it.name == key }?.let { activeSectionTab = it }
-            }
-        )
-
-        // 4. Focused Zero-Long-Scroll Viewport Pane
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-        ) {
-            when (activeSectionTab) {
-                PlansSectionTab.PLANS -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (!plansConfig.razorpayEnabled) {
-                            MinesafCard(
-                                borderColor = MaterialTheme.colorScheme.error,
-                                contentPadding = 12.dp
-                            ) {
-                                Text(
-                                    text = "Razorpay Checkout Temporarily Paused",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                                Text(
-                                    text = "New subscription purchases are temporarily paused by Admin. Active and queued plans continue working normally.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else if (!plansConfig.hasValidRazorpayKey) {
-                            MinesafCard(
-                                borderColor = MaterialTheme.colorScheme.error,
-                                contentPadding = 12.dp
-                            ) {
-                                Text(
-                                    text = "Razorpay Gateway Setup Pending",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                                Text(
-                                    text = "Admin needs to connect a valid Razorpay Key ID (rzp_test_... or rzp_live_...) in the Admin Panel before checkout can launch.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else if (!checkoutStatusLabel.isNullOrBlank()) {
-                            MinesafCard(
-                                borderColor = MaterialTheme.colorScheme.primary,
-                                contentPadding = 12.dp
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    Text(
-                                        text = checkoutStatusLabel.orEmpty(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
-
-                        if (enabledPlans.isEmpty() || selectedPlan == null) {
-                            MinesafCard {
-                                Text(
-                                    text = "No paid plans are currently active. Check back soon or contact Admin support.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else {
-                            // Horizontal Duration Tier Selector Pills (Google One style)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                enabledPlans.forEach { plan ->
-                                    val isSelected = plan.id == selectedPlan.id
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                        border = BorderStroke(
-                                            width = if (isSelected) 1.5.dp else 1.dp,
-                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                                        ),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 74.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .clickable { selectedPlanId = plan.id }
-                                            .testTag("plan_tier_chip_${plan.id}")
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 9.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Text(
-                                                text = when {
-                                                    plan.durationDays >= 360 -> "1 Year"
-                                                    plan.durationDays >= 85 -> "3 Months"
-                                                    plan.durationDays >= 28 -> "1 Month"
-                                                    else -> "${plan.durationDays}d"
-                                                },
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                            Text(
-                                                text = DeviceUtils.formatInr(plan.priceInr),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1
-                                            )
-                                            if (plan.badge.isNotBlank()) {
-                                                Text(
-                                                    text = plan.badge,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Focused Selected Plan Checkout Card (+18% GST & Razorpay CTA)
-                            SubscriptionPlanCard(
-                                plan = selectedPlan,
-                                gstPercent = effectiveGst,
-                                isQueueMode = hasActivePaid,
-                                checkoutEnabled = gatewayReady,
-                                gatewayKeyMissing = plansConfig.razorpayEnabled && !plansConfig.hasValidRazorpayKey,
+                    when (tab) {
+                        TAB_REFER -> {
+                            PlansReferTab(
+                                profile = profile,
+                                referralConfig = referralConfig,
+                                summary = referralSummary,
+                                rewards = referralRewards,
+                                withdrawals = withdrawalRequests,
                                 isProcessing = isProcessing,
-                                onBuy = { checkoutPlan = selectedPlan }
-                            )
-                        }
-
-                        if (!isAdFree && adsConfig.adsEnabled && adsConfig.bannerEnabled) {
-                            MinesafBannerAd(
-                                placement = AdPlacement.PLANS_FOOTER_BANNER,
-                                adsConfig = adsConfig,
-                                isAdFree = isAdFree
-                            )
-                        }
-                    }
-                }
-
-                PlansSectionTab.HISTORY -> {
-                    val previewRecords = remember(visiblePaymentRecords) { visiblePaymentRecords.take(4) }
-                    MinesafCard(
-                        contentPadding = 12.dp,
-                        contentSpacing = 8.dp,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("payment_history_card")
-                    ) {
-                        MinesafSectionHeader(
-                            title = "Payment & Subscription History",
-                            subtitle = if (visiblePaymentRecords.isEmpty()) {
-                                "Total Paid: ${DeviceUtils.formatInr(lifetimeSpendInr.toInt())} • Verified records"
-                            } else {
-                                "Recent ${previewRecords.size} of ${visiblePaymentRecords.size} • Total Paid ${DeviceUtils.formatInr(lifetimeSpendInr.toInt())}"
-                            },
-                            icon = Icons.Outlined.Verified
-                        )
-
-                        if (previewRecords.isEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "No subscription payment records yet. Every purchase generates a trackable Subscription ID (MSUB-...) right here.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        } else {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                previewRecords.forEach { record ->
-                                    PaymentHistoryRow(
-                                        record = record,
-                                        onDeleteClick = { paymentPendingDelete = record }
+                                prefilledReferralCode = prefilledReferralCode,
+                                onApplyReferralCode = { code ->
+                                    viewModel.claimReferralCodeManually(code)
+                                },
+                                onSubmitWithdrawal = { type, amount, brand, upi, acc, ifsc, holder ->
+                                    viewModel.submitWithdrawalRequest(
+                                        type = type,
+                                        amountInr = amount,
+                                        voucherBrand = brand,
+                                        upiId = upi,
+                                        bankAccountNumber = acc,
+                                        ifscCode = ifsc,
+                                        accountHolderName = holder
                                     )
-                                }
-                            }
+                                },
+                                onToast = { viewModel.showToast(it) }
+                            )
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedButton(
-                                onClick = { showAllPaymentsSheet = true },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp)
-                                    .testTag("view_all_payment_history_button")
-                            ) {
-                                Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(17.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (visiblePaymentRecords.size > previewRecords.size) {
-                                        "View All (${visiblePaymentRecords.size})"
+                        TAB_HISTORY -> {
+                            PlansHistoryTab(
+                                profile = profile,
+                                paymentRecords = visiblePaymentRecords,
+                                rewards = referralRewards,
+                                withdrawals = withdrawalRequests,
+                                commissionPercent = referralConfig.effectiveCommissionPercent,
+                                onClearSubscriptions = { viewModel.clearPaymentHistory() },
+                                onOpenReportSheet = {
+                                    reportInitialPlanId = selectedPlan.id
+                                    reportInitialPaymentRef = ""
+                                    reportInitialSubId = ""
+                                    viewModel.clearPendingSubscriptionReportDialogState()
+                                    showReportSheet = true
+                                },
+                                onToast = { viewModel.showToast(it) }
+                            )
+                        }
+
+                        else -> {
+                            PlansMainTabContent(
+                                profile = profile,
+                                isAdFree = isAdFree,
+                                hasReachedMaxPlans = hasReachedMaxPlans,
+                                plans = enabledPlans,
+                                selectedPlan = selectedPlan,
+                                gstEnabled = gstEnabled,
+                                effectiveGst = effectiveGst,
+                                gstOffLabel = gstOffLabel,
+                                reducedMotion = reducedMotion,
+                                onSelectPlan = { selectedPlanId = it.id },
+                                onContinueToPayment = {
+                                    if (hasReachedMaxPlans) {
+                                        viewModel.showToast("Max 2 plans active (1 Active + 1 Backup).")
                                     } else {
-                                        "View All"
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (visiblePaymentRecords.isNotEmpty()) {
-                                OutlinedButton(
-                                    onClick = { showClearPaymentHistoryConfirm = true },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.error
-                                    ),
-                                    modifier = Modifier
-                                        .height(46.dp)
-                                        .testTag("clear_payment_history_button")
-                                ) {
-                                    Icon(Icons.Outlined.DeleteForever, contentDescription = null, modifier = Modifier.size(17.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("Clear", maxLines = 1, softWrap = false)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                PlansSectionTab.SUPPORT -> {
-                    val visibleReports = if (showAllPendingReports) pendingReports else pendingReports.take(3)
-                    MinesafCard(
-                        contentPadding = 12.dp,
-                        contentSpacing = 10.dp,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        MinesafSectionHeader(
-                            title = "Payment Pending or Not Activated?",
-                            subtitle = "If Razorpay deducted money and your plan has not activated yet, report it directly to Admin.",
-                            icon = Icons.Outlined.ReportProblem,
-                            iconContainerColor = MaterialTheme.colorScheme.errorContainer,
-                            iconTint = MaterialTheme.colorScheme.error
-                        )
-                        OutlinedButton(
-                            onClick = onOpenPendingReport,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                                .testTag("report_pending_subscription_button")
-                        ) {
-                            Icon(Icons.Outlined.ReportProblem, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Report Pending Subscription", style = MaterialTheme.typography.labelLarge)
-                        }
-
-                        if (pendingReports.isNotEmpty()) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Submitted Reports (${pendingReports.size})",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                if (pendingReports.size > 3) {
-                                    TextButton(
-                                        onClick = { showAllPendingReports = !showAllPendingReports },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                                    ) {
-                                        Text(
-                                            text = if (showAllPendingReports) "Show fewer" else "View all (${pendingReports.size})",
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
+                                        checkoutPlan = selectedPlan
                                     }
                                 }
-                            }
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                visibleReports.forEach { report ->
-                                    PendingReportRow(report = report)
-                                }
-                            }
+                            )
                         }
                     }
                 }
@@ -629,919 +354,496 @@ fun PlansScreen(
         }
     }
 
-    checkoutPlan?.let { selected ->
-        InAppRazorpayCheckoutSheet(
-            plan = selected,
-            plansConfig = plansConfig,
-            hasServerOrderBackend = apiProviders.hasValidHttpsBackend,
-            isQueueMode = hasActivePaid,
+    // Secure Checkout Bottom Sheet with Promo Code + Dynamic GST / GST-OFF Gift Engine
+    checkoutPlan?.let { planToBuy ->
+        PlansSecureCheckoutSheet(
+            plan = planToBuy,
+            gstEnabled = gstEnabled,
+            gstPercent = effectiveGst,
+            gstOffLabel = gstOffLabel,
+            uid = profile?.userId.orEmpty().ifBlank { profile?.id.orEmpty() },
             isProcessing = isProcessing,
-            checkoutStatusLabel = checkoutStatusLabel,
-            onConfirmPay = {
+            onPay = { promoCode, promoDiscountInr ->
+                val hostActivity = context.findHostActivity()
+                if (hostActivity == null) {
+                    viewModel.showToast("Unable to open checkout. Please restart the app and try again.")
+                    return@PlansSecureCheckoutSheet
+                }
                 checkoutPlan = null
-                viewModel.launchPlanCheckout(activity, selected)
+                viewModel.launchPlanCheckout(hostActivity, planToBuy, promoCode, promoDiscountInr)
             },
             onDismiss = { checkoutPlan = null }
         )
     }
 
-    lastReceipt?.let { receipt ->
-        PaymentCheckoutReceiptDialog(
-            receipt = receipt,
-            onRetry = {
-                val retryPlan = plansConfig.plans.firstOrNull { it.id == receipt.planId }
-                viewModel.dismissPaymentReceipt()
-                if (retryPlan != null) {
-                    checkoutPlan = retryPlan
-                }
-            },
-            onReportIssue = {
-                viewModel.dismissPaymentReceipt()
-                onOpenPendingReport()
-            },
-            onDismiss = { viewModel.dismissPaymentReceipt() }
-        )
-    }
-
-    if (showAllPaymentsSheet) {
-        PaymentHistoryBottomSheet(
-            records = visiblePaymentRecords,
-            lifetimeSpendInr = lifetimeSpendInr,
-            onDeleteItem = { paymentPendingDelete = it },
-            onClearAll = { showClearPaymentHistoryConfirm = true },
-            onDismiss = { showAllPaymentsSheet = false }
-        )
-    }
-
-    paymentPendingDelete?.let { pendingRecord ->
-        AlertDialog(
-            onDismissRequest = { paymentPendingDelete = null },
-            title = { Text("Delete Payment Record?") },
-            text = {
-                Text(
-                    "Remove \"${pendingRecord.planName.ifBlank { pendingRecord.planId }} • ${DeviceUtils.formatInr(pendingRecord.amountInr.toInt())}\" from your payment history list? Your active plans and lifetime total remain preserved."
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.deletePaymentHistoryItem(pendingRecord)
-                        paymentPendingDelete = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("confirm_delete_payment_record_button")
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { paymentPendingDelete = null }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
-    if (showClearPaymentHistoryConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearPaymentHistoryConfirm = false },
-            title = { Text("Clear Payment History?") },
-            text = {
-                Text(
-                    "This will clear all ${visiblePaymentRecords.size} entries from your visible payment & subscription history. Your active/queued plans and lifetime total remain preserved."
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showClearPaymentHistoryConfirm = false
-                        viewModel.clearPaymentHistory()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("confirm_clear_payment_history_button")
-                ) {
-                    Text("Clear History")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearPaymentHistoryConfirm = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun SubscriptionPlanCard(
-    plan: SubscriptionPlanConfig,
-    gstPercent: Int,
-    isQueueMode: Boolean,
-    checkoutEnabled: Boolean,
-    gatewayKeyMissing: Boolean,
-    isProcessing: Boolean,
-    onBuy: () -> Unit
-) {
-    val isDark = LocalMinesafDarkTheme.current
-    val gstAmount = plan.gstAmountInr(gstPercent)
-    val totalPayable = plan.totalWithGstInr(gstPercent)
-    val isHighlighted = plan.id == "plan_3m" || plan.id == "plan_1y"
-
-    MinesafCard(
-        borderColor = if (isHighlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else Color.Unspecified,
-        borderWidth = if (isHighlighted) 1.1.dp else 0.65.dp,
-        contentPadding = 12.dp,
-        contentSpacing = 8.dp,
-        modifier = Modifier.testTag("subscription_plan_card_${plan.id}")
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = plan.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (plan.badge.isNotBlank()) {
-                        Surface(
-                            color = if (isHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = plan.badge,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isHighlighted) Color.White else MaterialTheme.colorScheme.onSecondaryContainer,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                    Text(
-                        text = "${plan.durationLabel} • 100% Ad-Free",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = DeviceUtils.formatInr(plan.priceInr),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1
-                )
-                Text(
-                    text = "+ $gstPercent% GST",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
-        }
-
-        if (plan.tagline.isNotBlank()) {
-            Text(
-                text = plan.tagline,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.78f),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Base ${DeviceUtils.formatInr(plan.priceInr)} + GST ($gstPercent%) ${DeviceUtils.formatInr(gstAmount)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Total ${DeviceUtils.formatInr(totalPayable)}",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1
-                )
-            }
-        }
-
-        val ctaLabel = when {
-            gatewayKeyMissing -> "Razorpay Setup Pending"
-            !checkoutEnabled -> "Checkout Paused by Admin"
-            isQueueMode -> "Queue Next Plan • ${DeviceUtils.formatInr(totalPayable)}"
-            else -> "Subscribe via Razorpay • ${DeviceUtils.formatInr(totalPayable)}"
-        }
-
-        if (isHighlighted) {
-            MinesafGradientButton(
-                text = ctaLabel,
-                enabled = checkoutEnabled && !isProcessing,
-                height = 48.dp,
-                leadingIcon = if (isQueueMode) Icons.Outlined.Schedule else Icons.Outlined.Bolt,
-                onClick = onBuy,
-                modifier = Modifier.testTag("buy_plan_button_${plan.id}")
-            )
-        } else {
-            Button(
-                onClick = onBuy,
-                enabled = checkoutEnabled && !isProcessing,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("buy_plan_button_${plan.id}")
-            ) {
-                if (isProcessing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                } else {
-                    Icon(
-                        imageVector = if (isQueueMode) Icons.Outlined.Schedule else Icons.Outlined.Verified,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(ctaLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PaymentHistoryBottomSheet(
-    records: List<PaymentRecord>,
-    lifetimeSpendInr: Long,
-    onDeleteItem: (PaymentRecord) -> Unit,
-    onClearAll: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Verified,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Column {
-                        Text(
-                            text = "Payment & Subscription History",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${records.size} records • Total Paid: ${DeviceUtils.formatInr(lifetimeSpendInr.toInt())}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    if (records.isNotEmpty()) {
-                        TextButton(
-                            onClick = onClearAll,
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            modifier = Modifier.testTag("sheet_clear_payment_history_button")
-                        ) {
-                            Text("Clear All")
-                        }
-                    }
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("close_payment_history_sheet_button")
-                    ) {
-                        Text("Close")
-                    }
-                }
-            }
-
-            if (records.isEmpty()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "No subscription payment records yet. Every purchase generates a trackable Subscription ID (MSUB-...) right here.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
+    // Payment Success / Activation Delay Modals with PDF + PNG Invoice downloads
+    val receipt = lastReceipt
+    if (receipt != null) {
+        if (receipt.success) {
+            val matchedPlan = enabledPlans.firstOrNull { it.id == receipt.planId }
+            val fallbackExpiry = System.currentTimeMillis() + ((matchedPlan?.durationDays ?: 90) * 86_400_000L)
+            val validUntilMs = if (!receipt.queued) {
+                profile?.planExpiresAt?.toDate()?.time?.takeIf { it > 0L } ?: fallbackExpiry
             } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 460.dp)
-                        .testTag("full_payment_history_list"),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    itemsIndexed(
-                        items = records,
-                        key = { index, item ->
-                            item.id.ifBlank { "${index}_${item.subscriptionId}_${item.paymentId}" }
-                        }
-                    ) { _, record ->
-                        PaymentHistoryRow(
-                            record = record,
-                            onDeleteClick = { onDeleteItem(record) }
-                        )
-                    }
-                }
+                profile?.queuedPlans?.lastOrNull()?.let { queuedEntry ->
+                    val activeEnd = profile?.planExpiresAt?.toDate()?.time ?: System.currentTimeMillis()
+                    activeEnd + (queuedEntry.durationDays * 86_400_000L)
+                } ?: fallbackExpiry
             }
+            PlansPaymentSuccessDialog(
+                receipt = receipt,
+                profile = profile,
+                validUntilMillis = validUntilMs,
+                onStartCreating = { viewModel.dismissPaymentReceipt() },
+                onViewHistory = {
+                    viewModel.dismissPaymentReceipt()
+                    activeTab = TAB_HISTORY
+                },
+                onToast = { viewModel.showToast(it) },
+                onDismiss = { viewModel.dismissPaymentReceipt() }
+            )
+        } else if (!receipt.cancelled && receipt.paymentId.isNotBlank()) {
+            PlansActivationDelayDialog(
+                receipt = receipt,
+                isRetrying = isProcessing,
+                onRetryActivation = { viewModel.retryPendingActivation(receipt) },
+                onReportIssue = {
+                    reportInitialPlanId = receipt.planId
+                    reportInitialPaymentRef = receipt.paymentId
+                    reportInitialSubId = receipt.subscriptionId
+                    viewModel.dismissPaymentReceipt()
+                    viewModel.clearPendingSubscriptionReportDialogState()
+                    showReportSheet = true
+                },
+                onDismiss = { viewModel.dismissPaymentReceipt() }
+            )
         }
     }
-}
 
-private fun sanitizePaymentAdminNote(note: String): String {
-    val trimmed = note.trim()
-    if (trimmed.isBlank()) return ""
-    val stripped = trimmed
-        .replace(Regex("^Note:\\s*", RegexOption.IGNORE_CASE), "")
-        .trim()
-    return when (stripped.lowercase()) {
-        "", "undefined", "null", "n/a", "none" -> ""
-        else -> stripped
-    }
-}
-
-private fun sanitizePaymentField(value: String): String {
-    val trimmed = value.trim()
-    return when (trimmed.lowercase()) {
-        "", "undefined", "null" -> ""
-        else -> trimmed
+    // Report Payment Issue Bottom Sheet
+    if (showReportSheet) {
+        PlansReportIssueSheet(
+            plans = enabledPlans,
+            gstPercent = effectiveGst,
+            initialPlanId = reportInitialPlanId,
+            initialPaymentRef = reportInitialPaymentRef,
+            initialSubscriptionId = reportInitialSubId,
+            isSubmitting = isProcessing,
+            submitError = pendingReportSubmitError,
+            onSubmit = { plan, amountPaid, ref, whatsapp, note, subId, statusKey ->
+                viewModel.submitPendingSubscriptionReport(
+                    plan = plan,
+                    amountPaidInr = amountPaid,
+                    paymentReference = ref,
+                    whatsappNumber = whatsapp,
+                    issueNote = note,
+                    subscriptionId = subId,
+                    paymentStatus = statusKey,
+                    onSuccess = {
+                        showReportSheet = false
+                        viewModel.clearPendingSubscriptionReportDialogState()
+                    }
+                )
+            },
+            onDismiss = {
+                showReportSheet = false
+                viewModel.clearPendingSubscriptionReportDialogState()
+            }
+        )
     }
 }
 
 @Composable
-private fun PaymentHistoryRow(
-    record: PaymentRecord,
-    onDeleteClick: (() -> Unit)? = null
+private fun PlansMainTabContent(
+    profile: UserProfile?,
+    isAdFree: Boolean,
+    hasReachedMaxPlans: Boolean,
+    plans: List<SubscriptionPlanConfig>,
+    selectedPlan: SubscriptionPlanConfig,
+    gstEnabled: Boolean,
+    effectiveGst: Int,
+    gstOffLabel: String,
+    reducedMotion: Boolean,
+    onSelectPlan: (SubscriptionPlanConfig) -> Unit,
+    onContinueToPayment: () -> Unit
 ) {
-    val normalized = record.status.lowercase()
-    val isCancelled = record.isCancelledAttempt
-    val statusLabel = when {
-        normalized == "successful" -> "SUCCESSFUL"
-        isCancelled -> "CANCELLED"
-        normalized == "failed" -> "FAILED"
-        else -> normalized.uppercase()
+    val scheme = MaterialTheme.colorScheme
+    val bannerText = if (!gstEnabled) {
+        gstOffLabel.ifBlank { "GST FREE — Special Gift From SKRIPZO!" }
+    } else if (isAdFree) {
+        val activeName = profile?.planName?.ifBlank { "Ad-Free Pro" } ?: "Ad-Free Pro"
+        "Active: $activeName • 100% Ad-Free Studio"
+    } else {
+        "100% Ad-Free Studio • Full-Screen Tools • Extra AI Credits"
     }
-    val badgeBg = when {
-        normalized == "successful" -> MaterialTheme.colorScheme.secondaryContainer
-        normalized == "failed" -> MaterialTheme.colorScheme.errorContainer
-        else -> MaterialTheme.colorScheme.primaryContainer
-    }
-    val badgeFg = when {
-        normalized == "successful" -> MaterialTheme.colorScheme.onSecondaryContainer
-        normalized == "failed" -> MaterialTheme.colorScheme.onErrorContainer
-        else -> MaterialTheme.colorScheme.onPrimaryContainer
-    }
-    val cleanSubId = remember(record.subscriptionId) { sanitizePaymentField(record.subscriptionId) }
-    val cleanPaymentId = remember(record.paymentId) { sanitizePaymentField(record.paymentId) }
-    val cleanNote = remember(record.adminNote) { sanitizePaymentAdminNote(record.adminNote) }
-    val ts = record.createdAt?.toDate()?.time ?: 0L
+
+    // 1. Compact GST / Offer Banner Pill (Matching Pro Channel Review)
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
         shape = RoundedCornerShape(12.dp),
+        color = scheme.primaryContainer,
+        border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.40f)),
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("payment_history_row_${cleanSubId.ifBlank { record.id }}")
+            .testTag("plans_offer_banner_pill")
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+        Text(
+            text = bannerText,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.5.sp
+            ),
+            color = scheme.primary,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+        )
+    }
+
+    // 2. Sleek Single-Row Horizontal Plan Pills ("Choose Your Plan")
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = "Choose Your Plan",
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp
+            ),
+            color = scheme.onSurface
+        )
+
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("plans_horizontal_selector")
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${record.planName.ifBlank { record.planId }} • ${DeviceUtils.formatInr(record.amountInr.toInt())}",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(8.dp))
-                Surface(color = badgeBg, shape = RoundedCornerShape(6.dp)) {
-                    Text(
-                        text = statusLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeFg,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
-                if (onDeleteClick != null) {
-                    IconButton(
-                        onClick = onDeleteClick,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("delete_payment_record_${cleanSubId.ifBlank { record.id }}")
+            items(plans, key = { it.id }) { plan ->
+                val isSelected = plan.id == selectedPlan.id
+                val pillName = shortPlanPillLabel(plan)
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (isSelected) scheme.primary else scheme.surface,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (isSelected) scheme.primary else SkripzoNeuTokens.Divider
+                    ),
+                    shadowElevation = if (isSelected) 3.dp else 0.dp,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics { selected = isSelected }
+                        .clickable(role = Role.Tab) { onSelectPlan(plan) }
+                        .testTag("plan_card_${plan.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Delete,
-                            contentDescription = "Delete payment record",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            text = pillName,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (isSelected) scheme.onPrimary else scheme.onSurface,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "₹${plan.priceInr}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = if (isSelected) scheme.onPrimary.copy(alpha = 0.88f) else scheme.primary,
+                            maxLines = 1
                         )
                     }
                 }
             }
-            Text(
-                text = buildString {
-                    if (cleanSubId.isNotBlank()) append("Sub ID: $cleanSubId")
-                    if (cleanPaymentId.isNotBlank()) {
-                        if (isNotEmpty()) append(" • ")
-                        append(cleanPaymentId)
-                    }
-                    if (record.queued) {
-                        if (isNotEmpty()) append(" • ")
-                        append("Queued")
-                    }
-                }.ifBlank { "Checkout initiated" },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = buildString {
-                    append("Base ₹${record.baseAmountInr} + GST ₹${record.gstAmountInr}")
-                    if (ts > 0L) {
-                        append(" • ")
-                        append(DeviceUtils.formatTimestamp(ts))
-                    }
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (cleanNote.isNotBlank()) {
-                Text(
-                    text = "Note: $cleanNote",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (normalized == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
-                )
-            }
         }
-    }
-}
 
-@Composable
-private fun PendingReportRow(report: PendingSubscriptionReport) {
-    val badgeBg = when (report.status.lowercase()) {
-        "approved", "resolved" -> MaterialTheme.colorScheme.secondaryContainer
-        "rejected" -> MaterialTheme.colorScheme.errorContainer
-        else -> MaterialTheme.colorScheme.primaryContainer
-    }
-    val badgeFg = when (report.status.lowercase()) {
-        "approved", "resolved" -> MaterialTheme.colorScheme.onSecondaryContainer
-        "rejected" -> MaterialTheme.colorScheme.onErrorContainer
-        else -> MaterialTheme.colorScheme.onPrimaryContainer
-    }
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${report.planName.ifBlank { report.planId }} • ${DeviceUtils.formatInr(report.amountPaidInr)}",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Surface(color = badgeBg, shape = RoundedCornerShape(6.dp)) {
-                    Text(
-                        text = report.status.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeFg,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
+        // 3. Single Focused Plan Details Card (Exact Pro Channel Review split layout)
+        AnimatedContent(
+            targetState = selectedPlan,
+            transitionSpec = {
+                if (reducedMotion) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                } else {
+                    fadeIn(tween(200)) togetherWith fadeOut(tween(140))
                 }
-            }
-            Text(
-                text = "Ref: ${report.paymentReference}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (report.adminNote.isNotBlank()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        Icons.Outlined.CheckCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = "Admin: ${report.adminNote}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
-            }
-        }
-    }
-}
+            },
+            label = "selected_plan_detail"
+        ) { plan ->
+            val creditsCount = plan.effectiveAiCredits
+            val speedLabel = plan.processingTier.ifBlank { "Priority Speed" }
 
-@Composable
-private fun PlanMetricTile(
-    label: String,
-    value: String,
-    highlight: Boolean,
-    supportingText: String? = null,
-    modifier: Modifier = Modifier
-) {
-    val isDark = LocalMinesafDarkTheme.current
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (highlight) {
-            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.65f else 0.78f)
-        },
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (highlight) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.ExtraBold,
-                color = if (highlight) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!supportingText.isNullOrBlank()) {
-                Text(
-                    text = supportingText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (highlight) {
-                        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun InAppRazorpayCheckoutSheet(
-    plan: SubscriptionPlanConfig,
-    plansConfig: PlansConfig,
-    hasServerOrderBackend: Boolean,
-    isQueueMode: Boolean,
-    isProcessing: Boolean,
-    checkoutStatusLabel: String?,
-    onConfirmPay: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val effectiveGst = plansConfig.effectiveGstPercent
-    val gstAmt = plan.gstAmountInr(effectiveGst)
-    val totalAmt = plan.totalWithGstInr(effectiveGst)
-    val gatewayReady = plansConfig.razorpayEnabled && plansConfig.hasValidRazorpayKey
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "In-App Razorpay Checkout",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(
-                        text = plansConfig.effectiveMode.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
+            SkripzoNeuCard(
+                cornerRadius = 24.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("plan_details_card")
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp)
+                        .animateContentSize(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = plan.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "${plan.durationLabel} • 100% Ad-Free Studio • ${if (isQueueMode) "Auto-Queued after active plan" else "Activates Immediately"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-                    CheckoutPriceRow("Base Plan Price", DeviceUtils.formatInr(plan.priceInr))
-                    CheckoutPriceRow(
-                        if (effectiveGst > 0) "GST ($effectiveGst%)" else "GST",
-                        DeviceUtils.formatInr(gstAmt)
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                    // Top Row (Left: Title, Validity, AI Credits Pill | Right: Price + GST Pill)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Top
                     ) {
-                        Text(
-                            text = "Total Payable",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = DeviceUtils.formatInr(totalAmt),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = plan.name,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 20.sp
+                                ),
+                                color = scheme.onSurface
+                            )
+                            Text(
+                                text = "Valid for ${plan.durationDays} days • Instant Activation",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = scheme.primary
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = scheme.primaryContainer.copy(alpha = 0.65f)
+                            ) {
+                                Text(
+                                    text = "$creditsCount AI Credits • $speedLabel",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = scheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "₹${plan.priceInr}",
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
+                                color = scheme.primary
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (gstEnabled) scheme.surfaceVariant else scheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = if (gstEnabled) "+ $effectiveGst% GST" else "GST Free",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.5.sp
+                                    ),
+                                    color = if (gstEnabled) scheme.onSurfaceVariant else scheme.primary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = SkripzoNeuTokens.Divider)
+
+                    // Benefits & What You Get Section
+                    Text(
+                        text = "Benefits & What You Get",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.onSurface
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        plan.effectiveFeatures.forEach { feature ->
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CheckCircle,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .padding(top = 2.dp)
+                                )
+                                Text(
+                                    text = feature,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 19.sp
+                                    ),
+                                    color = scheme.onSurface
+                                )
+                            }
+                        }
+                    }
+
+                    // Primary CTA cleanly inside the card
+                    if (hasReachedMaxPlans) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = scheme.surfaceVariant,
+                            border = BorderStroke(1.dp, SkripzoNeuTokens.Divider),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .clickable(role = Role.Button, onClick = onContinueToPayment)
+                                .testTag("plans_max_limit_btn")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            ) {
+                                PlansLockIcon(
+                                    color = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.size(8.dp))
+                                Text(
+                                    text = "Max 2 Plans Active (1 Active + 1 Backup)",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    } else {
+                        SkripzoNeuButton(
+                            onClick = onContinueToPayment,
+                            isAccent = true,
+                            height = 50.dp,
+                            cornerRadius = 14.dp,
+                            reducedMotion = reducedMotion,
+                            modifier = Modifier.testTag("plans_continue_pay_btn")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Continue to Checkout",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = scheme.onPrimary
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                    contentDescription = null,
+                                    tint = scheme.onPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
 
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+    // 4. Compact Free vs Paid Comparison Strip
+    SkripzoNeuCard(
+        cornerRadius = 20.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("plans_comparison_strip")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "UPI • Cards • Netbanking • Wallets (100% Inside App)",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                    Text(
-                        text = if (plansConfig.hasValidRazorpayKey) {
-                            buildString {
-                                append("Gateway Key: ${plansConfig.maskedRazorpayKeyId} • ")
-                                append(
-                                    if (hasServerOrderBackend) {
-                                        "Server Order ID + HMAC Verification Active"
-                                    } else {
-                                        "Direct In-App SDK (${plansConfig.effectiveMode.uppercase()} Mode)"
-                                    }
-                                )
-                            }
-                        } else {
-                            "Razorpay API Key ID is not connected in Admin Panel yet."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
+                Text(
+                    text = "Compare",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface,
+                    modifier = Modifier.weight(1.2f)
+                )
+                Text(
+                    text = "Free",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "Pro",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.primary,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f)
+                )
             }
-
-            MinesafGradientButton(
-                text = checkoutStatusLabel ?: if (isProcessing) "Opening Razorpay..." else "Pay ${DeviceUtils.formatInr(totalAmt)} Securely",
-                enabled = gatewayReady && !isProcessing,
-                height = 50.dp,
-                leadingIcon = Icons.Outlined.Verified,
-                onClick = onConfirmPay,
-                modifier = Modifier.testTag("confirm_in_app_razorpay_pay")
-            )
-
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            ) {
-                Text("Cancel")
-            }
+            HorizontalDivider(color = SkripzoNeuTokens.Divider)
+            PlanCompareRow("Ads", "With Ads", "100% Ad-Free")
+            PlanCompareRow("AI Credits", "3 / day", "${selectedPlan.effectiveAiCredits} Credits")
+            PlanCompareRow("Speed", "Standard", selectedPlan.processingTier.ifBlank { "Priority" })
         }
     }
 }
 
+private fun shortPlanPillLabel(plan: SubscriptionPlanConfig): String = when {
+    plan.id == "plan_starter" || plan.name.contains("Starter", ignoreCase = true) -> "Starter"
+    else -> shortDurationLabel(plan)
+}
+
 @Composable
-private fun CheckoutPriceRow(label: String, value: String) {
+private fun PlanCompareRow(label: String, freeValue: String, paidValue: String) {
+    val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+            color = scheme.onSurface,
+            modifier = Modifier.weight(1.2f)
         )
         Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
+            text = freeValue,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+            color = scheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = paidValue,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
+            color = scheme.primary,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
         )
     }
 }
 
-@Composable
-private fun PaymentCheckoutReceiptDialog(
-    receipt: PaymentCheckoutReceipt,
-    onRetry: () -> Unit,
-    onReportIssue: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                imageVector = if (receipt.success) Icons.Outlined.Verified else Icons.Outlined.ReportProblem,
-                contentDescription = null,
-                tint = if (receipt.success) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(34.dp)
-            )
-        },
-        title = {
-            Text(
-                text = when {
-                    receipt.success && receipt.queued -> "Plan Queued Successfully"
-                    receipt.success -> "Subscription Activated!"
-                    receipt.cancelled -> "Payment Cancelled"
-                    else -> "Payment Not Completed"
-                },
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.ExtraBold
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = receipt.message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        CheckoutPriceRow("Plan", receipt.planName)
-                        if (receipt.subscriptionId.isNotBlank()) {
-                            CheckoutPriceRow("Subscription ID", receipt.subscriptionId)
-                        }
-                        if (receipt.paymentId.isNotBlank()) {
-                            CheckoutPriceRow("Razorpay ID", receipt.paymentId)
-                        }
-                        CheckoutPriceRow("Base + GST", "${DeviceUtils.formatInr(receipt.baseAmountInr)} + ${DeviceUtils.formatInr(receipt.gstAmountInr)}")
-                        CheckoutPriceRow("Total", DeviceUtils.formatInr(receipt.totalAmountInr))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            if (receipt.success) {
-                Button(onClick = onDismiss) {
-                    Text("Done")
-                }
-            } else {
-                Button(onClick = onRetry) {
-                    Text("Retry Payment")
-                }
-            }
-        },
-        dismissButton = {
-            if (!receipt.success) {
-                TextButton(onClick = onReportIssue) {
-                    Text("Report Pending")
-                }
-            }
-        }
-    )
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
+private fun Context.findHostActivity(): Activity? {
+    var ctx = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
 }

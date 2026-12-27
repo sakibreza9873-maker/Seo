@@ -225,11 +225,22 @@ class AuthViewModel(
                 } else {
                     val displayParts = user.displayName.orEmpty().trim().split(" ", limit = 2)
                     val currentForm = _formState.value
-                    val resolvedFirst = currentForm.firstName.ifBlank { displayParts.getOrElse(0) { "" } }
-                    val resolvedLast = currentForm.lastName.ifBlank { displayParts.getOrElse(1) { "" } }
-                    val suggestedHandle = currentForm.uniqueUserId.ifBlank {
+                    val emailLocalPart = user.email.orEmpty()
+                        .substringBefore("@")
+                        .replace(Regex("[^a-zA-Z0-9 ]"), " ")
+                        .trim()
+                        .split(" ")
+                        .firstOrNull()
+                        .orEmpty()
+                    val resolvedFirst = currentForm.firstName.trim()
+                        .ifBlank { displayParts.getOrElse(0) { "" }.trim() }
+                        .ifBlank { emailLocalPart.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() } }
+                        .ifBlank { "Creator" }
+                    val resolvedLast = currentForm.lastName.trim()
+                        .ifBlank { displayParts.getOrElse(1) { "" }.trim() }
+                    val suggestedHandle = currentForm.uniqueUserId.trim().ifBlank {
                         val base = user.email.orEmpty().substringBefore("@").replace(Regex("[^a-zA-Z0-9._]"), "")
-                        if (base.isNotBlank()) "@$base" else ""
+                        if (base.length >= 2) "@$base" else "@creator_${user.uid.take(6).lowercase()}"
                     }
 
                     _formState.value = currentForm.copy(
@@ -239,12 +250,7 @@ class AuthViewModel(
                         emailPreview = user.email.orEmpty()
                     )
 
-                    if (autoCreateIfFormFilled && resolvedFirst.isNotBlank() && suggestedHandle.length >= 2) {
-                        completeAccountCreation(user)
-                    } else {
-                        sessionStore.clear()
-                        _gateState.value = AuthGateState.NeedsProfileCompletion(user)
-                    }
+                    completeAccountCreation(user)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -267,26 +273,31 @@ class AuthViewModel(
             _errorMessage.value = "Please sign in with your Google email first."
             return
         }
+        val displayParts = user.displayName.orEmpty().trim().split(" ", limit = 2)
         val form = _formState.value
         val first = form.firstName.trim()
+            .ifBlank { displayParts.getOrElse(0) { "" }.trim() }
+            .ifBlank {
+                user.email.orEmpty()
+                    .substringBefore("@")
+                    .replace(Regex("[^a-zA-Z0-9]"), "")
+                    .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+            }
+            .ifBlank { "Creator" }
         val last = form.lastName.trim()
-        val age = form.ageText.trim().toIntOrNull() ?: 18
-        val uniqueId = form.uniqueUserId.trim()
+            .ifBlank { displayParts.getOrElse(1) { "" }.trim() }
+        val age = (form.ageText.trim().toIntOrNull() ?: 20).coerceIn(16, 120)
+        val uniqueId = form.uniqueUserId.trim().let { raw ->
+            if (raw.length >= 2) {
+                raw
+            } else {
+                val base = user.email.orEmpty().substringBefore("@").replace(Regex("[^a-zA-Z0-9._]"), "")
+                if (base.length >= 2) "@$base" else "@creator_${user.uid.take(6).lowercase()}"
+            }
+        }
         val ytHandle = form.youtubeHandle.trim()
         val refCode = DeviceUtils.normalizeReferralCode(form.referralCode)
 
-        if (first.isBlank()) {
-            _errorMessage.value = "Please enter your First Name."
-            return
-        }
-        if (age < 16 || age > 120) {
-            _errorMessage.value = "You must be at least 16 years old to create an account."
-            return
-        }
-        if (uniqueId.length < 2) {
-            _errorMessage.value = "Unique User ID must be at least 2 characters."
-            return
-        }
         if (refCode.isNotBlank() && !DeviceUtils.isValidReferralCodeFormat(refCode)) {
             _errorMessage.value = "Referral code should look like msr9826 (or leave blank)."
             return
@@ -297,6 +308,7 @@ class AuthViewModel(
             _errorMessage.value = null
             try {
                 val existing = firestoreRepository.getUserProfileOnce(user.uid).getOrNull()
+                val isBrandNewAccount = (existing == null)
                 val createResult = if (existing != null) {
                     Result.success(existing)
                 } else {
@@ -313,6 +325,13 @@ class AuthViewModel(
                     )
                 }
                 createResult.onSuccess { profile ->
+                    if (isBrandNewAccount) {
+                        val createdMs = profile.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+                        sessionStore.markBrandNewUserCreated(user.uid, createdMs)
+                        if (profile.referredByCode.isNotBlank()) {
+                            sessionStore.dismissNewUserReferralPopupPermanently(user.uid)
+                        }
+                    }
                     sessionStore.saveVerifiedSession(user.uid, deviceId, profile)
                     verifiedUidThisProcess = user.uid
                     _gateState.value = AuthGateState.Ready(user.uid, profile)
@@ -325,6 +344,33 @@ class AuthViewModel(
             } finally {
                 _isSubmitting.value = false
             }
+        }
+    }
+
+    fun submitHelpSupportTicket(
+        email: String,
+        mobileNumber: String,
+        problem: String,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    firestoreRepository.submitHelpSupportTicket(
+                        email = email,
+                        mobileNumber = mobileNumber,
+                        problem = problem,
+                        deviceId = deviceId,
+                        deviceName = deviceName
+                    )
+                }.map { }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to submit help support ticket", e)
+                Result.failure(e)
+            }
+            onResult(result)
         }
     }
 

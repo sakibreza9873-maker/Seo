@@ -1,12 +1,12 @@
-# Minesaf AI (`com.minesaf.in`) — v2.3.0 Build Guide
+# SKRIPZO (`com.minesaf.in`) — v2.27.0 Build Guide
 
 ## 1. Android APK & Play Store AAB Generation
 - **Application ID / Package Name:** `com.minesaf.in`
-- **Version:** `2.3.0` (`versionCode = 25`)
-- **Archive Base Name:** `Minesaf-AI`
-- **SEO & Script Engine:** Script-to-SEO output (Title, Description, Keywords, Hashtags only; 1–50/day Hashtag Slider) with `#FEEDF0` / `#F32F3E` theme and non-blocking startup.
-- **Database & Auth:** Firebase Firestore + Google Sign-In via Jetpack Credential Manager + Device Guard (1 Email = 1 Device).
-- **In-App Payments:** 100% in-app Razorpay Checkout SDK (`RazorpayCheckoutBridge`) reading the active public Key ID live from Firestore `app_config/plans`, running live preflight validation + optional Orders API (`order_id`) creation via `src/backend/`, generating unique `MSUB-...` Subscription IDs, Base + 18% GST receipts, and live per-user spend sync.
+- **Version:** `2.27.0` (`versionCode = 49`)
+- **Latest Downloadable Artifacts in `src/`:** `src/SKRIPZO-v2.27.0.apk`, `src/SKRIPZO-v2.27.0.aab`, and `src/SKRIPZO-Admin-Panel-v2.27.0.html` (canonical copy at `src/admin-panel/index.html`)
+- **SEO & Script Engine:** VoxIQ (Audio/Video up to 1 GB) + Mic + Write Script + RankIQ, HookIQ, CutIQ & ScanIQ (Title, Description, Keywords, Hashtags; 1–50/day Hashtag Slider) with Mint Breeze • Light default theme and non-blocking startup.
+- **Database & Auth:** Firebase Firestore + Google Sign-In via Jetpack Credential Manager.
+- **In-App Payments & Orders:** 100% in-app Razorpay Checkout SDK (`RazorpayCheckoutBridge`) wired into both App Subscriptions (`PlansScreen`) and Pro Channel Review Orders, with Promo Code Engine (`promo_codes`), native PDF Invoices (`OrderInvoicePdfGenerator`), AI + Human Hybrid text-only Support Chat, Verified Reviews, and high-priority heads-up order notifications.
 
 ### Standard Clean Build Commands
 - **Unit & Robolectric Tests:**
@@ -17,12 +17,12 @@
   ```bash
   gradle :app:assembleDebug
   ```
-  Output: `app/build/outputs/apk/debug/Minesaf-AI-debug.apk` (also copied to `src/Minesaf-AI-debug.apk`)
+  Output: `app/build/outputs/apk/debug/app-debug.apk`
 - **Debug AAB:**
   ```bash
   gradle :app:bundleDebug
   ```
-  Output: `app/build/outputs/bundle/debug/Minesaf-AI-debug.aab` (also copied to `src/Minesaf-AI-debug.aab`)
+  Output: `app/build/outputs/bundle/debug/app-debug.aab`
 - **Release APK & AAB:**
   ```bash
   gradle :app:assembleRelease :app:bundleRelease

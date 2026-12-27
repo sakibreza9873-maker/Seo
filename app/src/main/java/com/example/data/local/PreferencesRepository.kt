@@ -6,6 +6,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -27,21 +28,33 @@ data class UserAppPreferences(
     val googleDriveAccountEmail: String = "",
     val lowDataMode: Boolean = false,
     val smartRetryEnabled: Boolean = true,
+    val autoRetryExtractionsEnabled: Boolean = true,
     val lastBackupTimestamp: Long = 0L,
-    val hiddenPaymentRecordIds: Set<String> = emptySet()
+    val hiddenPaymentRecordIds: Set<String> = emptySet(),
+    val defaultLanguageLock: String = "Hinglish",
+    val ttsSpeed: Float = 1.0f,
+    val ttsMuted: Boolean = false,
+    val reducedMotion: Boolean = false,
+    val hasSeenOnboarding: Boolean = false
 )
 
 class PreferencesRepository(private val context: Context) {
 
     private object Keys {
-        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val THEME_MODE = stringPreferencesKey("kriptcheck_theme_mode_v1")
         val CLOUD_SYNC = booleanPreferencesKey("cloud_sync_enabled")
         val DRIVE_SYNC = booleanPreferencesKey("google_drive_sync_enabled")
         val DRIVE_EMAIL = stringPreferencesKey("google_drive_account_email")
         val LOW_DATA = booleanPreferencesKey("low_data_mode")
         val SMART_RETRY = booleanPreferencesKey("smart_retry_enabled")
+        val AUTO_RETRY_EXTRACTIONS = booleanPreferencesKey("auto_retry_extractions_enabled")
         val LAST_BACKUP = longPreferencesKey("last_backup_timestamp")
         val HIDDEN_PAYMENT_IDS = stringSetPreferencesKey("hidden_payment_record_ids")
+        val DEFAULT_LANG_LOCK = stringPreferencesKey("skripzo_default_lang_lock")
+        val TTS_SPEED = floatPreferencesKey("skripzo_tts_speed")
+        val TTS_MUTED = booleanPreferencesKey("skripzo_tts_muted")
+        val REDUCED_MOTION = booleanPreferencesKey("skripzo_reduced_motion")
+        val HAS_SEEN_ONBOARDING = booleanPreferencesKey("skripzo_has_seen_onboarding_v1")
     }
 
     val preferencesFlow: Flow<UserAppPreferences> = context.minesafDataStore.data
@@ -55,13 +68,39 @@ class PreferencesRepository(private val context: Context) {
                 googleDriveAccountEmail = prefs[Keys.DRIVE_EMAIL] ?: "",
                 lowDataMode = prefs[Keys.LOW_DATA] ?: false,
                 smartRetryEnabled = prefs[Keys.SMART_RETRY] ?: true,
+                autoRetryExtractionsEnabled = prefs[Keys.AUTO_RETRY_EXTRACTIONS] ?: true,
                 lastBackupTimestamp = prefs[Keys.LAST_BACKUP] ?: 0L,
-                hiddenPaymentRecordIds = prefs[Keys.HIDDEN_PAYMENT_IDS] ?: emptySet()
+                hiddenPaymentRecordIds = prefs[Keys.HIDDEN_PAYMENT_IDS] ?: emptySet(),
+                defaultLanguageLock = prefs[Keys.DEFAULT_LANG_LOCK] ?: "Hinglish",
+                ttsSpeed = (prefs[Keys.TTS_SPEED] ?: 1.0f).coerceIn(0.75f, 1.5f),
+                ttsMuted = prefs[Keys.TTS_MUTED] ?: false,
+                reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false,
+                hasSeenOnboarding = prefs[Keys.HAS_SEEN_ONBOARDING] ?: false
             )
         }
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.minesafDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setDefaultLanguageLock(language: String) {
+        context.minesafDataStore.edit { it[Keys.DEFAULT_LANG_LOCK] = language.trim().ifBlank { "Hinglish" } }
+    }
+
+    suspend fun setTtsSpeed(speed: Float) {
+        context.minesafDataStore.edit { it[Keys.TTS_SPEED] = speed.coerceIn(0.75f, 1.5f) }
+    }
+
+    suspend fun setTtsMuted(muted: Boolean) {
+        context.minesafDataStore.edit { it[Keys.TTS_MUTED] = muted }
+    }
+
+    suspend fun setReducedMotion(enabled: Boolean) {
+        context.minesafDataStore.edit { it[Keys.REDUCED_MOTION] = enabled }
+    }
+
+    suspend fun setHasSeenOnboarding(seen: Boolean) {
+        context.minesafDataStore.edit { it[Keys.HAS_SEEN_ONBOARDING] = seen }
     }
 
     suspend fun setCloudSyncEnabled(enabled: Boolean) {
@@ -83,6 +122,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setSmartRetryEnabled(enabled: Boolean) {
         context.minesafDataStore.edit { it[Keys.SMART_RETRY] = enabled }
+    }
+
+    suspend fun setAutoRetryExtractionsEnabled(enabled: Boolean) {
+        context.minesafDataStore.edit { it[Keys.AUTO_RETRY_EXTRACTIONS] = enabled }
     }
 
     suspend fun setLastBackupTimestamp(millis: Long) {
@@ -119,6 +162,13 @@ class CachedSessionStore(context: Context) {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun saveVerifiedSession(uid: String, deviceId: String, profile: UserProfile) {
+        val existingCreatedMs = prefs.getLong("${KEY_CREATED_AT_MS_PREFIX}$uid", 0L)
+        val profileCreatedMs = profile.createdAt?.toDate()?.time ?: 0L
+        val resolvedCreatedMs = when {
+            profileCreatedMs > 0L -> profileCreatedMs
+            existingCreatedMs > 0L -> existingCreatedMs
+            else -> System.currentTimeMillis()
+        }
         prefs.edit()
             .putString(KEY_UID, uid)
             .putString(KEY_DEVICE_ID, deviceId)
@@ -132,9 +182,45 @@ class CachedSessionStore(context: Context) {
             .putLong(KEY_PLAN_EXPIRES_MS, profile.planExpiresAt?.toDate()?.time ?: 0L)
             .putString(KEY_REFERRAL_CODE, profile.referralCode)
             .putString(KEY_REFERRED_BY_CODE, profile.referredByCode)
+            .putString(KEY_REFERRED_BY_UID, profile.referredByUid)
+            .putString(KEY_REFERRED_BY_NAME, profile.referredByName)
             .putBoolean(KEY_REFERRAL_BLOCKED, profile.referralBlocked)
+            .putLong(KEY_CREATED_AT_MS, resolvedCreatedMs)
+            .putLong("${KEY_CREATED_AT_MS_PREFIX}$uid", resolvedCreatedMs)
             .putLong(KEY_VERIFIED_AT_MS, System.currentTimeMillis())
             .apply()
+    }
+
+    fun markBrandNewUserCreated(uid: String, createdAtMillis: Long = System.currentTimeMillis()) {
+        if (uid.isBlank()) return
+        val alreadyDismissed = prefs.getBoolean("${KEY_NEW_USER_REF_POPUP_DISMISSED_PREFIX}$uid", false)
+        prefs.edit()
+            .putLong(KEY_CREATED_AT_MS, createdAtMillis)
+            .putLong("${KEY_CREATED_AT_MS_PREFIX}$uid", createdAtMillis)
+            .putBoolean("${KEY_NEW_USER_REF_POPUP_PENDING_PREFIX}$uid", !alreadyDismissed)
+            .apply()
+    }
+
+    fun shouldShowNewUserReferralPopup(uid: String): Boolean {
+        if (uid.isBlank()) return false
+        val dismissed = prefs.getBoolean("${KEY_NEW_USER_REF_POPUP_DISMISSED_PREFIX}$uid", false)
+        if (dismissed) return false
+        return prefs.getBoolean("${KEY_NEW_USER_REF_POPUP_PENDING_PREFIX}$uid", false)
+    }
+
+    fun dismissNewUserReferralPopupPermanently(uid: String) {
+        if (uid.isBlank()) return
+        prefs.edit()
+            .putBoolean("${KEY_NEW_USER_REF_POPUP_DISMISSED_PREFIX}$uid", true)
+            .putBoolean("${KEY_NEW_USER_REF_POPUP_PENDING_PREFIX}$uid", false)
+            .apply()
+    }
+
+    fun getAccountCreatedAtMillis(uid: String): Long {
+        if (uid.isBlank()) return 0L
+        val perUid = prefs.getLong("${KEY_CREATED_AT_MS_PREFIX}$uid", 0L)
+        if (perUid > 0L) return perUid
+        return prefs.getLong(KEY_CREATED_AT_MS, 0L)
     }
 
     fun loadVerifiedProfile(uid: String, currentDeviceId: String): UserProfile? {
@@ -144,6 +230,7 @@ class CachedSessionStore(context: Context) {
             val cachedDevice = prefs.getString(KEY_DEVICE_ID, null).orEmpty().ifBlank { currentDeviceId }
 
             val expiresMs = prefs.getLong(KEY_PLAN_EXPIRES_MS, 0L)
+            val createdMs = getAccountCreatedAtMillis(cachedUid)
             UserProfile(
                 id = cachedUid,
                 userId = cachedUid,
@@ -157,14 +244,35 @@ class CachedSessionStore(context: Context) {
                 planExpiresAt = if (expiresMs > 0L) Timestamp(Date(expiresMs)) else null,
                 referralCode = prefs.getString(KEY_REFERRAL_CODE, "").orEmpty(),
                 referredByCode = prefs.getString(KEY_REFERRED_BY_CODE, "").orEmpty(),
+                referredByUid = prefs.getString(KEY_REFERRED_BY_UID, "").orEmpty(),
+                referredByName = prefs.getString(KEY_REFERRED_BY_NAME, "").orEmpty(),
                 referralBlocked = prefs.getBoolean(KEY_REFERRAL_BLOCKED, false),
-                activeDeviceId = cachedDevice
+                activeDeviceId = cachedDevice,
+                createdAt = if (createdMs > 0L) Timestamp(Date(createdMs)) else null
             )
         }.getOrNull()
     }
 
     fun clear() {
-        prefs.edit().clear().apply()
+        // Keep per-UID permanent popup dismissal flags and creation timestamps intact across sign-outs
+        prefs.edit()
+            .remove(KEY_UID)
+            .remove(KEY_DEVICE_ID)
+            .remove(KEY_EMAIL)
+            .remove(KEY_FIRST_NAME)
+            .remove(KEY_LAST_NAME)
+            .remove(KEY_UNIQUE_USER_ID)
+            .remove(KEY_YOUTUBE_HANDLE)
+            .remove(KEY_PLAN_ID)
+            .remove(KEY_PLAN_NAME)
+            .remove(KEY_PLAN_EXPIRES_MS)
+            .remove(KEY_REFERRAL_CODE)
+            .remove(KEY_REFERRED_BY_CODE)
+            .remove(KEY_REFERRED_BY_UID)
+            .remove(KEY_REFERRED_BY_NAME)
+            .remove(KEY_REFERRAL_BLOCKED)
+            .remove(KEY_VERIFIED_AT_MS)
+            .apply()
     }
 
     companion object {
@@ -181,7 +289,13 @@ class CachedSessionStore(context: Context) {
         private const val KEY_PLAN_EXPIRES_MS = "plan_expires_ms"
         private const val KEY_REFERRAL_CODE = "referral_code"
         private const val KEY_REFERRED_BY_CODE = "referred_by_code"
+        private const val KEY_REFERRED_BY_UID = "referred_by_uid"
+        private const val KEY_REFERRED_BY_NAME = "referred_by_name"
         private const val KEY_REFERRAL_BLOCKED = "referral_blocked"
+        private const val KEY_CREATED_AT_MS = "created_at_ms"
+        private const val KEY_CREATED_AT_MS_PREFIX = "created_at_ms_"
+        private const val KEY_NEW_USER_REF_POPUP_PENDING_PREFIX = "new_user_ref_popup_pending_"
+        private const val KEY_NEW_USER_REF_POPUP_DISMISSED_PREFIX = "new_user_ref_popup_dismissed_"
         private const val KEY_VERIFIED_AT_MS = "verified_at_ms"
     }
 }

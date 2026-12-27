@@ -1150,17 +1150,38 @@ test("v2.1.0 Subscriptions, Plan Queueing, Referral Codes, 30-day Rewards, Withd
     })
   );
 
-  // Pending subscription report: Bob submits, Admin resolves
+  // Pending subscription report: Bob submits with whatsappNumber & paymentStatus, Admin resolves
   await assertSucceeds(
     bobDb.collection("pending_subscription_reports").doc("rep_001").set({
       userId: BOB_UID,
       userEmail: "bob@gmail.com",
       userName: "Bob Creator",
+      whatsappNumber: "+91 9876543210",
+      paymentStatus: "pending",
+      subscriptionId: "SUB-20261206-ABC123",
       planId: "plan_3m",
       planName: "3-Month Pro",
       amountPaidInr: 353,
       paymentReference: "pay_PendingRef123",
       issueNote: "Amount debited via UPI but plan not activated yet.",
+      status: "pending",
+      adminNote: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("pending_subscription_reports").doc("rep_002").set({
+      userId: BOB_UID,
+      userEmail: "bob@gmail.com",
+      userName: "Bob Creator",
+      whatsappNumber: "+91 9123456789",
+      paymentStatus: "failed",
+      planId: "plan_1m",
+      planName: "1-Month Ad-Free Studio",
+      amountPaidInr: 149,
+      paymentReference: "Not provided",
+      issueNote: "Payment failed after UPI approval.",
       status: "pending",
       adminNote: "",
       createdAt: now,
@@ -1437,6 +1458,326 @@ test("v3.0 Studio controls, fsqnovXXXX referrals, Razorpay payment lifecycle, un
       updatedAt: new Date(Date.now() - 700),
     })
   );
+});
+
+test("Pre-login Help & Support tickets allow validated Open creates only; reads and status updates are Admin-only", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+
+  const now = new Date(Date.now() - 2000);
+  const ticketId = "ticket_login_001";
+  const validTicket = {
+    email: "creator@example.com",
+    mobileNumber: "9876543210",
+    problem: "Google Sign-In keeps dismissing on my phone.",
+    status: "Open",
+    userId: "",
+    deviceId: "dev_abc123",
+    deviceName: "Pixel 9",
+    source: "login_screen",
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await assertSucceeds(
+    unauthDb.collection("help_support_tickets").doc(ticketId).set(validTicket)
+  );
+  await assertFails(
+    unauthDb.collection("help_support_tickets").doc("ticket_bad_mobile").set({
+      ...validTicket,
+      mobileNumber: "12345",
+    })
+  );
+  await assertFails(
+    unauthDb.collection("help_support_tickets").doc("ticket_bad_status").set({
+      ...validTicket,
+      status: "Resolved",
+    })
+  );
+  await assertFails(
+    unauthDb.collection("help_support_tickets").doc("ticket_extra").set({
+      ...validTicket,
+      isAdmin: true,
+    })
+  );
+  await assertFails(unauthDb.collection("help_support_tickets").doc(ticketId).get());
+  await assertFails(unauthDb.collection("help_support_tickets").get());
+  await assertFails(aliceDb.collection("help_support_tickets").doc(ticketId).get());
+  await assertFails(aliceDb.collection("help_support_tickets").get());
+  await assertFails(
+    aliceDb.collection("help_support_tickets").doc(ticketId).update({
+      status: "Resolved",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(aliceDb.collection("help_support_tickets").doc(ticketId).delete());
+
+  await assertSucceeds(adminDb.collection("help_support_tickets").doc(ticketId).get());
+  await assertSucceeds(adminDb.collection("help_support_tickets").get());
+  await assertSucceeds(
+    adminDb.collection("help_support_tickets").doc(ticketId).update({
+      status: "Resolved",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("help_support_tickets").doc(ticketId).update({
+      status: "Open",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(adminDb.collection("help_support_tickets").doc(ticketId).delete());
+});
+
+test("Remote Festival Theme Engine (app_theme/live): signed-in get only, admin-only writes, strict field validation", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@gmail.com", email_verified: true }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+
+  const now = new Date(Date.now() - 2000);
+  const validTheme = {
+    is_active: true, theme_version: 1, festival_id: "diwali_2026",
+    canvas_bg_url: "https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0736506839.firebasestorage.app/o/app_theme%2Fdiwali_v1.webp?alt=media",
+    canvas_bg_opacity: 0.45, audience_mode: "selected_users", target_user_ids: [ALICE_UID],
+    start_date: "2026-10-25", end_date: "2026-11-10", popup_enabled: true,
+    popup_title: "Happy Diwali from SKRIPZO", popup_message: "Light up your scripts and SEO packs this season!",
+    updatedAt: now,
+  };
+
+  await assertSucceeds(adminDb.collection("app_theme").doc("live").set(validTheme));
+  await assertFails(unauthDb.collection("app_theme").doc("live").get());
+  await assertFails(unauthDb.collection("app_theme").doc("live").set(validTheme));
+  await assertSucceeds(aliceDb.collection("app_theme").doc("live").get());
+  await assertFails(aliceDb.collection("app_theme").get());
+  await assertFails(aliceDb.collection("app_theme").doc("live").update({ is_active: false, updatedAt: new Date(Date.now() - 1000) }));
+  await assertFails(adminDb.collection("app_theme").doc("staging").set(validTheme));
+  await assertFails(adminDb.collection("app_theme").doc("live").set({ ...validTheme, canvas_bg_opacity: 0.05 }));
+  await assertFails(adminDb.collection("app_theme").doc("live").set({ ...validTheme, canvas_bg_url: "http://example.com/theme.webp" }));
+  await assertFails(adminDb.collection("app_theme").doc("live").set({ ...validTheme, end_date: "10-11-2026" }));
+  await assertFails(adminDb.collection("app_theme").doc("live").set({ ...validTheme, audience_mode: "beta_only" }));
+  await assertFails(adminDb.collection("app_theme").doc("live").set({ ...validTheme, extra_field: "blocked" }));
+  await assertSucceeds(adminDb.collection("app_theme").doc("live").set({ ...validTheme, theme_version: 2, canvas_bg_url: "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=", audience_mode: "all_users", target_user_ids: [], updatedAt: new Date(Date.now() - 1000) }));
+  await assertFails(adminDb.collection("app_theme").doc("live").set({ ...validTheme, canvas_bg_url: "data:text/html;base64,PHNjcmlwdD4=" }));
+  await assertSucceeds(adminDb.collection("app_theme").doc("live").set({
+    is_active: false, theme_version: 3, festival_id: "", canvas_bg_url: "", canvas_bg_opacity: 0.4,
+    audience_mode: "off", target_user_ids: [], start_date: "", end_date: "", popup_enabled: false,
+    popup_title: "", popup_message: "", updatedAt: new Date(Date.now() - 500),
+  }));
+});
+
+test("Stories Manager & Privacy Rules (app_stories, likes, comments, app_stories_config)", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@gmail.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@gmail.com", email_verified: true }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const now = new Date(Date.now() - 1500);
+
+  // Cloudinary config is strictly admin-only
+  await assertSucceeds(adminDb.collection("app_stories_config").doc("cloudinary").set({
+    cloudinary_cloud_name: "demo_cloud",
+    cloudinary_unsigned_preset: "skripzo_unsigned",
+    updatedAt: now,
+  }));
+  await assertFails(aliceDb.collection("app_stories_config").doc("cloudinary").get());
+  await assertFails(aliceDb.collection("app_stories_config").doc("cloudinary").set({
+    cloudinary_cloud_name: "evil",
+    cloudinary_unsigned_preset: "evil",
+    updatedAt: now,
+  }));
+
+  // Admin publishes a story; signed-in users can read, cannot create/delete
+  const storyData = {
+    title: "New AI Update",
+    caption: "Try the latest SEO tools",
+    type: "image",
+    media_url: "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=",
+    fit_mode: "fit",
+    cta_title: "Open",
+    cta_url: "https://minesaf.in",
+    share_url: "https://minesaf.in",
+    is_active: true,
+    likes_count: 0,
+    comments_count: 0,
+    created_by: ADMIN_EMAIL,
+    created_at: now,
+  };
+  await assertSucceeds(adminDb.collection("app_stories").doc("story_1").set(storyData));
+  await assertFails(unauthDb.collection("app_stories").doc("story_1").get());
+  await assertSucceeds(aliceDb.collection("app_stories").doc("story_1").get());
+  await assertFails(aliceDb.collection("app_stories").doc("story_evil").set(storyData));
+  await assertFails(aliceDb.collection("app_stories").doc("story_1").delete());
+
+  // Likes: owner creates/gets/deletes own like; list is ADMIN-ONLY to protect emails
+  const aliceLike = {
+    uid: ALICE_UID,
+    user_name: "Alice Creator",
+    user_email: "alice@gmail.com",
+    active_plan: "Pro",
+    created_at: now,
+  };
+  await assertSucceeds(aliceDb.collection("app_stories").doc("story_1").collection("likes").doc(ALICE_UID).set(aliceLike));
+  await assertSucceeds(aliceDb.collection("app_stories").doc("story_1").update({ likes_count: 1 }));
+  await assertFails(aliceDb.collection("app_stories").doc("story_1").update({ likes_count: 999 }));
+  await assertSucceeds(aliceDb.collection("app_stories").doc("story_1").collection("likes").doc(ALICE_UID).get());
+  await assertFails(bobDb.collection("app_stories").doc("story_1").collection("likes").doc(ALICE_UID).get());
+  await assertFails(aliceDb.collection("app_stories").doc("story_1").collection("likes").get());
+  await assertSucceeds(adminDb.collection("app_stories").doc("story_1").collection("likes").get());
+
+  // Comments: signed-in create/read; owner or admin can delete
+  await assertSucceeds(aliceDb.collection("app_stories").doc("story_1").collection("comments").doc("c_1").set({
+    uid: ALICE_UID,
+    user_name: "Alice Creator",
+    user_email: "alice@gmail.com",
+    active_plan: "Pro",
+    text: "Love this new update!",
+    created_at: now,
+  }));
+  await assertFails(bobDb.collection("app_stories").doc("story_1").collection("comments").doc("c_1").delete());
+  await assertSucceeds(adminDb.collection("app_stories").doc("story_1").collection("comments").doc("c_1").delete());
+});
+
+test("Referral Reward Payouts (admin-only private leaderboard records)", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@gmail.com", email_verified: true }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const payout = {
+    referrer_uid: ALICE_UID,
+    referrer_name: "Alice",
+    period_key: "month",
+    amount_inr: 500,
+    note: "#1 monthly winner",
+    paid_by: ADMIN_EMAIL,
+    paid_at: new Date(Date.now() - 1000),
+  };
+  await assertFails(aliceDb.collection("referral_reward_payouts").doc("p_1").set(payout));
+  await assertSucceeds(adminDb.collection("referral_reward_payouts").doc("p_1").set(payout));
+  await assertFails(aliceDb.collection("referral_reward_payouts").get());
+  await assertSucceeds(adminDb.collection("referral_reward_payouts").get());
+});
+
+test("Model Manager: secrets & logic are strictly admin-only, public metadata rejects prompts/keys", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@gmail.com", email_verified: true }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // 1. ai_admin_secrets/config — strictly Admin read/write, HTTPS proxy validation
+  const secretsDoc = {
+    primary_api_key: "AIzaSyTestPrimaryKey123",
+    backup_api_key: "AIzaSyTestBackupKey456",
+    proxy_endpoint_url: "https://api.minesaf.in/api/ai/generate",
+    updated_by: ADMIN_EMAIL,
+    updated_at: now,
+  };
+  await assertFails(aliceDb.collection("ai_admin_secrets").doc("config").set(secretsDoc));
+  await assertFails(unauthDb.collection("ai_admin_secrets").doc("config").get());
+  await assertFails(
+    adminDb.collection("ai_admin_secrets").doc("config").set({
+      ...secretsDoc,
+      proxy_endpoint_url: "http://insecure.example/proxy",
+    })
+  );
+  await assertSucceeds(adminDb.collection("ai_admin_secrets").doc("config").set(secretsDoc));
+  await assertFails(aliceDb.collection("ai_admin_secrets").doc("config").get());
+  await assertSucceeds(adminDb.collection("ai_admin_secrets").doc("config").get());
+
+  // 2. ai_models_logic/{moduleId} — strictly Admin read/write
+  const logicDoc = {
+    module_id: "rankiq",
+    display_name: "RankIQ + Poll",
+    subtitle: "SEO titles, tags & community polls",
+    is_hidden: false,
+    is_visible: true,
+    is_enabled: true,
+    rollout_mode: "all_users",
+    target_test_uids: [],
+    temperature: 0.7,
+    max_tokens: 4096,
+    free_daily_limit: 10,
+    paid_daily_limit: 100,
+    use_google_search: false,
+    system_prompt: "INTERNAL_PROTECTED_PROMPT_V1",
+    badge: "SEO",
+    provider_name: "OpenAI",
+    api_base_url: "https://api.openai.com/v1/chat/completions",
+    model_name: "gpt-4o-mini",
+    api_key: "sk-test-per-model-key-1234",
+    disabled_reason: "",
+    logic_version: 1,
+    testing_version: 0,
+    history: [],
+    updated_at: now,
+  };
+  await assertFails(aliceDb.collection("ai_models_logic").doc("rankiq").set(logicDoc));
+  await assertFails(
+    adminDb.collection("ai_models_logic").doc("rankiq").set({
+      ...logicDoc,
+      api_base_url: "http://insecure.example/v1/chat/completions",
+    })
+  );
+  await assertSucceeds(adminDb.collection("ai_models_logic").doc("rankiq").set(logicDoc));
+  await assertSucceeds(
+    adminDb.collection("ai_models_logic").doc("rankiq").set({
+      ...logicDoc,
+      api_base_url: "",
+      api_key: "",
+    })
+  );
+  await assertFails(aliceDb.collection("ai_models_logic").doc("rankiq").get());
+  await assertFails(unauthDb.collection("ai_models_logic").doc("rankiq").get());
+  await assertSucceeds(adminDb.collection("ai_models_logic").doc("rankiq").get());
+
+  // 3. ai_models_public/{moduleId} — signed-in read, admin write, strict no-prompt/no-key whitelist
+  const publicDoc = {
+    module_id: "rankiq",
+    display_name: "RankIQ + Poll",
+    subtitle: "SEO titles, tags & community polls",
+    badge: "SEO",
+    is_enabled: true,
+    is_visible: true,
+    is_hidden: false,
+    rollout_mode: "all_users",
+    target_test_uids: [],
+    requires_subscription: true,
+    credit_cost: 1,
+    free_daily_limit: 10,
+    paid_daily_limit: 100,
+    sort_order: 10,
+    disabled_reason: "",
+    updated_at: now,
+  };
+  for (const forbiddenField of [
+    ["system_prompt", "SHOULD_BE_REJECTED"],
+    ["primary_api_key", "SHOULD_BE_REJECTED"],
+    ["api_key", "SHOULD_BE_REJECTED"],
+    ["provider_name", "OpenAI"],
+    ["api_base_url", "https://api.openai.com/v1/chat/completions"],
+    ["model_name", "gpt-4o-mini"],
+  ]) {
+    await assertFails(
+      adminDb.collection("ai_models_public").doc("rankiq").set({
+        ...publicDoc,
+        [forbiddenField[0]]: forbiddenField[1],
+      })
+    );
+  }
+  await assertSucceeds(adminDb.collection("ai_models_public").doc("rankiq").set(publicDoc));
+  await assertFails(unauthDb.collection("ai_models_public").doc("rankiq").get());
+  await assertSucceeds(aliceDb.collection("ai_models_public").doc("rankiq").get());
+  await assertFails(
+    aliceDb.collection("ai_models_public").doc("rankiq").update({
+      display_name: "Hacked",
+    })
+  );
+  await assertSucceeds(adminDb.collection("ai_models_public").doc("rankiq").delete());
+  await assertSucceeds(adminDb.collection("ai_models_logic").doc("rankiq").delete());
+  await assertSucceeds(adminDb.collection("ai_admin_secrets").doc("config").delete());
 });
 
 

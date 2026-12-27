@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Minesaf AI"
+rootProject.name = "KriptCheck"
 
 include(":app")

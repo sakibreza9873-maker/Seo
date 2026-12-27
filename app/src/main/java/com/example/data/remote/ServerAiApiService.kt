@@ -16,15 +16,15 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * Authenticated HTTPS client for Minesaf AI's optional auxiliary server endpoints
- * (translation, link extraction, video-to-script extraction).
- * Primary Title/Description/Hashtags/Keywords generation runs 100% locally via LocalMetadataGenerator.
+ * Authenticated HTTPS client for SKRIPZO auxiliary server endpoints
+ * (translation, video-to-script extraction, Razorpay checkout).
+ * Primary Title/Description/Hashtags/Keywords/Poll generation runs 100% locally via CoreEngine.
  */
 class ServerAiApiService(
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
         .build()
 ) {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -57,70 +57,57 @@ class ServerAiApiService(
         }
     }
 
-    suspend fun extractLinkToScript(
-        backendBaseUrl: String,
-        firebaseIdToken: String,
-        url: String
-    ): Result<String> = withContext(Dispatchers.IO) {
-        val body = JSONObject().apply { put("url", url) }
-        postJson(backendBaseUrl, "/api/extract/link", firebaseIdToken, body).mapCatching { json ->
-            extractScriptField(json)
-                ?: throw IllegalStateException("No transcript or script could be extracted from this video link.")
-        }
-    }
+    data class ModelProxyResult(
+        val moduleId: String,
+        val displayName: String,
+        val text: String,
+        val parsedJson: JSONObject? = null
+    )
 
-    suspend fun extractLinkFromCustomEndpoint(
-        endpointUrl: String,
-        firebaseIdToken: String?,
-        url: String
-    ): Result<String> = withContext(Dispatchers.IO) {
-        val target = endpointUrl.trim()
-        if (!target.startsWith("https://")) {
-            return@withContext Result.failure(IllegalStateException("Extraction endpoint must use https://"))
+    /**
+     * Routes AI requests through the configured HTTPS backend proxy.
+     * The Android APK never stores or fetches Gemini API keys or raw system prompts.
+     */
+    suspend fun generateViaModelProxy(
+        proxyEndpointUrl: String,
+        firebaseIdToken: String,
+        moduleId: String,
+        userInput: String,
+        language: String
+    ): Result<ModelProxyResult> = withContext(Dispatchers.IO) {
+        val cleanUrl = proxyEndpointUrl.trim()
+        if (!cleanUrl.startsWith("https://")) {
+            return@withContext Result.failure(
+                IllegalStateException("SKRIPZO AI cloud service is unavailable right now. Please try again shortly.")
+            )
         }
-        try {
-            val payload = JSONObject().apply {
-                put("url", url)
-                put("mode", "link_to_script")
-            }
-            val reqBuilder = Request.Builder()
-                .url(target)
+        val body = JSONObject().apply {
+            put("module_id", moduleId.trim().lowercase())
+            put("user_input", userInput)
+            put("language", language)
+        }
+        runCatching {
+            val request = Request.Builder()
+                .url(cleanUrl)
+                .addHeader("Authorization", "Bearer $firebaseIdToken")
                 .addHeader("Content-Type", "application/json")
-                .post(payload.toString().toRequestBody(jsonMediaType))
-            if (!firebaseIdToken.isNullOrBlank()) {
-                reqBuilder.addHeader("Authorization", "Bearer $firebaseIdToken")
-            }
-            client.newCall(reqBuilder.build()).execute().use { response ->
+                .post(body.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(request).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
                 val json = runCatching { JSONObject(raw) }.getOrNull()
-                if (!response.isSuccessful) {
-                    val errMsg = json?.optString("error")?.takeIf { it.isNotBlank() }
-                        ?: "Extraction endpoint returned HTTP ${response.code}."
-                    return@withContext Result.failure(IllegalStateException(errMsg))
+                if (!response.isSuccessful || json == null || json.optBoolean("ok", false).not()) {
+                    // Clean white-label message — never exposes raw URLs, keys, or technical payloads
+                    throw IllegalStateException("SKRIPZO AI is temporarily busy. Please try again in a moment.")
                 }
-                val extracted = if (json != null) {
-                    extractScriptField(json)
-                } else {
-                    raw.trim().takeIf { it.length >= 10 && !it.startsWith("<") }
-                }
-                if (extracted.isNullOrBlank()) {
-                    Result.failure(IllegalStateException("No transcript or script was returned for this link."))
-                } else {
-                    Result.success(extracted)
-                }
+                ModelProxyResult(
+                    moduleId = json.optString("module_id", moduleId),
+                    displayName = json.optString("display_name", "SKRIPZO AI"),
+                    text = json.optString("text", ""),
+                    parsedJson = json.optJSONObject("parsed")
+                )
             }
-        } catch (e: Exception) {
-            Result.failure(e)
         }
-    }
-
-    private fun extractScriptField(json: JSONObject): String? {
-        val candidates = listOf("script", "transcript", "captions", "text", "content")
-        for (key in candidates) {
-            val value = json.optString(key, "").trim()
-            if (value.isNotBlank()) return value
-        }
-        return null
     }
 
     suspend fun extractVideoToScript(

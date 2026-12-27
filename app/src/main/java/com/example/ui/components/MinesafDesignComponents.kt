@@ -12,9 +12,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,9 +65,14 @@ import com.example.ui.theme.minesafAmbientBottomGlow
 import com.example.ui.theme.minesafAmbientTopGlow
 import com.example.ui.theme.minesafBrandGradient
 import com.example.ui.theme.minesafGlassBorderBrush
+import com.example.ui.theme.minesafGlassSheenBrush
+import com.example.ui.theme.minesafGlassSurfaceColor
+import com.example.ui.theme.minesafSpecularTopHighlight
+import com.example.ui.theme.minesafSubtleHeaderGradient
+import com.example.ui.theme.rememberSkripzoReducedMotion
 
 /**
- * Clean, distraction-free studio backdrop inspired by Google Workspace & YouTube Studio.
+ * Clean, distraction-free studio backdrop with soft ambient glows supporting frosted glass layers.
  */
 @Composable
 fun MinesafObsidianBackdrop(
@@ -72,59 +81,83 @@ fun MinesafObsidianBackdrop(
 ) {
     val isDark = LocalMinesafDarkTheme.current
     val themeSpec = LocalMinesafThemeSpec.current
+    val festivalActive = LocalGlobalFestivalThemeState.current.isFestivalActive
     val baseBg = MaterialTheme.colorScheme.background
-    Box(
-        modifier = modifier
+    val midBg = if (isDark) MaterialTheme.colorScheme.surface else baseBg
+    val bgModifier = if (festivalActive) {
+        modifier
             .fillMaxSize()
-            .background(baseBg)
+            .background(Color.Transparent)
+    } else {
+        modifier
+            .fillMaxSize()
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    colors = if (isDark) {
+                        listOf(baseBg, midBg.copy(alpha = 0.92f), baseBg)
+                    } else {
+                        listOf(baseBg, baseBg)
+                    }
+                )
+            )
             .drawBehind {
-                if (isDark) {
-                    val maxDim = size.maxDimension.coerceAtLeast(1f)
+                val maxDim = size.maxDimension.coerceAtLeast(1f)
+                if (themeSpec.ambientTopGlow != Color.Transparent) {
                     drawRect(
                         brush = minesafAmbientTopGlow(
-                            isDark = true,
-                            radius = maxDim * 0.65f,
+                            isDark = isDark,
+                            radius = maxDim * 0.74f,
                             tint = themeSpec.ambientTopGlow
                         )
                     )
+                }
+                if (themeSpec.ambientBottomGlow != Color.Transparent) {
                     drawRect(
                         brush = minesafAmbientBottomGlow(
-                            isDark = true,
+                            isDark = isDark,
                             width = size.width,
                             height = size.height,
-                            radius = maxDim * 0.60f,
+                            radius = maxDim * 0.68f,
                             tint = themeSpec.ambientBottomGlow
                         )
                     )
                 }
-            },
+            }
+    }
+    Box(
+        modifier = bgModifier,
         content = content
     )
 }
 
 /**
- * Crisp Google / Microsoft Fluent 2 Card:
- * Elevated pure surface, refined 16dp corners, clean 1dp neutral hairline border,
- * whisper-soft ambient depth, zero noisy pink tint or clutter.
+ * Soft-Glass Card: translucent frosted layer, subtle specular top rim, refined 16dp corners,
+ * crisp 0.85dp hairline border, and compact scannable padding.
  */
 @Composable
 fun MinesafCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 16.dp,
+    cornerRadius: Dp = 18.dp,
     containerColor: Color = MaterialTheme.colorScheme.surface,
     borderColor: Color = Color.Unspecified,
-    borderWidth: Dp = 1.dp,
+    borderWidth: Dp = 0.85.dp,
     contentPadding: Dp = 14.dp,
-    contentSpacing: Dp = 10.dp,
+    contentSpacing: Dp = 8.dp,
     showTopAccentStrip: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = LocalMinesafDarkTheme.current
     val shape = RoundedCornerShape(cornerRadius)
+    val defaultSurface = MaterialTheme.colorScheme.surface
+    val resolvedContainerColor = if (containerColor == defaultSurface) {
+        minesafGlassSurfaceColor(isDark = isDark, elevated = false)
+    } else {
+        containerColor
+    }
     val defaultOutline = MaterialTheme.colorScheme.outline
     val useCustomBorder = borderColor != Color.Unspecified && borderColor != defaultOutline
     val cardBorder: BorderStroke = if (useCustomBorder) {
-        BorderStroke(borderWidth, borderColor.copy(alpha = if (isDark) 0.6f else 0.45f))
+        BorderStroke(borderWidth, borderColor.copy(alpha = if (isDark) 0.56f else 0.44f))
     } else {
         BorderStroke(
             width = borderWidth,
@@ -132,24 +165,34 @@ fun MinesafCard(
         )
     }
 
-    val neutralShadow = if (isDark) Color(0x33000000) else Color(0x0D0F172A)
+    val ambientShadow = if (isDark) Color(0x28000000) else MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
 
     Surface(
         shape = shape,
-        color = containerColor,
+        color = resolvedContainerColor,
         border = cardBorder,
         shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
-            .shadow(
-                elevation = if (isDark) 1.dp else 1.5.dp,
-                shape = shape,
-                ambientColor = neutralShadow,
-                spotColor = neutralShadow,
-                clip = false
+            .then(
+                if (!isDark) {
+                    Modifier.shadow(
+                        elevation = 2.5.dp,
+                        shape = shape,
+                        ambientColor = ambientShadow,
+                        spotColor = ambientShadow,
+                        clip = false
+                    )
+                } else {
+                    Modifier
+                }
             )
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(minesafGlassSheenBrush(isDark))
+        ) {
             if (showTopAccentStrip) {
                 Box(
                     modifier = Modifier
@@ -177,11 +220,15 @@ fun MinesafStudioTopBar(
     title: String,
     subtitle: String? = null,
     leading: (@Composable () -> Unit)? = null,
+    titleContent: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
+    val isDark = LocalMinesafDarkTheme.current
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth()
+        color = Color.Transparent,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(minesafSubtleHeaderGradient(isDark))
     ) {
         Column(
             modifier = Modifier
@@ -191,23 +238,27 @@ fun MinesafStudioTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 54.dp)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .heightIn(min = 52.dp)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (leading != null) {
                     leading()
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (titleContent != null) {
+                        titleContent()
+                    } else {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     if (!subtitle.isNullOrBlank()) {
                         Text(
                             text = subtitle,
@@ -220,18 +271,22 @@ fun MinesafStudioTopBar(
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     content = actions
                 )
             }
-            HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.75.dp)
+                    .background(minesafSpecularTopHighlight(isDark))
+            )
         }
     }
 }
 
 /**
- * Crisp Google / YouTube Studio Underline Tab Bar.
- * Zero heavy filled boxes — clean active ink, sleek 2.5dp bottom indicator bar, 44-48dp hit target.
+ * Crisp Google / YouTube Studio Underline Tab Bar with Soft-Glass frosted backdrop.
  */
 data class MinesafTabSpec(
     val key: String,
@@ -247,15 +302,25 @@ fun MinesafUnderlineTabBar(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalMinesafDarkTheme.current
+    val reducedMotion = rememberSkripzoReducedMotion()
+    val useScrollableTabs = tabs.size > 4
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = minesafGlassSurfaceColor(isDark = isDark, elevated = true),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(46.dp)
+                    .height(48.dp)
+                    .then(
+                        if (useScrollableTabs) {
+                            Modifier.horizontalScroll(rememberScrollState())
+                        } else {
+                            Modifier
+                        }
+                    )
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -268,7 +333,7 @@ fun MinesafUnderlineTabBar(
                             tab.isLocked -> MaterialTheme.colorScheme.error.copy(alpha = 0.78f)
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        animationSpec = tween(110),
+                        animationSpec = tween(if (reducedMotion) 0 else 110),
                         label = "tab_text_${tab.key}"
                     )
                     val indicatorColor by animateColorAsState(
@@ -277,13 +342,19 @@ fun MinesafUnderlineTabBar(
                             selected -> MaterialTheme.colorScheme.primary
                             else -> Color.Transparent
                         },
-                        animationSpec = tween(110),
+                        animationSpec = tween(if (reducedMotion) 0 else 110),
                         label = "tab_ind_${tab.key}"
                     )
 
                     Box(
                         modifier = Modifier
-                            .weight(1f)
+                            .then(
+                                if (useScrollableTabs) {
+                                    Modifier.widthIn(min = 88.dp).width(IntrinsicSize.Max)
+                                } else {
+                                    Modifier.weight(1f)
+                                }
+                            )
                             .fillMaxHeight()
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -302,7 +373,7 @@ fun MinesafUnderlineTabBar(
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 4.dp)
+                            modifier = Modifier.padding(horizontal = if (useScrollableTabs) 12.dp else 4.dp)
                         )
                         Box(
                             modifier = Modifier
@@ -335,10 +406,11 @@ fun MinesafKpiStrip(
     items: List<MinesafKpiItem>,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalMinesafDarkTheme.current
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        color = minesafGlassSurfaceColor(isDark = isDark),
+        border = BorderStroke(0.85.dp, minesafGlassBorderBrush(isDark = isDark, highlighted = false)),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -398,20 +470,23 @@ fun MinesafKpiStrip(
  */
 @Composable
 fun minesafGlassTextFieldColors(): TextFieldColors {
+    val isDark = LocalMinesafDarkTheme.current
     val scheme = MaterialTheme.colorScheme
-    val container = scheme.surfaceVariant.copy(alpha = 0.65f)
-    val focusedContainer = scheme.surface
-    val unfocusedBorder = scheme.outline
+    val container = if (isDark) Color.White.copy(alpha = 0.055f) else scheme.surface.copy(alpha = 0.80f)
+    val focusedContainer = if (isDark) Color.White.copy(alpha = 0.095f) else scheme.surface.copy(alpha = 0.96f)
+    val unfocusedBorder = if (isDark) Color.White.copy(alpha = 0.14f) else scheme.outline
     val focusedBorder = scheme.primary
     return OutlinedTextFieldDefaults.colors(
         focusedContainerColor = focusedContainer,
         unfocusedContainerColor = container,
-        disabledContainerColor = container.copy(alpha = 0.6f),
+        disabledContainerColor = container.copy(alpha = 0.55f),
         focusedBorderColor = focusedBorder,
         unfocusedBorderColor = unfocusedBorder,
         disabledBorderColor = unfocusedBorder.copy(alpha = 0.5f),
         focusedLabelColor = scheme.primary,
         unfocusedLabelColor = scheme.onSurfaceVariant,
+        focusedTextColor = scheme.onSurface,
+        unfocusedTextColor = scheme.onSurface,
         cursorColor = scheme.primary
     )
 }
@@ -451,9 +526,26 @@ fun MinesafGradientButton(
             modifier = Modifier
                 .fillMaxSize()
                 .alpha(if (enabled) 1f else 0.45f)
-                .background(gradient, shape),
+                .background(gradient, shape)
+                .border(
+                    width = 0.75.dp,
+                    color = Color.White.copy(alpha = 0.22f),
+                    shape = shape
+                ),
             contentAlignment = Alignment.Center
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(18.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.16f), Color.Transparent)
+                        ),
+                        RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
+                    )
+            )
             if (isLoading) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(
@@ -502,7 +594,7 @@ fun MinesafGradientButton(
 }
 
 /**
- * Clean Tonal Icon Badge (Material 3 / Fluent 2).
+ * Clean Tonal Glass Icon Badge (Soft Glassmorphism / M3).
  */
 @Composable
 fun MinesafIconBadge(
@@ -513,12 +605,17 @@ fun MinesafIconBadge(
     size: Dp = 36.dp,
     iconSize: Dp = 18.dp
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(11.dp)
     Box(
         modifier = Modifier
             .size(size)
             .clip(shape)
-            .background(containerColor),
+            .background(containerColor)
+            .border(
+                width = 0.75.dp,
+                color = iconTint.copy(alpha = 0.24f),
+                shape = shape
+            ),
         contentAlignment = Alignment.Center
     ) {
         Icon(

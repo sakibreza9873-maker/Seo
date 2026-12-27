@@ -55,3 +55,10 @@ val Icons.Filled.WorkspacePremium: ImageVector by lazy {
         "M9.68,13.69L12,11.93l2.31,1.76 -0.88,-2.85L15.75,9h-2.84L12,6.19 11.09,9H8.25l2.31,1.84 -0.88,2.85zM20,10c0,-4.42 -3.58,-8 -8,-8s-8,3.58 -8,8c0,2.03 0.76,3.87 2,5.28V23l6,-2 6,2v-7.72c1.24,-1.41 2,-3.25 2,-5.28zM12,4c3.31,0 6,2.69 6,6s-2.69,6 -6,6 -6,-2.69 -6,-6 2.69,-6 6,-6z"
     )
 }
+
+val Icons.Filled.Dashboard: ImageVector by lazy {
+    buildFilledIcon(
+        "Dashboard",
+        "M3,13h8V3H3v10zM3,21h8v-6H3v6zM13,21h8V11h-8v10zM13,3v6h8V3h-8z"
+    )
+}

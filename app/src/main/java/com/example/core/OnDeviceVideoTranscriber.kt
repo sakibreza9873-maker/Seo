@@ -25,18 +25,16 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/**
- * Hardware-derived safe on-device limits for Video-to-Script extraction so users
- * know upfront how many videos and what clip duration their phone handles smoothly.
- */
+class SpeechPermissionRequiredException(
+    message: String = "Microphone / speech recognition permission is needed by your device to transcribe this file."
+) : IllegalStateException(message)
+
 data class DeviceVideoCapacity(
     val tierLabel: String,
     val totalRamGb: Int,
@@ -51,22 +49,31 @@ data class DeviceVideoCapacity(
 )
 
 /**
- * 100% On-Device Video-to-Script extractor — zero external servers, zero cloud APIs.
+ * Streaming On-Device Audio & Video-to-Script extractor — supports files up to 1 GB (1024 MB)
+ * with zero paid APIs, zero external API keys, and zero fabricated/placeholder transcripts.
  *
  * Pipeline:
- * 1. Streaming pre-flight metadata & capacity check (never loads raw video bytes into RAM).
- * 2. Instant embedded subtitle / closed-caption track extraction via [MediaExtractor] (API 24+).
- * 3. Streaming audio decode ([MediaExtractor] + [MediaCodec]) -> 16 kHz Mono 16-bit PCM chunks
- *    piped locally into Android's On-Device [SpeechRecognizer] via [RecognizerIntent.EXTRA_AUDIO_SOURCE]
- *    (Android 13+ / API 33+, offline-only).
+ * 1. Streaming metadata & 1 GB file-size validation (never loads raw file bytes into RAM).
+ * 2. Instant embedded subtitle / closed-caption / lyric extraction via [MediaExtractor] with real timestamps.
+ * 3. Streaming audio decode ([MediaExtractor] + [MediaCodec], 8/16/24/32/Float PCM -> 16 kHz Mono PCM16)
+ *    split at natural pauses into bounded chunks, paired with acoustic music/singing/speaker-turn cues.
+ * 4. Chronological `[MM:SS]` / `[HH:MM:SS]` formatting with `[Music]` / `[Song]` and neutral
+ *    `[Speaker 1]` / `[Speaker 2]` turn labels (never inventing real names).
  */
 object OnDeviceVideoTranscriber {
 
-    private const val TAG = "OnDeviceVideoSTT"
-    private const val TARGET_SAMPLE_RATE = 16_000
-    private const val CHUNK_SECONDS = 22
-    private const val CHUNK_PCM_BYTES = TARGET_SAMPLE_RATE * 2 * CHUNK_SECONDS // 16kHz * 16-bit mono * 22s (~704 KB)
-    private const val MAX_OUTPUT_CHARS = 5000
+    private const val TAG = "OnDeviceMediaSTT"
+    const val MAX_SCRIPT_CHARS = 120_000
+    const val MAX_MEDIA_FILE_SIZE_MB = 1024
+    const val MAX_MEDIA_FILE_SIZE_BYTES = 1024L * 1024L * 1024L // 1 GB
+
+    private const val TARGET_SAMPLE_RATE = MediaAcousticTranscriptFormatter.TARGET_SAMPLE_RATE
+    private const val FRAME_BYTES_200MS = TARGET_SAMPLE_RATE * 2 / 5 // 200ms @ 16kHz Mono 16-bit = 6400 bytes
+    private const val MIN_PAUSE_SPLIT_SECONDS = 2.4
+    private const val MAX_SEGMENT_SECONDS = 10.0
+    private const val PAUSE_SILENCE_RMS = 145.0
+    private const val MIN_AUDIBLE_SEGMENT_RMS = 95.0
+    private const val MUSIC_ENERGY_RMS = 250.0
 
     fun assessDeviceCapacity(context: Context): DeviceVideoCapacity {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
@@ -75,50 +82,30 @@ object OnDeviceVideoTranscriber {
 
         val totalRamBytes = memInfo.totalMem.coerceAtLeast(2L * 1024 * 1024 * 1024)
         val totalRamGb = (totalRamBytes.toDouble() / (1024.0 * 1024.0 * 1024.0)).roundToInt().coerceAtLeast(2)
-        val isLowRam = am?.isLowRamDevice == true
         val cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
         val freeStorageMb = runCatching {
             val stat = StatFs(context.cacheDir.path)
             stat.availableBytes / (1024L * 1024L)
-        }.getOrDefault(1024L)
+        }.getOrDefault(2048L)
 
-        val supportsDirectSpeech = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
-
-        val (tierLabel, baseMinutes, baseSizeMb, baseBatch, recommended) = when {
-            !isLowRam && totalRamGb >= 8 && cpuCores >= 8 ->
-                TierSpec("High Capacity", 15, 250, 5, "1–10 min")
-            !isLowRam && totalRamGb >= 4 && cpuCores >= 6 ->
-                TierSpec("Balanced Capacity", 8, 120, 3, "30s–5 min")
-            else ->
-                TierSpec("Lite Capacity", 3, 50, 2, "15s–2 min")
-        }
-
-        // Tighten file size safely if local free storage is low (< 300 MB)
-        val safeFileMb = if (freeStorageMb < 300L) min(baseSizeMb, 40) else baseSizeMb
-        val safeMinutes = if (freeStorageMb < 300L) min(baseMinutes, 3) else baseMinutes
+        val supportsDirectSpeech = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (
+            runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false) ||
+                runCatching { SpeechRecognizer.isRecognitionAvailable(context) }.getOrDefault(false)
+            )
 
         return DeviceVideoCapacity(
-            tierLabel = tierLabel,
+            tierLabel = "Streaming 1 GB Ready",
             totalRamGb = totalRamGb,
             cpuCores = cpuCores,
             freeStorageMb = freeStorageMb,
-            maxDurationMinutes = safeMinutes,
-            maxDurationSeconds = safeMinutes * 60,
-            maxFileSizeMb = safeFileMb,
-            safeBatchVideos = baseBatch,
-            recommendedRangeLabel = recommended,
+            maxDurationMinutes = 180,
+            maxDurationSeconds = 180 * 60,
+            maxFileSizeMb = MAX_MEDIA_FILE_SIZE_MB,
+            safeBatchVideos = 10,
+            recommendedRangeLabel = "Up to 1 GB",
             supportsDirectOnDeviceSpeech = supportsDirectSpeech
         )
     }
-
-    private data class TierSpec(
-        val label: String,
-        val maxMinutes: Int,
-        val maxMb: Int,
-        val maxBatch: Int,
-        val recommended: String
-    )
 
     suspend fun extractScriptOnDevice(
         context: Context,
@@ -126,237 +113,408 @@ object OnDeviceVideoTranscriber {
         inputLanguage: String = "Auto-Detect",
         onProgress: (Float) -> Unit,
         onStage: (String) -> Unit
-    ): Result<String> = withContext(Dispatchers.IO) {
+    ): Result<String> {
+        val meta = withContext(Dispatchers.IO) { inspectVideoFile(context, videoUri) }
+        if (!meta.isValid) {
+            return Result.failure(IllegalStateException(meta.validationMessage))
+        }
+        return extractMediaTranscriptInternal(
+            context = context,
+            mediaUri = videoUri,
+            metadata = meta,
+            isAudioSource = false,
+            inputLanguage = inputLanguage,
+            onProgress = onProgress,
+            onStage = onStage
+        ).map { it.transcript }
+    }
+
+    suspend fun extractScriptFromAudioOnDevice(
+        context: Context,
+        audioUri: Uri,
+        metadata: AudioFileMetadata,
+        inputLanguage: String = "Auto-Detect",
+        @Suppress("UNUSED_PARAMETER") existingScriptText: String = "",
+        onProgress: (Float) -> Unit,
+        onStage: (String) -> Unit
+    ): AudioExtractionOutcome {
+        if (!metadata.isValid) {
+            return AudioExtractionOutcome(
+                transcript = "",
+                usedFallbackEditor = false,
+                statusNote = metadata.validationMessage,
+                isSuccess = false
+            )
+        }
+        val res = extractMediaTranscriptInternal(
+            context = context,
+            mediaUri = audioUri,
+            metadata = metadata,
+            isAudioSource = true,
+            inputLanguage = inputLanguage,
+            onProgress = onProgress,
+            onStage = onStage
+        )
+        return res.fold(
+            onSuccess = { it },
+            onFailure = { err ->
+                AudioExtractionOutcome(
+                    transcript = "",
+                    usedFallbackEditor = false,
+                    statusNote = err.localizedMessage
+                        ?: "Could not extract speech or captions from ${metadata.fileName}.",
+                    isSuccess = false,
+                    needsSpeechPermission = err is SpeechPermissionRequiredException
+                )
+            }
+        )
+    }
+
+    private suspend fun extractMediaTranscriptInternal(
+        context: Context,
+        mediaUri: Uri,
+        metadata: AudioFileMetadata,
+        isAudioSource: Boolean,
+        inputLanguage: String,
+        onProgress: (Float) -> Unit,
+        onStage: (String) -> Unit
+    ): Result<AudioExtractionOutcome> = withContext(Dispatchers.IO) {
         try {
-            val capacity = assessDeviceCapacity(context)
-            onStage("Checking video size & phone capacity...")
+            val mediaKind = if (isAudioSource) "audio" else "video"
+            onStage("Step 1/4: Checking ${metadata.fileName} (${metadata.sizeLabel}) & embedded captions...")
             onProgress(0.08f)
 
-            val fileSizeBytes = queryFileSizeBytes(context, videoUri)
-            val maxBytes = capacity.maxFileSizeMb.toLong() * 1024L * 1024L
-            if (fileSizeBytes > maxBytes) {
-                val actualMb = (fileSizeBytes / (1024.0 * 1024.0)).roundToInt()
+            if (metadata.sizeBytes > MAX_MEDIA_FILE_SIZE_BYTES) {
                 return@withContext Result.failure(
                     IllegalStateException(
-                        "This video is ~${actualMb} MB, which exceeds your phone's safe on-device limit of ${capacity.maxFileSizeMb} MB (${capacity.tierLabel}). Please choose a smaller/shorter clip so the app stays smooth."
+                        "File size (${metadata.sizeLabel}) exceeds the 1 GB (1024 MB) limit. Please pick a file under 1 GB."
                     )
                 )
             }
 
-            val durationMs = queryDurationMillis(context, videoUri)
-            val durationSec = (durationMs / 1000L).toInt()
-            if (durationSec > capacity.maxDurationSeconds) {
+            // Open MediaExtractor ONCE and reuse for both subtitle inspection & audio decode
+            var sharedExtractor: MediaExtractor? = null
+            var sharedPfd: ParcelFileDescriptor? = null
+            try {
+                val pair = openExtractorWithUri(context, mediaUri)
+                sharedExtractor = pair.first
+                sharedPfd = pair.second
+            } catch (e: Exception) {
                 return@withContext Result.failure(
-                    IllegalStateException(
-                        "This video is ${formatDuration(durationSec)}, which exceeds your phone's safe on-device limit of ${capacity.maxDurationMinutes} min (${capacity.tierLabel}). Trim or pick a shorter video for smooth on-device processing."
-                    )
+                    IllegalStateException("Could not open ${metadata.fileName}: ${e.localizedMessage ?: "unsupported file"}")
                 )
             }
 
-            // Stage 1: Instant embedded subtitle / caption track extraction (works on all Android versions)
-            onStage("Scanning video for embedded captions...")
-            onProgress(0.18f)
-            val embeddedCaptions = extractEmbeddedSubtitles(context, videoUri)
-            if (embeddedCaptions.length >= 15) {
-                onStage("Captions extracted locally!")
-                onProgress(1.0f)
-                return@withContext Result.success(embeddedCaptions.take(MAX_OUTPUT_CHARS))
-            }
-
-            // Stage 2: Android 13+ (API 33+) 100% On-Device SpeechRecognizer via PCM pipe
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                return@withContext Result.failure(
-                    IllegalStateException(
-                        "No embedded captions were found in this clip. Direct 100% on-device speech-to-text from video files requires Android 13+ (this device runs Android ${Build.VERSION.RELEASE}). Paste or write your script below."
+            try {
+                // Stage 1: Embedded captions / lyrics / timed-text track (all Android versions)
+                val embeddedCaptions = runCatching {
+                    MediaAcousticTranscriptFormatter.parseEmbeddedSubtitleStream(
+                        sharedExtractor,
+                        metadata.durationSeconds
                     )
-                )
-            }
-
-            if (!capacity.supportsDirectOnDeviceSpeech) {
-                return@withContext Result.failure(
-                    IllegalStateException(
-                        "On-device offline speech recognition is not enabled on this phone yet. Enable it in Android Settings → System → Languages → On-device recognition (100% offline), or paste your script below."
+                }.getOrDefault("")
+                if (embeddedCaptions.length >= 12) {
+                    onStage("Step 4/4: Embedded captions extracted cleanly!")
+                    onProgress(1.0f)
+                    val wc = embeddedCaptions.split(Regex("\\s+")).count { it.isNotBlank() }
+                    val lines = embeddedCaptions.lines().count { it.isNotBlank() }
+                    return@withContext Result.success(
+                        AudioExtractionOutcome(
+                            transcript = embeddedCaptions.take(MAX_SCRIPT_CHARS),
+                            usedFallbackEditor = false,
+                            statusNote = "Extracted $wc words ($lines timestamped lines) from embedded captions in ${metadata.fileName}.",
+                            isSuccess = true
+                        )
                     )
-                )
-            }
+                }
 
-            onStage("Decoding video audio track locally (16 kHz)...")
-            onProgress(0.28f)
-
-            val languageTag = mapInputLanguageToLocaleTag(inputLanguage)
-            val expectedChunks = ceil(durationSec.coerceAtLeast(CHUNK_SECONDS).toDouble() / CHUNK_SECONDS.toDouble())
-                .toInt()
-                .coerceIn(1, 45)
-
-            val transcriptParts = mutableListOf<String>()
-            var chunkIndex = 0
-            var lastSpeechError: Int? = null
-
-            val decodeResult = decodeAudioTo16kMonoChunks(
-                context = context,
-                videoUri = videoUri,
-                maxDurationSec = capacity.maxDurationSeconds,
-                onChunkReady = { pcmChunk ->
-                    chunkIndex += 1
-                    val progressFraction = 0.30f + (0.65f * (chunkIndex.toFloat() / expectedChunks.toFloat())).coerceAtMost(0.65f)
-                    onStage("Transcribing locally on-device (Part $chunkIndex/$expectedChunks)...")
-                    onProgress(progressFraction)
-
-                    val chunkRes = transcribePcmChunkOnDeviceApi33(
-                        context = context,
-                        pcmBytes = pcmChunk,
-                        languageTag = languageTag
+                // Stage 2: Check speech recognition pipeline support (API 33+ EXTRA_AUDIO_SOURCE)
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    return@withContext Result.failure(
+                        IllegalStateException(
+                            "No embedded captions found in ${metadata.fileName}. Direct $mediaKind-file speech transcription requires Android 13+ (this device runs Android ${Build.VERSION.RELEASE}). Use Mic dictation or Write Script below."
+                        )
                     )
-                    if (!chunkRes.text.isNullOrBlank()) {
-                        transcriptParts.add(chunkRes.text.trim())
-                    } else if (chunkRes.errorCode != null) {
-                        lastSpeechError = chunkRes.errorCode
+                }
+
+                val hasOnDeviceStt = runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
+                val hasSystemStt = runCatching { SpeechRecognizer.isRecognitionAvailable(context) }.getOrDefault(false)
+                if (!hasOnDeviceStt && !hasSystemStt) {
+                    return@withContext Result.failure(
+                        IllegalStateException(
+                            "Speech recognition service is unavailable on this device. Install Google Speech Services or use Write Script / Mic below."
+                        )
+                    )
+                }
+
+                onStage("Step 2/4: Fast-decoding audio stream (${metadata.sizeLabel})...")
+                onProgress(0.14f)
+
+                var activeLocaleTag = mapInputLanguageToLocaleTag(inputLanguage)
+                val isAutoDetect = inputLanguage.trim().equals("Auto-Detect", ignoreCase = true)
+                var didLocaleFallbackProbe = false
+                var skipOnDeviceForRun = !hasOnDeviceStt
+                var skipSystemForRun = !hasSystemStt
+
+                val estDurationSec = metadata.durationSeconds.coerceAtLeast(10)
+                val estSegments = ceil(estDurationSec.toDouble() / 8.0).toInt().coerceAtLeast(1)
+
+                val extractedCues = mutableListOf<ExtractedMediaCue>()
+                var segmentIndex = 0
+                var audibleSegmentsCount = 0
+                var spokenRecognizedCount = 0
+                var noMatchCount = 0
+                var fatalSpeechError: Int? = null
+                var sawPermissionError = false
+                var lastDecodeProgressEmit = 0f
+
+                val decodeRes = decodeAudioSegmentsStreaming(
+                    extractor = sharedExtractor,
+                    totalDurationSec = metadata.durationSeconds,
+                    onDecodeProgress = { frac ->
+                        if (segmentIndex == 0 && frac - lastDecodeProgressEmit >= 0.08f) {
+                            lastDecodeProgressEmit = frac
+                            onProgress(0.14f + 0.12f * frac.coerceIn(0f, 1f))
+                        }
+                    },
+                    onSegmentReady = { seg ->
+                        segmentIndex += 1
+                        audibleSegmentsCount += 1
+
+                        val timeRatio = if (metadata.durationSeconds > 0) {
+                            (seg.endSec / metadata.durationSeconds.toDouble()).toFloat().coerceIn(0f, 1f)
+                        } else {
+                            (segmentIndex.toFloat() / estSegments.toFloat()).coerceIn(0f, 1f)
+                        }
+                        val progressFraction = 0.24f + 0.68f * timeRatio
+                        val tsLabel = MediaAcousticTranscriptFormatter.formatMediaTimestamp(
+                            seg.startSec,
+                            metadata.durationSeconds >= 3600
+                        )
+                        onStage("Step 3/4: Transcribing $tsLabel (Part $segmentIndex)...")
+                        onProgress(progressFraction)
+
+                        var speechRes = transcribeAudioPcmChunkApi33(
+                            context = context,
+                            pcmBytes = seg.pcm16MonoBytes,
+                            languageTag = activeLocaleTag,
+                            allowOnDevice = !skipOnDeviceForRun,
+                            allowSystem = !skipSystemForRun,
+                            onPermanentOnDeviceError = { skipOnDeviceForRun = true },
+                            onPermanentSystemError = { skipSystemForRun = true }
+                        )
+
+                        // Smart Auto-Detect fallback probe on the first failing speech segment only
+                        if (
+                            isAutoDetect &&
+                            !didLocaleFallbackProbe &&
+                            spokenRecognizedCount == 0 &&
+                            speechRes.text.isNullOrBlank() &&
+                            speechRes.errorCode != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS &&
+                            (!skipOnDeviceForRun || !skipSystemForRun)
+                        ) {
+                            didLocaleFallbackProbe = true
+                            val altCandidates = listOf("en-IN", "hi-IN", "en-US")
+                                .filter { !it.equals(activeLocaleTag, ignoreCase = true) }
+                            for (candidate in altCandidates) {
+                                val altRes = transcribeAudioPcmChunkApi33(
+                                    context = context,
+                                    pcmBytes = seg.pcm16MonoBytes,
+                                    languageTag = candidate,
+                                    allowOnDevice = !skipOnDeviceForRun,
+                                    allowSystem = !skipSystemForRun,
+                                    onPermanentOnDeviceError = { skipOnDeviceForRun = true },
+                                    onPermanentSystemError = { skipSystemForRun = true }
+                                )
+                                if (!altRes.text.isNullOrBlank()) {
+                                    activeLocaleTag = candidate
+                                    speechRes = altRes
+                                    break
+                                }
+                                if (skipOnDeviceForRun && skipSystemForRun) break
+                            }
+                        }
+
+                        val recognized = speechRes.text?.trim().orEmpty()
+                        val isMusicalAcoustics = seg.rms >= MUSIC_ENERGY_RMS && seg.sustainedHarmonicScore >= 0.44
+
+                        if (recognized.isNotBlank()) {
+                            spokenRecognizedCount += 1
+                            extractedCues.add(
+                                ExtractedMediaCue(
+                                    startSec = seg.startSec,
+                                    text = recognized,
+                                    isMusicOnly = false,
+                                    isSinging = isMusicalAcoustics && recognized.split(Regex("\\s+")).size >= 2,
+                                    pitchProxyHz = seg.pitchProxyHz,
+                                    zeroCrossingRate = seg.zeroCrossingRate
+                                )
+                            )
+                        } else {
+                            when (val err = speechRes.errorCode) {
+                                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                                    sawPermissionError = true
+                                    fatalSpeechError = err
+                                }
+                                SpeechRecognizer.ERROR_NO_MATCH,
+                                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                                    noMatchCount += 1
+                                    if (isMusicalAcoustics) {
+                                        extractedCues.add(
+                                            ExtractedMediaCue(
+                                                startSec = seg.startSec,
+                                                text = "[Music]",
+                                                isMusicOnly = true
+                                            )
+                                        )
+                                    }
+                                }
+                                null -> {
+                                    noMatchCount += 1
+                                    if (isMusicalAcoustics) {
+                                        extractedCues.add(
+                                            ExtractedMediaCue(
+                                                startSec = seg.startSec,
+                                                text = "[Music]",
+                                                isMusicOnly = true
+                                            )
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    fatalSpeechError = err
+                                }
+                            }
+                        }
                     }
-                }
-            )
-
-            if (decodeResult.isFailure) {
-                return@withContext Result.failure(
-                    decodeResult.exceptionOrNull()
-                        ?: IllegalStateException("Could not decode audio track from this video on-device.")
                 )
-            }
 
-            onProgress(0.98f)
-            val combined = stitchTranscriptChunks(transcriptParts)
-            if (combined.isBlank()) {
-                val hint = when (lastSpeechError) {
-                    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
-                    SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-                        "Offline speech language pack ($languageTag) isn't downloaded on this phone. Download it in Android Settings → System → Languages → On-device recognition, or switch Input Language."
-                    SpeechRecognizer.ERROR_NO_MATCH ->
-                        "No clear spoken dialogue was recognized on-device in this clip (background music or low voice). Try a clearer clip or paste your talking points below."
-                    else ->
-                        "Could not detect clear speech on-device in this video. Check that offline speech pack is installed in Android Settings or type/paste your script below."
+                if (decodeRes.isFailure) {
+                    return@withContext Result.failure(
+                        decodeRes.exceptionOrNull()
+                            ?: IllegalStateException("Could not decode audio stream from ${metadata.fileName}. The file may be corrupted or in an unsupported codec.")
+                    )
                 }
-                return@withContext Result.failure(IllegalStateException(hint))
-            }
 
-            onStage("On-device script ready!")
-            onProgress(1.0f)
-            Result.success(combined.take(MAX_OUTPUT_CHARS))
+                if (audibleSegmentsCount == 0) {
+                    return@withContext Result.failure(
+                        IllegalStateException(
+                            "No audible sound track was found in ${metadata.fileName} (silent or corrupted audio). Try another file, or use Mic / Write Script."
+                        )
+                    )
+                }
+
+                if (sawPermissionError && spokenRecognizedCount == 0) {
+                    return@withContext Result.failure(
+                        SpeechPermissionRequiredException(
+                            "Your device requires Microphone/Speech permission to run file speech transcription. Tap 'Allow Permission & Retry' or use Mic / Write Script."
+                        )
+                    )
+                }
+
+                onStage("Step 4/4: Formatting chronological [MM:SS] script & cues...")
+                onProgress(0.96f)
+
+                val musicOnlyCues = extractedCues.count { it.isMusicOnly }
+                val formattedTranscript = MediaAcousticTranscriptFormatter.formatChronologicalMediaTranscript(
+                    cues = extractedCues,
+                    totalDurationSec = metadata.durationSeconds
+                )
+
+                if (formattedTranscript.isBlank()) {
+                    val hint = when (fatalSpeechError) {
+                        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                            "Speech language pack ($activeLocaleTag) is unavailable on this device. Switch Input Language or download the offline language pack in Android Settings, then Retry."
+                        SpeechRecognizer.ERROR_NETWORK,
+                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                            "Speech service network error while transcribing ${metadata.fileName}. Check connection or offline speech pack and tap Retry."
+                        SpeechRecognizer.ERROR_NO_MATCH,
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                            "No clear speech or music cues were detected in ${metadata.fileName}. Try another file or use Mic / Write Script."
+                        else ->
+                            "Could not recognize clear spoken audio from ${metadata.fileName}. Tap Retry, switch Input Language, or use Mic / Write Script."
+                    }
+                    return@withContext Result.failure(IllegalStateException(hint))
+                }
+
+                onProgress(1.0f)
+                val wordCount = formattedTranscript.split(Regex("\\s+")).count { it.isNotBlank() }
+                val lineCount = formattedTranscript.lines().count { it.isNotBlank() }
+                val statusSummary = if (spokenRecognizedCount == 0 && musicOnlyCues > 0) {
+                    "Detected $musicOnlyCues instrumental/music cues in ${metadata.fileName} (no clear spoken lyrics detected). Edit, add notes, or tap Mic."
+                } else {
+                    "Extracted $wordCount words across $lineCount timestamped lines from ${metadata.fileName} (${metadata.sizeLabel})."
+                }
+
+                Result.success(
+                    AudioExtractionOutcome(
+                        transcript = formattedTranscript,
+                        usedFallbackEditor = false,
+                        statusNote = statusSummary,
+                        isSuccess = true
+                    )
+                )
+            } finally {
+                runCatching { sharedExtractor.release() }
+                runCatching { sharedPfd?.close() }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "On-device video transcription failed", e)
+            Log.e(TAG, "Streaming media transcription failed", e)
             Result.failure(
                 IllegalStateException(
-                    "On-device extraction stopped (${e.localizedMessage ?: "unsupported format"}). Try a standard MP4 clip within your phone's limit or paste your script below."
+                    "Extraction failed (${e.localizedMessage ?: "unsupported or corrupted file"}). Check the file or tap Retry / Mic / Write Script."
                 )
             )
         }
     }
 
-    private fun queryFileSizeBytes(context: Context, uri: Uri): Long {
-        runCatching {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                    if (idx >= 0 && !cursor.isNull(idx)) {
-                        val size = cursor.getLong(idx)
-                        if (size > 0L) return size
-                    }
-                }
-            }
-        }
-        return runCatching {
-            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L
-        }.getOrDefault(0L).coerceAtLeast(0L)
-    }
-
-    private fun queryDurationMillis(context: Context, uri: Uri): Long {
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(context, uri)
-            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-        } catch (_: Exception) {
-            0L
-        } finally {
-            runCatching { retriever.release() }
-        }
-    }
-
-    private fun extractEmbeddedSubtitles(context: Context, uri: Uri): String {
+    private fun openExtractorWithUri(context: Context, uri: Uri): Pair<MediaExtractor, ParcelFileDescriptor?> {
         val extractor = MediaExtractor()
-        return try {
-            extractor.setDataSource(context, uri, null)
-            var subtitleTrack = -1
-            for (i in 0 until extractor.trackCount) {
-                val format = extractor.getTrackFormat(i)
-                val mime = format.getString(MediaFormat.KEY_MIME).orEmpty().lowercase(Locale.US)
-                if (
-                    mime.startsWith("text/") ||
-                    mime.contains("subrip") ||
-                    mime.contains("ttml") ||
-                    mime.contains("cea-608") ||
-                    mime.contains("cea-708") ||
-                    mime.contains("tx3g") ||
-                    mime.contains("vtt")
-                ) {
-                    subtitleTrack = i
-                    break
-                }
-            }
-            if (subtitleTrack < 0) return ""
+        val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
+        if (pfd != null) {
+            val fdSet = runCatching { extractor.setDataSource(pfd.fileDescriptor) }.isSuccess
+            if (fdSet) return extractor to pfd
+            runCatching { pfd.close() }
+        }
+        extractor.setDataSource(context, uri, null)
+        return extractor to null
+    }
 
-            extractor.selectTrack(subtitleTrack)
-            val buffer = ByteBuffer.allocate(64 * 1024)
-            val lines = LinkedHashSet<String>()
-            var samples = 0
-            while (samples < 1500) {
-                buffer.clear()
-                val size = extractor.readSampleData(buffer, 0)
-                if (size <= 0) break
-                val bytes = ByteArray(size)
-                buffer.get(bytes)
-                val cleaned = cleanSubtitleSample(bytes)
-                if (cleaned.isNotBlank()) {
-                    lines.add(cleaned)
-                }
-                samples++
-                if (!extractor.advance()) break
-            }
-            lines.joinToString(" ").replace(Regex("\\s+"), " ").trim()
+    private fun extractEmbeddedSubtitlesWithTimestamps(
+        context: Context,
+        uri: Uri,
+        totalDurationSec: Int
+    ): String {
+        var extractor: MediaExtractor? = null
+        var pfd: ParcelFileDescriptor? = null
+        return try {
+            val pair = openExtractorWithUri(context, uri)
+            extractor = pair.first
+            pfd = pair.second
+            MediaAcousticTranscriptFormatter.parseEmbeddedSubtitleStream(extractor, totalDurationSec)
         } catch (_: Exception) {
             ""
         } finally {
-            runCatching { extractor.release() }
+            runCatching { extractor?.release() }
+            runCatching { pfd?.close() }
         }
     }
 
-    private fun cleanSubtitleSample(raw: ByteArray): String {
-        // Handle MP4 3GPP timed-text (tx3g) 2-byte big-endian text length header if present
-        val textBytes = if (raw.size > 2) {
-            val len = ((raw[0].toInt() and 0xFF) shl 8) or (raw[1].toInt() and 0xFF)
-            if (len in 1..(raw.size - 2)) raw.copyOfRange(2, 2 + len) else raw
-        } else {
-            raw
-        }
-        val decoded = String(textBytes, Charsets.UTF_8)
-        return decoded
-            .replace(Regex("<[^>]+>"), " ")
-            .replace(Regex("\\{\\\\[^}]+\\}"), " ")
-            .replace(Regex("\\d{2}:\\d{2}:\\d{2}[.,]\\d{3}\\s*-->\\s*\\d{2}:\\d{2}:\\d{2}[.,]\\d{3}"), " ")
-            .replace(Regex("[\\u0000-\\u001F]"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-    }
-
-    private suspend fun decodeAudioTo16kMonoChunks(
-        context: Context,
-        videoUri: Uri,
-        maxDurationSec: Int,
-        onChunkReady: suspend (ByteArray) -> Unit
+    /**
+     * Streams decoded PCM frame-by-frame using the already-open [MediaExtractor].
+     * Splits segments naturally at pauses (or 10s ceiling) for fast live progress and low RAM usage.
+     */
+    private suspend fun decodeAudioSegmentsStreaming(
+        extractor: MediaExtractor,
+        totalDurationSec: Int,
+        onDecodeProgress: (Float) -> Unit,
+        onSegmentReady: suspend (DecodedAudioSegment) -> Unit
     ): Result<Unit> {
-        val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
-            extractor.setDataSource(context, videoUri, null)
             var audioTrackIndex = -1
             var audioFormat: MediaFormat? = null
             for (i in 0 until extractor.trackCount) {
@@ -369,34 +527,75 @@ object OnDeviceVideoTranscriber {
                 }
             }
             if (audioTrackIndex < 0 || audioFormat == null) {
-                return Result.failure(IllegalStateException("This video has no audio track to transcribe."))
+                return Result.failure(IllegalStateException("This file has no audio track to transcribe."))
             }
 
             extractor.selectTrack(audioTrackIndex)
+            extractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
             val mime = audioFormat.getString(MediaFormat.KEY_MIME)
-                ?: return Result.failure(IllegalStateException("Unsupported audio format in video."))
-            var inputSampleRate = audioFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-            var inputChannels = audioFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                ?: return Result.failure(IllegalStateException("Unsupported audio codec in this file."))
+
+            var inputSampleRate = if (audioFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                audioFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8_000)
+            } else {
+                44_100
+            }
+            var inputChannels = if (audioFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                audioFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+            } else {
+                1
+            }
+            var pcmEncoding = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                audioFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)
+            ) {
+                audioFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
+            } else {
+                AudioFormat.ENCODING_PCM_16BIT
+            }
 
             codec = MediaCodec.createDecoderByType(mime)
             codec.configure(audioFormat, null, null, 0)
             codec.start()
 
             val bufferInfo = MediaCodec.BufferInfo()
-            val maxPtsUs = maxDurationSec.toLong() * 1_000_000L
-            val chunkBuffer = ByteArrayOutputStream(CHUNK_PCM_BYTES)
+            val frameAccum = ByteArrayOutputStream(FRAME_BYTES_200MS * 2)
+            val segmentBuffer = ByteArrayOutputStream(TARGET_SAMPLE_RATE * 2 * 11)
+
+            var totalDecodedSamples = 0L
+            var segmentStartSec = 0.0
+            var consecutiveQuietFrames = 0
             var sawInputEos = false
             var sawOutputEos = false
+            var idleSpinCount = 0
 
-            while (!sawOutputEos) {
+            suspend fun emitBufferedSegmentIfAudible() {
+                if (segmentBuffer.size() < TARGET_SAMPLE_RATE) { // < 0.5s
+                    segmentBuffer.reset()
+                    return
+                }
+                val bytes = segmentBuffer.toByteArray()
+                segmentBuffer.reset()
+                val segDurSec = (bytes.size / 2).toDouble() / TARGET_SAMPLE_RATE.toDouble()
+                val segEndSec = segmentStartSec + segDurSec
+                val analyzed = MediaAcousticTranscriptFormatter.analyzePcmSegmentAcoustics(
+                    pcmBytes = bytes,
+                    startSec = segmentStartSec,
+                    endSec = segEndSec
+                )
+                if (analyzed.rms >= MIN_AUDIBLE_SEGMENT_RMS) {
+                    onSegmentReady(analyzed)
+                }
+            }
+
+            while (!sawOutputEos && idleSpinCount < 4000) {
                 if (!sawInputEos) {
-                    val inIdx = codec.dequeueInputBuffer(10_000L)
+                    val inIdx = codec.dequeueInputBuffer(2_000L)
                     if (inIdx >= 0) {
                         val inBuf = codec.getInputBuffer(inIdx)
                         if (inBuf != null) {
                             val sampleSize = extractor.readSampleData(inBuf, 0)
                             val sampleTimeUs = extractor.sampleTime
-                            if (sampleSize < 0 || (sampleTimeUs > maxPtsUs && maxPtsUs > 0L)) {
+                            if (sampleSize < 0) {
                                 codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                                 sawInputEos = true
                             } else {
@@ -407,121 +606,122 @@ object OnDeviceVideoTranscriber {
                     }
                 }
 
-                val outIdx = codec.dequeueOutputBuffer(bufferInfo, 10_000L)
-                when {
-                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        val outFmt = codec.outputFormat
-                        if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                            inputSampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                        }
-                        if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                            inputChannels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
-                        }
-                    }
-                    outIdx >= 0 -> {
-                        val outBuf = codec.getOutputBuffer(outIdx)
-                        if (outBuf != null && bufferInfo.size > 0) {
-                            outBuf.position(bufferInfo.offset)
-                            outBuf.limit(bufferInfo.offset + bufferInfo.size)
-                            val rawPcm = ByteArray(bufferInfo.size)
-                            outBuf.get(rawPcm)
-                            val resampled = convertTo16kMonoPcm16(rawPcm, inputSampleRate, inputChannels)
-                            chunkBuffer.write(resampled)
-                        }
-                        codec.releaseOutputBuffer(outIdx, false)
-                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                            sawOutputEos = true
-                        }
-                        if (chunkBuffer.size() >= CHUNK_PCM_BYTES) {
-                            val bytes = chunkBuffer.toByteArray()
-                            chunkBuffer.reset()
-                            if (hasAudibleSpeechEnergy(bytes)) {
-                                onChunkReady(bytes)
+                // Drain all ready output buffers in a tight loop for faster throughput
+                var drainedAny = false
+                while (!sawOutputEos) {
+                    val outIdx = codec.dequeueOutputBuffer(bufferInfo, if (drainedAny) 0L else 2_000L)
+                    when {
+                        outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            drainedAny = true
+                            idleSpinCount = 0
+                            val outFmt = codec.outputFormat
+                            if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                                inputSampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8_000)
+                            }
+                            if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                                inputChannels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                                outFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)
+                            ) {
+                                pcmEncoding = outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
                             }
                         }
+                        outIdx >= 0 -> {
+                            drainedAny = true
+                            idleSpinCount = 0
+                            val outBuf = codec.getOutputBuffer(outIdx)
+                            if (outBuf != null && bufferInfo.size > 0) {
+                                outBuf.position(bufferInfo.offset)
+                                outBuf.limit(bufferInfo.offset + bufferInfo.size)
+                                val rawPcm = ByteArray(bufferInfo.size)
+                                outBuf.get(rawPcm)
+                                val resampled = MediaAcousticTranscriptFormatter.convertPcmTo16kMono16Bit(
+                                    rawPcm = rawPcm,
+                                    sampleRate = inputSampleRate,
+                                    channels = inputChannels,
+                                    pcmEncoding = pcmEncoding
+                                )
+                                if (resampled.isNotEmpty()) {
+                                    frameAccum.write(resampled)
+                                }
+                            }
+                            codec.releaseOutputBuffer(outIdx, false)
+                            if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                                sawOutputEos = true
+                            }
+
+                            if (frameAccum.size() >= FRAME_BYTES_200MS) {
+                                val allBytes = frameAccum.toByteArray()
+                                val remainderOffset = (allBytes.size / FRAME_BYTES_200MS) * FRAME_BYTES_200MS
+                                frameAccum.reset()
+                                if (remainderOffset < allBytes.size) {
+                                    frameAccum.write(allBytes, remainderOffset, allBytes.size - remainderOffset)
+                                }
+                                var pos = 0
+                                while (pos + FRAME_BYTES_200MS <= remainderOffset) {
+                                    val frame = allBytes.copyOfRange(pos, pos + FRAME_BYTES_200MS)
+                                    val frameRms = MediaAcousticTranscriptFormatter.computeFrameRms(frame)
+                                    val frameStartSec = totalDecodedSamples.toDouble() / TARGET_SAMPLE_RATE.toDouble()
+                                    totalDecodedSamples += (FRAME_BYTES_200MS / 2)
+
+                                    if (totalDurationSec > 0) {
+                                        onDecodeProgress((frameStartSec / totalDurationSec.toDouble()).toFloat())
+                                    }
+
+                                    if (segmentBuffer.size() == 0) {
+                                        if (frameRms < PAUSE_SILENCE_RMS * 0.7) {
+                                            pos += FRAME_BYTES_200MS
+                                            continue
+                                        }
+                                        segmentStartSec = frameStartSec
+                                        consecutiveQuietFrames = 0
+                                    }
+
+                                    segmentBuffer.write(frame)
+                                    val currentSegDurSec = (segmentBuffer.size() / 2).toDouble() / TARGET_SAMPLE_RATE.toDouble()
+                                    if (frameRms < PAUSE_SILENCE_RMS) {
+                                        consecutiveQuietFrames += 1
+                                    } else {
+                                        consecutiveQuietFrames = 0
+                                    }
+
+                                    val hitNaturalPause = currentSegDurSec >= MIN_PAUSE_SPLIT_SECONDS && consecutiveQuietFrames >= 2
+                                    val hitMaxCap = currentSegDurSec >= MAX_SEGMENT_SECONDS
+                                    if (hitNaturalPause || hitMaxCap) {
+                                        emitBufferedSegmentIfAudible()
+                                        consecutiveQuietFrames = 0
+                                    }
+                                    pos += FRAME_BYTES_200MS
+                                }
+                            }
+                        }
+                        else -> {
+                            if (!drainedAny) idleSpinCount += 1
+                            break
+                        }
                     }
                 }
             }
 
-            if (chunkBuffer.size() >= TARGET_SAMPLE_RATE) { // at least ~0.5s of audio
-                val remaining = chunkBuffer.toByteArray()
-                chunkBuffer.reset()
-                if (hasAudibleSpeechEnergy(remaining)) {
-                    onChunkReady(remaining)
+            if (frameAccum.size() > 0) {
+                if (segmentBuffer.size() == 0) {
+                    segmentStartSec = totalDecodedSamples.toDouble() / TARGET_SAMPLE_RATE.toDouble()
                 }
+                segmentBuffer.write(frameAccum.toByteArray())
+                frameAccum.reset()
             }
+            emitBufferedSegmentIfAudible()
 
             return Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return Result.failure(e)
         } finally {
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
-            runCatching { extractor.release() }
         }
-    }
-
-    private fun convertTo16kMonoPcm16(
-        rawPcm: ByteArray,
-        sampleRate: Int,
-        channels: Int
-    ): ByteArray {
-        val totalShorts = rawPcm.size / 2
-        val frameCount = totalShorts / channels.coerceAtLeast(1)
-        if (frameCount <= 0) return ByteArray(0)
-
-        val shortBuf = ByteBuffer.wrap(rawPcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-        val mono = ShortArray(frameCount)
-        if (channels == 1) {
-            shortBuf.get(mono, 0, frameCount)
-        } else {
-            for (f in 0 until frameCount) {
-                var sum = 0
-                val base = f * channels
-                for (c in 0 until channels) {
-                    sum += shortBuf.get(base + c).toInt()
-                }
-                mono[f] = (sum / channels).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-            }
-        }
-
-        val finalMono = if (sampleRate == TARGET_SAMPLE_RATE || sampleRate <= 0) {
-            mono
-        } else {
-            val ratio = sampleRate.toDouble() / TARGET_SAMPLE_RATE.toDouble()
-            val outLen = (frameCount / ratio).toInt().coerceAtLeast(1)
-            val resampled = ShortArray(outLen)
-            for (i in 0 until outLen) {
-                val srcPos = i * ratio
-                val idx0 = srcPos.toInt().coerceIn(0, frameCount - 1)
-                val idx1 = (idx0 + 1).coerceAtMost(frameCount - 1)
-                val frac = srcPos - idx0
-                val interpolated = mono[idx0] * (1.0 - frac) + mono[idx1] * frac
-                resampled[i] = interpolated.roundToInt()
-                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                    .toShort()
-            }
-            resampled
-        }
-
-        val outBytes = ByteArray(finalMono.size * 2)
-        ByteBuffer.wrap(outBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(finalMono)
-        return outBytes
-    }
-
-    private fun hasAudibleSpeechEnergy(pcmBytes: ByteArray): Boolean {
-        if (pcmBytes.size < 64) return false
-        val shortBuf = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-        val step = 16
-        var sumSq = 0.0
-        var count = 0
-        var i = 0
-        while (i < shortBuf.limit()) {
-            val s = shortBuf.get(i).toDouble()
-            sumSq += s * s
-            count++
-            i += step
-        }
-        val rms = kotlin.math.sqrt(sumSq / count.coerceAtLeast(1))
-        return rms > 120.0
     }
 
     private data class ChunkSpeechResult(
@@ -529,10 +729,66 @@ object OnDeviceVideoTranscriber {
         val errorCode: Int? = null
     )
 
-    private suspend fun transcribePcmChunkOnDeviceApi33(
+    private fun isPermanentSttFailure(errorCode: Int?): Boolean {
+        return errorCode == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+            errorCode == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+            errorCode == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ||
+            errorCode == SpeechRecognizer.ERROR_CLIENT
+    }
+
+    private suspend fun transcribeAudioPcmChunkApi33(
         context: Context,
         pcmBytes: ByteArray,
-        languageTag: String
+        languageTag: String,
+        allowOnDevice: Boolean,
+        allowSystem: Boolean,
+        onPermanentOnDeviceError: () -> Unit,
+        onPermanentSystemError: () -> Unit
+    ): ChunkSpeechResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return ChunkSpeechResult(errorCode = SpeechRecognizer.ERROR_CLIENT)
+        }
+        var onDeviceError: Int? = null
+        if (allowOnDevice) {
+            val primary = runSpeechRecognizerPipe(
+                context = context,
+                pcmBytes = pcmBytes,
+                languageTag = languageTag,
+                useOnDeviceApi = true
+            )
+            if (!primary.text.isNullOrBlank()) return primary
+            onDeviceError = primary.errorCode
+            if (isPermanentSttFailure(onDeviceError)) {
+                onPermanentOnDeviceError()
+            }
+            if (onDeviceError == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                return primary
+            }
+        }
+        if (allowSystem && runCatching { SpeechRecognizer.isRecognitionAvailable(context) }.getOrDefault(false)) {
+            val sysRes = runSpeechRecognizerPipe(
+                context = context,
+                pcmBytes = pcmBytes,
+                languageTag = languageTag,
+                useOnDeviceApi = false
+            )
+            if (!sysRes.text.isNullOrBlank()) return sysRes
+            if (isPermanentSttFailure(sysRes.errorCode)) {
+                onPermanentSystemError()
+            }
+            return ChunkSpeechResult(
+                text = null,
+                errorCode = sysRes.errorCode ?: onDeviceError
+            )
+        }
+        return ChunkSpeechResult(errorCode = onDeviceError ?: SpeechRecognizer.ERROR_CLIENT)
+    }
+
+    private suspend fun runSpeechRecognizerPipe(
+        context: Context,
+        pcmBytes: ByteArray,
+        languageTag: String,
+        useOnDeviceApi: Boolean
     ): ChunkSpeechResult {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             return ChunkSpeechResult(errorCode = SpeechRecognizer.ERROR_CLIENT)
@@ -560,19 +816,28 @@ object OnDeviceVideoTranscriber {
 
             var recognizer: SpeechRecognizer? = null
             try {
-                recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                recognizer = if (useOnDeviceApi) {
+                    SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                } else {
+                    SpeechRecognizer.createSpeechRecognizer(context)
+                }
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                    if (useOnDeviceApi) {
+                        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                    }
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800L)
                     putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, readEnd)
                     putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
                     putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
                     putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, TARGET_SAMPLE_RATE)
                 }
 
-                val result = withTimeoutOrNull(35_000L) {
+                withTimeoutOrNull(14_000L) {
                     suspendCancellableCoroutine<ChunkSpeechResult> { cont ->
                         var bestPartial = ""
                         recognizer.setRecognitionListener(object : RecognitionListener {
@@ -622,12 +887,10 @@ object OnDeviceVideoTranscriber {
                         }
                     }
                 } ?: ChunkSpeechResult(errorCode = SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
-
-                result
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "On-device SpeechRecognizer chunk failed", e)
+                Log.w(TAG, "SpeechRecognizer pipe failed (onDevice=$useOnDeviceApi)", e)
                 ChunkSpeechResult(errorCode = SpeechRecognizer.ERROR_CLIENT)
             } finally {
                 writerJob.cancel()
@@ -638,13 +901,38 @@ object OnDeviceVideoTranscriber {
         }
     }
 
-    private fun stitchTranscriptChunks(parts: List<String>): String {
-        val cleaned = parts.map { it.trim() }.filter { it.isNotBlank() }
-        if (cleaned.isEmpty()) return ""
-        return cleaned.joinToString(". ") { part ->
-            val trimmed = part.trimEnd('.', ',', ';', ' ')
-            trimmed.replaceFirstChar { ch -> if (ch.isLowerCase()) ch.titlecase(Locale.US) else ch.toString() }
-        }.replace(Regex("\\s+"), " ").trim()
+    private fun queryFileSizeBytes(context: Context, uri: Uri): Long {
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (idx >= 0 && !cursor.isNull(idx)) {
+                        val size = cursor.getLong(idx)
+                        if (size > 0L) return size
+                    }
+                }
+            }
+        }
+        val pfdSize = runCatching {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: 0L
+        }.getOrDefault(0L)
+        if (pfdSize > 0L) return pfdSize
+        return runCatching {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L
+        }.getOrDefault(0L).coerceAtLeast(0L)
+    }
+
+    private fun formatMediaSizeLabel(sizeBytes: Long): String {
+        return when {
+            sizeBytes >= 1024L * 1024L * 1024L ->
+                String.format(Locale.US, "%.2f GB", sizeBytes / (1024.0 * 1024.0 * 1024.0))
+            sizeBytes >= 1024L * 1024L ->
+                String.format(Locale.US, "%.1f MB", sizeBytes / (1024.0 * 1024.0))
+            sizeBytes >= 1024L ->
+                String.format(Locale.US, "%d KB", (sizeBytes / 1024L).coerceAtLeast(1L))
+            sizeBytes > 0L -> "$sizeBytes B"
+            else -> "Ready"
+        }
     }
 
     private fun mapInputLanguageToLocaleTag(inputLanguage: String): String {
@@ -674,8 +962,245 @@ object OnDeviceVideoTranscriber {
     }
 
     private fun formatDuration(totalSeconds: Int): String {
-        val mins = totalSeconds / 60
+        val hours = totalSeconds / 3600
+        val mins = (totalSeconds % 3600) / 60
         val secs = totalSeconds % 60
-        return if (mins > 0) "${mins}m ${secs}s" else "${secs}s"
+        return when {
+            hours > 0 -> "${hours}h ${mins}m ${secs}s"
+            mins > 0 -> "${mins}m ${secs}s"
+            else -> "${secs}s"
+        }
+    }
+
+    fun resolveSpeechLocaleTag(inputLanguage: String): String =
+        mapInputLanguageToLocaleTag(inputLanguage)
+
+    private val SUPPORTED_AUDIO_EXTENSIONS = setOf(
+        "mp3", "wav", "m4a", "aac", "ogg", "oga", "opus", "flac", "amr", "3gp", "webm", "mp4", "wma"
+    )
+
+    private val SUPPORTED_VIDEO_EXTENSIONS = setOf(
+        "mp4", "mov", "mkv", "webm", "3gp", "m4v", "avi", "ts", "mts"
+    )
+
+    fun inspectAudioFile(context: Context, audioUri: Uri): AudioFileMetadata {
+        var displayName = "audio_recording.mp3"
+        var sizeBytes = 0L
+
+        runCatching {
+            context.contentResolver.query(
+                audioUri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                        displayName = cursor.getString(nameIdx).ifBlank { displayName }
+                    }
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                        sizeBytes = cursor.getLong(sizeIdx)
+                    }
+                }
+            }
+        }
+
+        if (sizeBytes <= 0L) {
+            sizeBytes = queryFileSizeBytes(context, audioUri)
+        }
+
+        val mimeType = runCatching {
+            context.contentResolver.getType(audioUri).orEmpty()
+        }.getOrDefault("")
+
+        val extFromName = displayName.substringAfterLast('.', "").lowercase(Locale.US)
+        val extFromMime = when {
+            mimeType.contains("mpeg", ignoreCase = true) || mimeType.contains("mp3", ignoreCase = true) -> "mp3"
+            mimeType.contains("wav", ignoreCase = true) -> "wav"
+            mimeType.contains("m4a", ignoreCase = true) || mimeType.contains("mp4", ignoreCase = true) -> "m4a"
+            mimeType.contains("aac", ignoreCase = true) -> "aac"
+            mimeType.contains("ogg", ignoreCase = true) || mimeType.contains("opus", ignoreCase = true) -> "ogg"
+            mimeType.contains("flac", ignoreCase = true) -> "flac"
+            mimeType.contains("amr", ignoreCase = true) -> "amr"
+            mimeType.contains("webm", ignoreCase = true) -> "webm"
+            else -> ""
+        }
+        val resolvedExt = extFromName.ifBlank { extFromMime }.ifBlank { "audio" }
+
+        var durationMs = 0L
+        var embeddedTitle = ""
+        var embeddedArtist = ""
+        val retriever = MediaMetadataRetriever()
+        try {
+            val pfd = runCatching { context.contentResolver.openFileDescriptor(audioUri, "r") }.getOrNull()
+            if (pfd != null) {
+                pfd.use { retriever.setDataSource(it.fileDescriptor) }
+            } else {
+                retriever.setDataSource(context, audioUri)
+            }
+            durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            embeddedTitle = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().trim()
+            embeddedArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty().trim()
+        } catch (_: Exception) {
+        } finally {
+            runCatching { retriever.release() }
+        }
+
+        val durationSec = (durationMs / 1000L).toInt().coerceAtLeast(0)
+        val durationLabel = if (durationSec > 0) formatDuration(durationSec) else "Audio file"
+        val sizeLabel = formatMediaSizeLabel(sizeBytes)
+
+        val isAudioMimeOrExt = mimeType.startsWith("audio/", ignoreCase = true) ||
+            mimeType.startsWith("video/mp4", ignoreCase = true) ||
+            mimeType.contains("ogg", ignoreCase = true) ||
+            mimeType.equals("application/octet-stream", ignoreCase = true) ||
+            resolvedExt in SUPPORTED_AUDIO_EXTENSIONS
+
+        val (isValid, validationMsg) = when {
+            !isAudioMimeOrExt ->
+                false to "Unsupported audio format (.$resolvedExt). Please pick MP3, WAV, M4A, AAC, OGG, FLAC, or OPUS."
+            sizeBytes > MAX_MEDIA_FILE_SIZE_BYTES ->
+                false to "Audio file ($sizeLabel) exceeds the 1 GB (1024 MB) limit. Please choose a file under 1 GB."
+            else ->
+                true to "${resolvedExt.uppercase(Locale.US)} • $durationLabel • $sizeLabel"
+        }
+
+        return AudioFileMetadata(
+            uriString = audioUri.toString(),
+            fileName = displayName,
+            mimeType = mimeType.ifBlank { "audio/$resolvedExt" },
+            extension = resolvedExt.uppercase(Locale.US),
+            sizeBytes = sizeBytes,
+            sizeLabel = sizeLabel,
+            durationMillis = durationMs,
+            durationSeconds = durationSec,
+            durationLabel = durationLabel,
+            embeddedTitle = embeddedTitle,
+            embeddedArtist = embeddedArtist,
+            isValid = isValid,
+            validationMessage = validationMsg
+        )
+    }
+
+    fun inspectVideoFile(context: Context, videoUri: Uri): AudioFileMetadata {
+        var displayName = "video_clip.mp4"
+        var sizeBytes = 0L
+
+        runCatching {
+            context.contentResolver.query(
+                videoUri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                        displayName = cursor.getString(nameIdx).ifBlank { displayName }
+                    }
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                        sizeBytes = cursor.getLong(sizeIdx)
+                    }
+                }
+            }
+        }
+
+        if (sizeBytes <= 0L) {
+            sizeBytes = queryFileSizeBytes(context, videoUri)
+        }
+
+        val mimeType = runCatching {
+            context.contentResolver.getType(videoUri).orEmpty()
+        }.getOrDefault("")
+
+        val extFromName = displayName.substringAfterLast('.', "").lowercase(Locale.US)
+        val extFromMime = when {
+            mimeType.contains("mp4", ignoreCase = true) -> "mp4"
+            mimeType.contains("quicktime", ignoreCase = true) -> "mov"
+            mimeType.contains("matroska", ignoreCase = true) -> "mkv"
+            mimeType.contains("webm", ignoreCase = true) -> "webm"
+            mimeType.contains("3gpp", ignoreCase = true) -> "3gp"
+            else -> ""
+        }
+        val resolvedExt = extFromName.ifBlank { extFromMime }.ifBlank { "mp4" }
+
+        var durationMs = 0L
+        var embeddedTitle = ""
+        val retriever = MediaMetadataRetriever()
+        try {
+            val pfd = runCatching { context.contentResolver.openFileDescriptor(videoUri, "r") }.getOrNull()
+            if (pfd != null) {
+                pfd.use { retriever.setDataSource(it.fileDescriptor) }
+            } else {
+                retriever.setDataSource(context, videoUri)
+            }
+            durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            embeddedTitle = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().trim()
+        } catch (_: Exception) {
+        } finally {
+            runCatching { retriever.release() }
+        }
+
+        val durationSec = (durationMs / 1000L).toInt().coerceAtLeast(0)
+        val durationLabel = if (durationSec > 0) formatDuration(durationSec) else "Video file"
+        val sizeLabel = formatMediaSizeLabel(sizeBytes)
+
+        val isVideoMimeOrExt = mimeType.startsWith("video/", ignoreCase = true) ||
+            mimeType.isBlank() ||
+            resolvedExt in SUPPORTED_VIDEO_EXTENSIONS
+
+        val (isValid, validationMsg) = when {
+            !isVideoMimeOrExt ->
+                false to "Unsupported video format (.$resolvedExt). Please pick MP4, MOV, MKV, WEBM, or 3GP."
+            sizeBytes > MAX_MEDIA_FILE_SIZE_BYTES ->
+                false to "Video ($sizeLabel) exceeds the 1 GB (1024 MB) limit. Please choose a file under 1 GB."
+            else ->
+                true to "${resolvedExt.uppercase(Locale.US)} • $durationLabel • $sizeLabel"
+        }
+
+        return AudioFileMetadata(
+            uriString = videoUri.toString(),
+            fileName = displayName,
+            mimeType = mimeType.ifBlank { "video/$resolvedExt" },
+            extension = resolvedExt.uppercase(Locale.US),
+            sizeBytes = sizeBytes,
+            sizeLabel = sizeLabel,
+            durationMillis = durationMs,
+            durationSeconds = durationSec,
+            durationLabel = durationLabel,
+            embeddedTitle = embeddedTitle,
+            embeddedArtist = "",
+            isValid = isValid,
+            validationMessage = validationMsg
+        )
     }
 }
+
+data class AudioFileMetadata(
+    val uriString: String,
+    val fileName: String,
+    val mimeType: String,
+    val extension: String,
+    val sizeBytes: Long,
+    val sizeLabel: String,
+    val durationMillis: Long,
+    val durationSeconds: Int,
+    val durationLabel: String,
+    val embeddedTitle: String = "",
+    val embeddedArtist: String = "",
+    val isValid: Boolean,
+    val validationMessage: String
+)
+
+data class AudioExtractionOutcome(
+    val transcript: String,
+    val usedFallbackEditor: Boolean,
+    val statusNote: String,
+    val isSuccess: Boolean = true,
+    val needsSpeechPermission: Boolean = false
+)

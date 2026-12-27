@@ -56,11 +56,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.ai.LocalMetadataGenerator
 import com.example.data.ai.SeoBundleResponse
 import com.example.data.model.PlatformPreset
 import com.example.data.model.defaultAiEngines
+import com.example.ui.components.SkripzoIconMark
 import kotlinx.coroutines.launch
 
 /**
@@ -111,25 +111,24 @@ fun OfflineLocalStudioScreen() {
                 ) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.background,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier.size(48.dp)
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_minesaf_logo_1795108928408),
-                            contentDescription = "Minesaf AI Logo",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize().padding(4.dp)
+                        SkripzoIconMark(
+                            modifier = Modifier.fillMaxSize(),
+                            showSquircleBase = true,
+                            contentDescription = "SKRIPZO Logo"
                         )
                     }
                     Column {
                         Text(
-                            text = "Minesaf AI Studio",
+                            text = "SKRIPZO",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "On-Device Local SEO Engine",
+                            text = "A minesaf.in Studio • Creator Studio",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -174,7 +173,7 @@ fun OfflineLocalStudioScreen() {
                 )
 
                 Text(
-                    text = "MSR AI Model",
+                    text = "AI SEO Engine",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold
                 )

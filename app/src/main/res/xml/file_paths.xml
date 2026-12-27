@@ -2,5 +2,6 @@
 <paths>
     <files-path name="thumbnails" path="thumbnails/" />
     <files-path name="backups" path="backups/" />
+    <files-path name="voice_memos" path="voice_memos/" />
     <cache-path name="shared_cache" path="." />
 </paths>
