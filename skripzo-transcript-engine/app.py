@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 from pathlib import Path
 from typing import List, Optional
 from urllib.parse import parse_qs, urlparse
@@ -22,11 +23,46 @@ ALLOWED_UPLOAD_EXTS = {
     ".mp3", ".m4a", ".wav", ".aac", ".ogg", ".opus", ".flac"
 }
 
-ENGINE_SECRET_KEY = os.getenv("ENGINE_SECRET_KEY", "").strip()
 WHISPER_MODEL_NAME = os.getenv("WHISPER_MODEL", "base").strip() or "base"
 WHISPER_CACHE_DIR = os.getenv("WHISPER_CACHE_DIR", "/tmp/whisper_cache").strip() or "/tmp/whisper_cache"
 
 _whisper_model = None
+_whisper_lock = threading.Lock()
+
+LANG_ALIAS_TO_ISO = {
+    "hindi": "hi",
+    "english": "en",
+    "urdu": "ur",
+    "bengali": "bn",
+    "tamil": "ta",
+    "telugu": "te",
+    "marathi": "mr",
+    "gujarati": "gu",
+    "punjabi": "pa",
+    "kannada": "kn",
+    "malayalam": "ml",
+    "spanish": "es",
+    "french": "fr",
+    "german": "de",
+    "arabic": "ar",
+    "hinglish": None,
+    "auto": None,
+    "auto-detect": None,
+    "": None,
+}
+
+
+def normalize_whisper_language(preferred_language: str) -> Optional[str]:
+    """Convert display names or locale tags to a valid Whisper ISO-639-1 code (or None for auto)."""
+    pref = (preferred_language or "auto").strip().lower()
+    if pref in LANG_ALIAS_TO_ISO:
+        return LANG_ALIAS_TO_ISO[pref]
+    base = re.split(r"[-_\s]", pref)[0]
+    if base in LANG_ALIAS_TO_ISO:
+        return LANG_ALIAS_TO_ISO[base]
+    if re.fullmatch(r"[a-z]{2,3}", base):
+        return base
+    return None
 
 app = FastAPI(
     title="SKRIPZO Open-Source Transcript Engine",
@@ -113,10 +149,10 @@ def try_youtube_captions(video_id: str, preferred_language: str) -> Optional[Ext
         logger.warning("youtube-transcript-api not installed; skipping Stage A.")
         return None
 
-    pref = (preferred_language or "auto").strip().lower()
+    iso_pref = normalize_whisper_language(preferred_language)
     lang_priority = []
-    if pref not in ("", "auto"):
-        lang_priority.append(pref.split("-")[0])
+    if iso_pref:
+        lang_priority.append(iso_pref)
     for code in ("hi", "en", "en-IN", "en-US", "hi-IN"):
         if code not in lang_priority:
             lang_priority.append(code)
@@ -173,15 +209,17 @@ def try_youtube_captions(video_id: str, preferred_language: str) -> Optional[Ext
 def get_whisper_model():
     global _whisper_model
     if _whisper_model is None:
-        os.makedirs(WHISPER_CACHE_DIR, exist_ok=True)
-        from faster_whisper import WhisperModel
-        logger.info("Loading faster-whisper model '%s' (CPU int8)...", WHISPER_MODEL_NAME)
-        _whisper_model = WhisperModel(
-            WHISPER_MODEL_NAME,
-            device="cpu",
-            compute_type="int8",
-            download_root=WHISPER_CACHE_DIR
-        )
+        with _whisper_lock:
+            if _whisper_model is None:
+                os.makedirs(WHISPER_CACHE_DIR, exist_ok=True)
+                from faster_whisper import WhisperModel
+                logger.info("Loading faster-whisper model '%s' (CPU int8)...", WHISPER_MODEL_NAME)
+                _whisper_model = WhisperModel(
+                    WHISPER_MODEL_NAME,
+                    device="cpu",
+                    compute_type="int8",
+                    download_root=WHISPER_CACHE_DIR
+                )
     return _whisper_model
 
 
@@ -255,8 +293,7 @@ def download_audio_with_ytdlp(url: str, temp_dir: str) -> Path:
 
 def transcribe_with_whisper(audio_path: Path, platform: str, preferred_language: str) -> ExtractResponse:
     model = get_whisper_model()
-    pref = (preferred_language or "auto").strip().lower()
-    lang_arg = None if pref in ("", "auto") else pref.split("-")[0]
+    lang_arg = normalize_whisper_language(preferred_language)
 
     try:
         segments_iter, info = model.transcribe(
@@ -271,9 +308,12 @@ def transcribe_with_whisper(audio_path: Path, platform: str, preferred_language:
             txt = re.sub(r"\s+", " ", (seg.text or "")).strip()
             if txt:
                 segments.append(TranscriptSegment(start=round(float(seg.start), 2), text=txt))
-    except Exception as exc:
+    except Exception:
         logger.exception("Whisper transcription failed")
-        raise HTTPException(status_code=500, detail=f"Transcription failed: {exc}")
+        raise HTTPException(
+            status_code=500,
+            detail="Transcription failed on the server. Please try again with a shorter clip."
+        )
 
     full_text = " ".join(s.text for s in segments).strip()
     if not full_text:
