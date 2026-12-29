@@ -232,8 +232,18 @@ fun StudioScreen(
         }
     }
 
-    DisposableEffect(Unit) {
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE ||
+                event == androidx.lifecycle.Lifecycle.Event.ON_STOP
+            ) {
+                cleanupMicRecognizer()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             cleanupMicRecognizer()
         }
     }
@@ -495,6 +505,10 @@ fun StudioScreen(
                     ContentSeoHubScreen(
                         studio = studio,
                         channels = channels,
+                        isSubscribed = isAdFree,
+                        userEmail = profile?.email.orEmpty(),
+                        uid = profile?.id.orEmpty().ifBlank { profile?.userId.orEmpty() },
+                        onOpenPlans = onOpenPlans,
                         onFetchYouTube = { url -> viewModel.fetchYouTubeLink(url) },
                         onSelectAudio = {
                             audioPickerLauncher.launch(

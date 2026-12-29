@@ -98,25 +98,32 @@ import com.example.core.AdGateManager
 import com.example.core.AdPlacement
 import com.example.core.AiModelManagerSync
 import com.example.core.AppIntegrityGuard
+import com.example.core.BillingEvent
+import com.example.core.BillingVerificationManager
+import com.example.core.DeviceUtils
 import com.example.core.FestivalThemeManager
 import com.example.core.MinesafAdManager
 import com.example.core.NoteAudioAndDictationManager
 import com.example.core.OrderNotificationHelper
-import com.example.core.OrderUpdateNotifier
-import com.example.core.RazorpayCheckoutBridge
 import com.example.core.SessionSecurityManager
+import com.example.core.SkripzoFirebaseMessagingService
 import com.example.core.SkripzoStoriesManager
 import com.example.core.SkripzoTtsManager
+import com.example.core.SupportSettingsManager
 import com.example.core.ToolAccessDecision
+import com.example.core.PlansHelpGuideManager
 import com.example.core.ToolConfigManager
+import com.example.core.TranscriptApiFailoverManager
 import com.example.core.UploadReminderScheduler
 import com.example.core.configureAppCheck
 import com.example.core.isFirebaseInitialized
 import com.example.data.ai.StudioUtilityToolId
+import com.example.data.local.CachedSessionStore
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.ScriptNoteEntity
 import com.example.data.local.UserAppPreferences
-import com.example.data.remote.ChannelReviewRepository
+import com.example.data.remote.MinesafFirestoreRepository
+import com.google.firebase.firestore.FirebaseFirestore
 import java.util.UUID
 import com.example.teleprompter.TeleprompterOverlayManager
 import com.example.ui.auth.AuthScreen
@@ -127,11 +134,9 @@ import com.example.ui.components.GlobalThemeBackground
 import com.example.ui.components.MinesafGradientButton
 import com.example.ui.components.MinesafObsidianBackdrop
 import com.example.ui.components.NotificationsBottomSheet
-import com.example.ui.components.PendingSubscriptionReportDialog
 import com.example.ui.components.PromoPopupDialog
 import com.example.ui.components.SecurityLockScreen
 import com.example.ui.components.SkripzoBottomTabKey
-import com.example.ui.components.SkripzoOnboardingOverlay
 import com.example.ui.components.SkripzoSharedBottomBar
 import com.example.ui.components.ToolMaintenanceDialog
 import com.example.ui.components.minesafGlassTextFieldColors
@@ -143,7 +148,6 @@ import com.example.ui.studio.FeedPreviewScreen
 import com.example.ui.studio.MediaExtractorScreen
 import com.example.ui.studio.OfflineLocalStudioScreen
 import com.example.ui.studio.FullScreenUtilityToolWorkspace
-import com.example.ui.studio.ProChannelReviewScreen
 import com.example.ui.studio.STUDIO_TOOLS
 import com.example.ui.studio.StudioHubScreen
 import com.example.ui.studio.StudioScreen
@@ -168,9 +172,6 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
-import com.razorpay.ExternalWalletListener
-import com.razorpay.PaymentData
-import com.razorpay.PaymentResultWithDataListener
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -197,17 +198,16 @@ private fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     awaitClose { removeAuthStateListener(listener) }
 }
 
-class MainActivity : ComponentActivity(), PaymentResultWithDataListener, ExternalWalletListener {
+class MainActivity : ComponentActivity() {
 
     private var wasBackgrounded: Boolean = false
     private val pendingDeepLinkTarget = androidx.compose.runtime.mutableStateOf<String?>(null)
     private val pendingReferralCode = androidx.compose.runtime.mutableStateOf<String?>(null)
     private val pendingToolDeepLinkId = androidx.compose.runtime.mutableStateOf<String?>(null)
-    private val pendingOrderId = androidx.compose.runtime.mutableStateOf<String?>(null)
-    private val pendingOpenOrderChat = androidx.compose.runtime.mutableStateOf(false)
 
     private fun parseIncomingDeepLink(incomingIntent: Intent?) {
-        val uri = incomingIntent?.data ?: return
+        val fcmDeepLink = incomingIntent?.getStringExtra("deepLink")?.trim().orEmpty()
+        val uri = incomingIntent?.data ?: fcmDeepLink.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return
         val scheme = uri.scheme?.lowercase().orEmpty()
         val host = uri.host?.lowercase().orEmpty()
         val path = uri.path.orEmpty().lowercase()
@@ -255,13 +255,10 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener, Externa
         FestivalThemeManager.initializeFromLocalCache(applicationContext)
         AiModelManagerSync.initializeFromLocalCache(applicationContext)
         ToolConfigManager.initializeFromLocalCache(applicationContext)
+        PlansHelpGuideManager.initializeFromLocalCache(applicationContext)
         OrderNotificationHelper.ensureChannel(applicationContext)
         pendingDeepLinkTarget.value = intent?.getStringExtra(UploadReminderScheduler.EXTRA_NAV_TARGET)
         parseIncomingDeepLink(intent)
-        intent?.getStringExtra(OrderNotificationHelper.EXTRA_ORDER_ID)?.takeIf { it.isNotBlank() }?.let { oid ->
-            pendingOrderId.value = oid
-            pendingOpenOrderChat.value = intent.getBooleanExtra(OrderNotificationHelper.EXTRA_OPEN_CHAT, false)
-        }
 
         val prefsRepository = PreferencesRepository(applicationContext)
 
@@ -273,8 +270,6 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener, Externa
             val deepLink by pendingDeepLinkTarget
             val refDeepLink by pendingReferralCode
             val toolDeepLink by pendingToolDeepLinkId
-            val orderDeepLink by pendingOrderId
-            val openChatDeepLink by pendingOpenOrderChat
             MinesafTheme(themeMode = appPrefs.themeMode) {
                 GlobalThemeBackground(themeState = festivalThemeState) {
                     MinesafObsidianBackdrop {
@@ -291,13 +286,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener, Externa
                                 pendingReferralCode = refDeepLink,
                                 onConsumeReferralCode = { pendingReferralCode.value = null },
                                 pendingToolDeepLinkId = toolDeepLink,
-                                onConsumeToolDeepLink = { pendingToolDeepLinkId.value = null },
-                                pendingOrderId = orderDeepLink,
-                                pendingOpenOrderChat = openChatDeepLink,
-                                onConsumeOrderTarget = {
-                                    pendingOrderId.value = null
-                                    pendingOpenOrderChat.value = false
-                                }
+                                onConsumeToolDeepLink = { pendingToolDeepLinkId.value = null }
                             )
                         }
                     }
@@ -310,13 +299,23 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener, Externa
         super.onStart()
         if (wasBackgrounded) {
             wasBackgrounded = false
-            MinesafAdManager.showAppOpenIfAvailable(this, forceInitialLaunch = false)
+            if (MinesafAdManager.adEligibilityState == com.example.core.AdEligibilityState.SHOW_ADS) {
+                MinesafAdManager.showAppOpenIfAvailable(this, forceInitialLaunch = false)
+            }
         }
     }
 
     override fun onResume() {
         super.onResume()
-        RazorpayCheckoutBridge.onHostActivityResumed()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Immediately stop & release SpeechRecognizer / MediaRecorder so Android's mic indicator turns off cleanly
+        if (!isChangingConfigurations) {
+            SkripzoTtsManager.stop()
+            NoteAudioAndDictationManager.releaseAll(discardActiveMemoRecording = false)
+        }
     }
 
     override fun onStop() {
@@ -347,22 +346,6 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener, Externa
             pendingDeepLinkTarget.value = target
         }
         parseIncomingDeepLink(intent)
-        intent.getStringExtra(OrderNotificationHelper.EXTRA_ORDER_ID)?.takeIf { it.isNotBlank() }?.let { oid ->
-            pendingOrderId.value = oid
-            pendingOpenOrderChat.value = intent.getBooleanExtra(OrderNotificationHelper.EXTRA_OPEN_CHAT, false)
-        }
-    }
-
-    override fun onPaymentSuccess(razorpayPaymentId: String?, paymentData: PaymentData?) {
-        RazorpayCheckoutBridge.onPaymentSuccess(razorpayPaymentId, paymentData)
-    }
-
-    override fun onPaymentError(code: Int, response: String?, paymentData: PaymentData?) {
-        RazorpayCheckoutBridge.onPaymentError(code, response, paymentData)
-    }
-
-    override fun onExternalWalletSelected(walletName: String?, paymentData: PaymentData?) {
-        RazorpayCheckoutBridge.onExternalWalletSelected(walletName, paymentData)
     }
 }
 
@@ -380,10 +363,7 @@ private fun MinesafAppRoot(
     pendingReferralCode: String? = null,
     onConsumeReferralCode: () -> Unit = {},
     pendingToolDeepLinkId: String? = null,
-    onConsumeToolDeepLink: () -> Unit = {},
-    pendingOrderId: String? = null,
-    pendingOpenOrderChat: Boolean = false,
-    onConsumeOrderTarget: () -> Unit = {}
+    onConsumeToolDeepLink: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val firebaseReady = remember(context) { isFirebaseInitialized(context) }
@@ -442,6 +422,8 @@ private fun MinesafAppRoot(
     }
 
     val handleSignOut: () -> Unit = {
+        com.example.core.EntitlementCache.clear(context)
+        MinesafAdManager.updateState(context, MinesafAdManager.config, com.example.core.AdEligibilityState.CHECKING)
         performGoogleSignOut(
             credentialManager = credentialManager,
             scope = scope,
@@ -449,10 +431,22 @@ private fun MinesafAppRoot(
         )
     }
 
+    val sessionStore = remember(context) { CachedSessionStore(context) }
+    val firestoreRepo = remember(context) {
+        val db = runCatching {
+            FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id))
+        }.getOrElse { FirebaseFirestore.getInstance() }
+        MinesafFirestoreRepository(db)
+    }
+    val appPrefs by prefsRepository.preferencesFlow.collectAsStateWithLifecycle(
+        initialValue = UserAppPreferences()
+    )
+    val readyState = gateState as? AuthGateState.Ready
+    val readyUid = readyState?.uid.orEmpty()
+
     val routeTarget = when {
-        showLaunchSplash -> "splash"
-        gateState is AuthGateState.CheckingProfile -> "checking"
-        gateState is AuthGateState.Ready -> "ready_${(gateState as AuthGateState.Ready).uid}"
+        showLaunchSplash || gateState is AuthGateState.CheckingProfile -> "splash"
+        readyState != null -> "ready_$readyUid"
         else -> "auth"
     }
 
@@ -466,9 +460,6 @@ private fun MinesafAppRoot(
             target == "splash" -> {
                 MinesafSplashScreen(loadingLabel = "Loading...")
             }
-            target == "checking" -> {
-                MinesafSplashScreen(loadingLabel = "Signing in...")
-            }
             target.startsWith("ready_") -> {
                 val readyUid = target.removePrefix("ready_")
                 key(readyUid) {
@@ -481,10 +472,10 @@ private fun MinesafAppRoot(
                         onConsumeReferralCode = onConsumeReferralCode,
                         pendingToolDeepLinkId = pendingToolDeepLinkId,
                         onConsumeToolDeepLink = onConsumeToolDeepLink,
-                        pendingOrderId = pendingOrderId,
-                        pendingOpenOrderChat = pendingOpenOrderChat,
-                        onConsumeOrderTarget = onConsumeOrderTarget,
-                        onSignOut = handleSignOut
+                        onSignOut = handleSignOut,
+                        onAccountBlocked = { email, reason ->
+                            authViewModel.forceAccountBlocked(email, reason)
+                        }
                     )
                 }
             }
@@ -508,10 +499,8 @@ private fun MinesafAuthenticatedShell(
     onConsumeReferralCode: () -> Unit = {},
     pendingToolDeepLinkId: String? = null,
     onConsumeToolDeepLink: () -> Unit = {},
-    pendingOrderId: String? = null,
-    pendingOpenOrderChat: Boolean = false,
-    onConsumeOrderTarget: () -> Unit = {},
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onAccountBlocked: (email: String, reason: String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val shellScope = rememberCoroutineScope()
@@ -544,9 +533,17 @@ private fun MinesafAuthenticatedShell(
 
     val apiProvidersConfig by mainViewModel.apiProvidersConfig.collectAsStateWithLifecycle()
     val toolConfigs by ToolConfigManager.configs.collectAsStateWithLifecycle()
-    val channelReviewRepo = remember(context) { ChannelReviewRepository(context) }
-    val serverVerifiedSubscribed = remember(userProfile, isAdFreeUser) {
-        AdGateManager.isServerVerifiedSubscribed(userProfile) || (userProfile == null && isAdFreeUser)
+    val adEligibilityState by mainViewModel.adEligibilityState.collectAsStateWithLifecycle()
+    val streakFirestoreRepo = remember(context) {
+        val db = runCatching {
+            FirebaseFirestore.getInstance(context.applicationContext.getString(R.string.firestore_database_id))
+        }.getOrElse { FirebaseFirestore.getInstance() }
+        MinesafFirestoreRepository(db)
+    }
+    val serverVerifiedSubscribed = remember(userProfile, isAdFreeUser, adEligibilityState) {
+        adEligibilityState == com.example.core.AdEligibilityState.HIDE_ADS ||
+            AdGateManager.isServerVerifiedSubscribed(userProfile) ||
+            (userProfile == null && isAdFreeUser)
     }
 
     androidx.compose.runtime.DisposableEffect(uid) {
@@ -554,7 +551,10 @@ private fun MinesafAuthenticatedShell(
         SkripzoStoriesManager.attachLiveSync(context, uid)
         AiModelManagerSync.attachLiveSync(context, uid)
         ToolConfigManager.attachLiveSync(context)
-        OrderUpdateNotifier.attach(context, uid)
+        PlansHelpGuideManager.attachLiveSync(context)
+        TranscriptApiFailoverManager.startSync(context)
+        SupportSettingsManager.startSync(context)
+        BillingVerificationManager.attach(context, uid)
         SessionSecurityManager.attachAndRegisterSession(
             context = context,
             uid = uid,
@@ -568,9 +568,89 @@ private fun MinesafAuthenticatedShell(
             SkripzoStoriesManager.detachLiveSync()
             AiModelManagerSync.detachLiveSync()
             ToolConfigManager.detachLiveSync()
-            OrderUpdateNotifier.detach()
+            PlansHelpGuideManager.detachLiveSync()
+            TranscriptApiFailoverManager.stopSync()
+            SupportSettingsManager.stopSync()
+            BillingVerificationManager.detach()
             SessionSecurityManager.detach()
         }
+    }
+
+    // Immediate lockout if admin blocks this account live while Studio is open
+    val shellSessionStore = remember(context) { CachedSessionStore(context) }
+    LaunchedEffect(
+        userProfile?.blocked,
+        userProfile?.hasCompletedOnboarding,
+        userProfile?.hasSeenAppGuide,
+        userProfile?.hasDismissedReferralPrompt,
+        userProfile?.referredByCode
+    ) {
+        val prof = userProfile ?: return@LaunchedEffect
+        if (prof.hasCompletedOnboarding) {
+            shellSessionStore.setHasSeenOnboarding(uid, true)
+        }
+        if (prof.hasSeenAppGuide) {
+            shellSessionStore.setHasSeenAppGuide(uid, true)
+        }
+        if (prof.hasDismissedReferralPrompt || prof.referredByCode.isNotBlank()) {
+            shellSessionStore.dismissNewUserReferralPopupPermanently(uid)
+        }
+        if (prof.isAccountBlocked()) {
+            onAccountBlocked(prof.email, prof.blockReason)
+        }
+    }
+
+    // Register FCM token and subscribe to audience topics (all_users + pro_users/free_users)
+    LaunchedEffect(uid, serverVerifiedSubscribed) {
+        SkripzoFirebaseMessagingService.syncTokenAndTopics(context, uid, serverVerifiedSubscribed)
+    }
+
+    // Collect unified Google Play Billing events (strict real verification feedback)
+    LaunchedEffect(uid) {
+        BillingVerificationManager.events.collect { event ->
+            when (event) {
+                is BillingEvent.Success -> mainViewModel.showToast(event.message)
+                is BillingEvent.Pending -> mainViewModel.showToast(event.message)
+                is BillingEvent.Failure -> {
+                    if (event.message.isNotBlank()) mainViewModel.showToast(event.message)
+                }
+            }
+        }
+    }
+
+    // Zero-Loss Auto-Recovery & AutoPay Renewal Sync on launch and every resume
+    val latestProfile by androidx.compose.runtime.rememberUpdatedState(userProfile)
+    val latestPlans by androidx.compose.runtime.rememberUpdatedState(plansConfig.plans)
+    LaunchedEffect(uid) {
+        val summary = BillingVerificationManager.syncAndRecoverPurchases(
+            context = context,
+            uid = uid,
+            profile = latestProfile,
+            availablePlans = latestPlans
+        )
+        if (summary.recoveredSubscriptions > 0 || summary.expiredOrFailedRenewals > 0) {
+            mainViewModel.showToast(summary.message)
+        }
+    }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, uid) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                shellScope.launch {
+                    val summary = BillingVerificationManager.syncAndRecoverPurchases(
+                        context = context,
+                        uid = uid,
+                        profile = latestProfile,
+                        availablePlans = latestPlans
+                    )
+                    if (summary.recoveredSubscriptions > 0 || summary.expiredOrFailedRenewals > 0) {
+                        mainViewModel.showToast(summary.message)
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(userPrefs.ttsSpeed, userPrefs.ttsMuted) {
@@ -587,7 +667,6 @@ private fun MinesafAuthenticatedShell(
     var showUploadReminder by rememberSaveable { mutableStateOf(false) }
     var showFeedPreview by rememberSaveable { mutableStateOf(false) }
     var showMediaExtractor by rememberSaveable { mutableStateOf(false) }
-    var showProChannelReview by rememberSaveable { mutableStateOf(false) }
     var showStoryViewer by rememberSaveable { mutableStateOf(false) }
     var activeUtilityToolName by rememberSaveable { mutableStateOf<String?>(null) }
     var blockedToolState by remember { mutableStateOf<ToolAccessDecision.Blocked?>(null) }
@@ -631,12 +710,6 @@ private fun MinesafAuthenticatedShell(
                 }
             }
             showTeleprompterReader = true
-        }
-    }
-
-    LaunchedEffect(pendingOrderId, pendingOpenOrderChat) {
-        if (!pendingOrderId.isNullOrBlank()) {
-            showProChannelReview = true
         }
     }
 
@@ -692,7 +765,6 @@ private fun MinesafAuthenticatedShell(
             "upload_reminder", "reminder" -> gateToolLaunch("upload_reminder", "Upload Reminder") { showUploadReminder = true }
             "feed_preview", "preview" -> gateToolLaunch("feed_preview", "Feed Preview") { showFeedPreview = true }
             "voxiq", "media_extractor" -> gateToolLaunch("voxiq", "Media Extractor") { showMediaExtractor = true }
-            "pro_channel_review", "review" -> gateToolLaunch("pro_channel_review", "Pro Channel Review") { showProChannelReview = true }
             else -> {
                 val matchUtil = StudioUtilityToolId.entries.firstOrNull {
                     it.name.equals(rawId, ignoreCase = true) ||
@@ -735,9 +807,6 @@ private fun MinesafAuthenticatedShell(
     BackHandler(enabled = showMediaExtractor) {
         showMediaExtractor = false
     }
-    BackHandler(enabled = showProChannelReview) {
-        showProChannelReview = false
-    }
     BackHandler(enabled = showToolsScreen) {
         showToolsScreen = false
     }
@@ -769,7 +838,7 @@ private fun MinesafAuthenticatedShell(
     val activity = remember(context) { context.findMainActivity() }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    if (userProfile != null && studioControls.maintenanceMode && !adminState.isAdmin) {
+    if (userProfile != null && !studioControls.isFromCache && studioControls.maintenanceMode && !adminState.isAdmin) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -802,9 +871,11 @@ private fun MinesafAuthenticatedShell(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = studioControls.maintenanceMessage.ifBlank {
-                            "SKRIPZO Studio is undergoing quick maintenance. We will be right back shortly."
-                        },
+                        text = studioControls.maintenanceMessage
+                            .replace(Regex("Minesaf\\s*AI\\s*Studio", RegexOption.IGNORE_CASE), "SKRIPZO")
+                            .ifBlank {
+                                "SKRIPZO is undergoing quick maintenance. We will be right back shortly."
+                            },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -822,16 +893,17 @@ private fun MinesafAuthenticatedShell(
         return
     }
 
-    LaunchedEffect(userProfile != null, adsConfig, isAdFreeUser) {
-        if (userProfile != null) {
-            MinesafAdManager.updateState(context, adsConfig, isAdFreeUser)
-        }
+    LaunchedEffect(adsConfig, adEligibilityState) {
+        MinesafAdManager.updateState(context, adsConfig, adEligibilityState)
     }
 
-    LaunchedEffect(userProfile != null, isAdFreeUser, adsConfig.adsEnabled) {
-        if (userProfile != null && !initialAppOpenAttempted) {
+    LaunchedEffect(userProfile != null, adEligibilityState, adsConfig.adsEnabled) {
+        if (userProfile != null &&
+            adEligibilityState == com.example.core.AdEligibilityState.SHOW_ADS &&
+            !initialAppOpenAttempted
+        ) {
             initialAppOpenAttempted = true
-            if (!isAdFreeUser && adsConfig.adsEnabled && adsConfig.appOpenEnabled && activity != null) {
+            if (adsConfig.adsEnabled && adsConfig.appOpenEnabled && activity != null) {
                 MinesafAdManager.showAppOpenIfAvailable(activity, forceInitialLaunch = true)
             }
         }
@@ -896,7 +968,7 @@ private fun MinesafAuthenticatedShell(
             initialCloudLastDate = userProfile?.lastUploadDoneDate.orEmpty(),
             onSyncStreakToCloud = { streak, lastDate ->
                 shellScope.launch {
-                    channelReviewRepo.syncUploadStreakToCloud(uid, streak, lastDate)
+                    streakFirestoreRepo.syncUploadStreakToCloud(uid, streak.toLong(), lastDate)
                 }
             },
             onOpenRankIq = {
@@ -967,16 +1039,38 @@ private fun MinesafAuthenticatedShell(
             onClose = { showMediaExtractor = false },
             onToast = { msg -> mainViewModel.showToast(msg) }
         )
-    } else if (showProChannelReview) {
-        ProChannelReviewScreen(
-            userProfile = userProfile,
-            razorpayKeyId = plansConfig.razorpayKeyId,
-            backendBaseUrl = apiProvidersConfig.backendBaseUrl,
-            initialOrderIdToOpen = pendingOrderId,
-            initialOpenChat = pendingOpenOrderChat,
-            onConsumeInitialOrderTarget = onConsumeOrderTarget,
-            onClose = { showProChannelReview = false },
-            onToast = { msg -> mainViewModel.showToast(msg) }
+    } else if (showTeleprompterReader) {
+        TeleprompterScreen(
+            document = activeTeleprompterDoc,
+            availableNotes = scriptNotes,
+            currentCreateDraftScript = studioState.scriptText,
+            onUpdateActiveDocument = { doc -> mainViewModel.updateTeleprompterDocument(doc) },
+            onToast = { msg -> mainViewModel.showToast(msg) },
+            onClose = { showTeleprompterReader = false }
+        )
+    } else if (showScriptNotesSheet) {
+        ScriptNotesWorkspace(
+            notes = scriptNotes,
+            ownerUid = uid,
+            defaultLanguage = studioState.outputLanguage,
+            unreadNotificationCount = notifications.count { !it.isBroadcast && !it.read },
+            onOpenNotifications = { showNotificationsSheet = true },
+            onUpsertNote = { note -> mainViewModel.upsertScriptNote(note) },
+            onTogglePin = { noteId, pinned -> mainViewModel.togglePinScriptNote(noteId, pinned) },
+            onSetArchived = { noteId, archived -> mainViewModel.setScriptNoteArchived(noteId, archived) },
+            onDuplicateNote = { noteId -> mainViewModel.duplicateScriptNote(noteId) },
+            onDeleteNotePermanently = { note -> mainViewModel.deleteScriptNotePermanently(note) },
+            onSendToTeleprompter = { title, body, noteId ->
+                mainViewModel.openInTeleprompter(title, body, noteId, studioState.outputLanguage)
+                showTeleprompterReader = true
+            },
+            onSendToCreate = { body ->
+                mainViewModel.sendNoteTextToCreate(body)
+                showScriptNotesSheet = false
+                currentTab = MainTab.CREATE
+            },
+            onToast = { msg -> mainViewModel.showToast(msg) },
+            onClose = { showScriptNotesSheet = false }
         )
     } else if (activeUtilityTool != null) {
         Scaffold(
@@ -1159,11 +1253,6 @@ private fun MinesafAuthenticatedShell(
                                                 showFeedPreview = true
                                             }
                                         },
-                                        onOpenProChannelReview = {
-                                            gateToolLaunch("pro_channel_review", "Pro Channel Review") {
-                                                showProChannelReview = true
-                                            }
-                                        },
                                         onOpenStoryViewer = {
                                             if (stories.isNotEmpty()) {
                                                 showStoryViewer = true
@@ -1207,11 +1296,6 @@ private fun MinesafAuthenticatedShell(
                                             }
                                         },
                                         onOpenPendingReport = { showPendingReportDialog = true },
-                                        onOpenProChannelReview = {
-                                            gateToolLaunch("pro_channel_review", "Pro Channel Review") {
-                                                showProChannelReview = true
-                                            }
-                                        },
                                         onSignOut = onSignOut,
                                         onAccountDeleted = onSignOut
                                     )
@@ -1342,41 +1426,6 @@ private fun MinesafAuthenticatedShell(
             }
     }
 
-    if (showScriptNotesSheet && !showTeleprompterReader) {
-        ScriptNotesWorkspace(
-            notes = scriptNotes,
-            ownerUid = uid,
-            defaultLanguage = studioState.outputLanguage,
-            onUpsertNote = { note -> mainViewModel.upsertScriptNote(note) },
-            onTogglePin = { noteId, pinned -> mainViewModel.togglePinScriptNote(noteId, pinned) },
-            onSetArchived = { noteId, archived -> mainViewModel.setScriptNoteArchived(noteId, archived) },
-            onDuplicateNote = { noteId -> mainViewModel.duplicateScriptNote(noteId) },
-            onDeleteNotePermanently = { note -> mainViewModel.deleteScriptNotePermanently(note) },
-            onSendToTeleprompter = { title, body, noteId ->
-                mainViewModel.openInTeleprompter(title, body, noteId, studioState.outputLanguage)
-                showTeleprompterReader = true
-            },
-            onSendToCreate = { body ->
-                mainViewModel.sendNoteTextToCreate(body)
-                showScriptNotesSheet = false
-                currentTab = MainTab.CREATE
-            },
-            onToast = { msg -> mainViewModel.showToast(msg) },
-            onClose = { showScriptNotesSheet = false }
-        )
-    }
-
-    if (showTeleprompterReader) {
-        TeleprompterScreen(
-            document = activeTeleprompterDoc,
-            availableNotes = scriptNotes,
-            currentCreateDraftScript = studioState.scriptText,
-            onUpdateActiveDocument = { doc -> mainViewModel.updateTeleprompterDocument(doc) },
-            onToast = { msg -> mainViewModel.showToast(msg) },
-            onClose = { showTeleprompterReader = false }
-        )
-    }
-
     if (showNotificationsSheet) {
         NotificationsBottomSheet(
             notifications = notifications,
@@ -1386,39 +1435,11 @@ private fun MinesafAuthenticatedShell(
     }
 
     if (showPendingReportDialog) {
-        val latestIssueRecord = remember(myPaymentRecords) {
-            myPaymentRecords.firstOrNull { it.status == "pending" || it.status == "failed" || it.status == "initiated" }
+        LaunchedEffect(Unit) {
+            showPendingReportDialog = false
+            currentTab = MainTab.PLANS
+            mainViewModel.showToast("Open Plans → History and tap the Report icon on your order to email support.")
         }
-        val submittedReport by mainViewModel.lastSubmittedSubscriptionReport.collectAsStateWithLifecycle()
-        val submitErrorMessage by mainViewModel.pendingReportSubmitError.collectAsStateWithLifecycle()
-        val defaultStatus = remember(latestIssueRecord) {
-            if (latestIssueRecord?.status?.equals("failed", ignoreCase = true) == true) "failed" else "pending"
-        }
-        PendingSubscriptionReportDialog(
-            plans = plansConfig.plans,
-            gstPercent = plansConfig.effectiveGstPercent,
-            isSubmitting = isProcessingCommerce,
-            defaultSubscriptionId = latestIssueRecord?.subscriptionId.orEmpty(),
-            defaultPaymentReference = latestIssueRecord?.paymentId.orEmpty(),
-            defaultPaymentStatus = defaultStatus,
-            submittedReport = submittedReport,
-            submitErrorMessage = submitErrorMessage,
-            onSubmit = { plan, amt, ref, whatsapp, note, subId, payStatus ->
-                mainViewModel.submitPendingSubscriptionReport(
-                    plan = plan,
-                    amountPaidInr = amt,
-                    paymentReference = ref,
-                    whatsappNumber = whatsapp,
-                    issueNote = note,
-                    subscriptionId = subId,
-                    paymentStatus = payStatus
-                )
-            },
-            onDismiss = {
-                mainViewModel.clearPendingSubscriptionReportDialogState()
-                showPendingReportDialog = false
-            }
-        )
     }
 
     if (showNewUserReferralPopup && userProfile?.referredByCode.isNullOrBlank()) {
@@ -1427,10 +1448,11 @@ private fun MinesafAuthenticatedShell(
             myOwnCode = userProfile?.referralCode.orEmpty(),
             initialCode = pendingReferralCode.orEmpty(),
             onApplyCode = { enteredCode ->
-                if (enteredCode.equals(userProfile?.referralCode.orEmpty(), ignoreCase = true) && enteredCode.isNotBlank()) {
+                val normalizedCode = DeviceUtils.normalizeReferralCode(enteredCode)
+                if (normalizedCode.equals(userProfile?.referralCode.orEmpty(), ignoreCase = true) && normalizedCode.isNotBlank()) {
                     mainViewModel.showToast("Please enter a friend's code — you cannot apply your own referral code.")
                 } else {
-                    mainViewModel.claimReferralCodeManually(enteredCode) {
+                    mainViewModel.claimReferralCodeManually(normalizedCode) {
                         mainViewModel.dismissNewUserReferralPopup()
                     }
                 }
@@ -1479,16 +1501,6 @@ private fun MinesafAuthenticatedShell(
             onDismiss = { blockedToolState = null }
         )
     }
-
-    if (!userPrefs.hasSeenOnboarding) {
-        SkripzoOnboardingOverlay(
-            onFinish = {
-                shellScope.launch {
-                    prefsRepository.setHasSeenOnboarding(true)
-                }
-            }
-        )
-    }
 }
 
 @Composable
@@ -1500,7 +1512,7 @@ private fun NewUserReferralPopupDialog(
     onDismissPermanently: () -> Unit
 ) {
     var codeInput by rememberSaveable(initialCode) {
-        mutableStateOf(initialCode.trim().lowercase().filter { it.isLetterOrDigit() }.take(12))
+        mutableStateOf(initialCode.trim().filter { it.isLetterOrDigit() }.take(12))
     }
     val glassInputColors = minesafGlassTextFieldColors()
 
@@ -1583,7 +1595,7 @@ private fun NewUserReferralPopupDialog(
                 OutlinedTextField(
                     value = codeInput,
                     onValueChange = { raw ->
-                        codeInput = raw.trim().lowercase().filter { it.isLetterOrDigit() }.take(12)
+                        codeInput = raw.trim().filter { it.isLetterOrDigit() }.take(12)
                     },
                     placeholder = { Text("Enter friend's code (optional)", maxLines = 1) },
                     leadingIcon = {

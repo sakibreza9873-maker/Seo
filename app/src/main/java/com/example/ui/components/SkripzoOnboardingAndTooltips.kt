@@ -90,9 +90,9 @@ private val SKRIPZO_ONBOARDING_STEPS = listOf(
     ),
     OnboardingStep(
         stepLabel = "3 of 3",
-        title = "1-on-1 Channel Growth",
-        subtitle = "Book a Pro Channel Review for personalized audits, actionable feedback, and a direct strategy call.",
-        highlightChip = "Pro Channel Review • Audit • Call",
+        title = "Publish With Confidence",
+        subtitle = "Record smoothly with the floating Teleprompter, track upload streaks, and share referrals to earn rewards.",
+        highlightChip = "Teleprompter • Streaks • Refer & Earn",
         icon = Icons.Outlined.Verified
     )
 )
@@ -111,10 +111,11 @@ fun SkripzoOnboardingOverlay(
     val step = SKRIPZO_ONBOARDING_STEPS[currentStep]
     val isLast = currentStep == SKRIPZO_ONBOARDING_STEPS.lastIndex
 
+    val festivalActive = LocalGlobalFestivalThemeState.current.isFestivalActive
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(scheme.scrim.copy(alpha = 0.56f))
+            .background(if (festivalActive) scheme.background.copy(alpha = 0.18f) else scheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 24.dp)
@@ -123,7 +124,7 @@ fun SkripzoOnboardingOverlay(
     ) {
         Surface(
             shape = RoundedCornerShape(28.dp),
-            color = scheme.surface,
+            color = scheme.surface.copy(alpha = if (festivalActive) 0.92f else 1f),
             border = BorderStroke(1.dp, scheme.outlineVariant),
             tonalElevation = 0.dp,
             shadowElevation = 14.dp,
@@ -171,6 +172,13 @@ fun SkripzoOnboardingOverlay(
                 }
 
                 Spacer(Modifier.height(10.dp))
+
+                SkripzoStoryIconMark(
+                    modifier = Modifier.size(64.dp),
+                    contentDescription = "SKRIPZO Logo"
+                )
+
+                Spacer(Modifier.height(8.dp))
 
                 AnimatedContent(
                     targetState = currentStep,

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.util.Log
 import com.example.data.model.AdsConfig
+import com.example.ui.components.MinesafNativeAdCache
 import com.google.android.gms.ads.AdError
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.FullScreenContentCallback
@@ -36,7 +37,7 @@ enum class AdPlacement {
 /**
  * Centralized Google Mobile Ads (AdMob) manager for Minesaf AI.
  * - Uses official Google Test Ad Unit IDs by default and syncs live overrides from `app_config/ads`.
- * - Immediately bypasses ALL ad formats for paid subscription users (`isAdFreeUser == true`).
+ * - Immediately bypasses ALL ad formats while AdEligibilityState != SHOW_ADS.
  * - Safe in offline / Robolectric / no-Play-Services environments: never blocks core app features.
  */
 object MinesafAdManager {
@@ -51,6 +52,10 @@ object MinesafAdManager {
 
     @Volatile
     var isAdFreeUser: Boolean = false
+        private set
+
+    @Volatile
+    var adEligibilityState: AdEligibilityState = AdEligibilityState.CHECKING
         private set
 
     @Volatile
@@ -88,13 +93,16 @@ object MinesafAdManager {
     private var lastInterstitialShownMs: Long = 0L
 
     val shouldServeAds: Boolean
-        get() = config.adsEnabled && !isAdFreeUser
+        get() = config.adsEnabled &&
+            adEligibilityState == AdEligibilityState.SHOW_ADS &&
+            !isAdFreeUser
 
     private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun initialize(context: Context) {
         val ctx = context.applicationContext
         appContext = ctx
+        if (adEligibilityState != AdEligibilityState.SHOW_ADS || !config.adsEnabled) return
         if (!initialized.compareAndSet(false, true)) return
         initScope.launch {
             sanitizeCorruptVariationsSeedFiles(ctx)
@@ -105,6 +113,8 @@ object MinesafAdManager {
                         withContext(Dispatchers.Main) {
                             if (shouldServeAds) {
                                 preloadAll(ctx)
+                            } else {
+                                clearCachedAds()
                             }
                         }
                     }
@@ -129,6 +139,18 @@ object MinesafAdManager {
     }
 
     fun updateState(context: Context, newConfig: AdsConfig, adFree: Boolean) {
+        updateState(
+            context = context,
+            newConfig = newConfig,
+            eligibilityState = if (adFree) AdEligibilityState.HIDE_ADS else AdEligibilityState.SHOW_ADS
+        )
+    }
+
+    fun updateState(
+        context: Context,
+        newConfig: AdsConfig,
+        eligibilityState: AdEligibilityState
+    ) {
         val ctx = context.applicationContext
         appContext = ctx
         val unitIdsChanged = config.appOpenAdUnitId != newConfig.appOpenAdUnitId ||
@@ -136,7 +158,8 @@ object MinesafAdManager {
             config.interstitialAdUnitId != newConfig.interstitialAdUnitId
 
         config = newConfig
-        isAdFreeUser = adFree
+        adEligibilityState = eligibilityState
+        isAdFreeUser = eligibilityState == AdEligibilityState.HIDE_ADS
 
         if (!shouldServeAds) {
             clearCachedAds()
@@ -159,6 +182,7 @@ object MinesafAdManager {
         appOpenLoadedAtMs = 0L
         rewardedAd = null
         interstitialAd = null
+        runCatching { MinesafNativeAdCache.clearAll() }
     }
 
     fun preloadAll(context: Context? = appContext) {
@@ -206,7 +230,7 @@ object MinesafAdManager {
 
     fun showAppOpenIfAvailable(activity: Activity, forceInitialLaunch: Boolean = false) {
         if (!shouldServeAds || !config.appOpenEnabled) return
-        if (isShowingFullScreenAd || RazorpayCheckoutBridge.isCheckoutActive) return
+        if (isShowingFullScreenAd) return
         if (activity.isFinishing || activity.isDestroyed) return
 
         val now = System.currentTimeMillis()
@@ -412,7 +436,7 @@ object MinesafAdManager {
             onComplete()
             return
         }
-        if (isShowingFullScreenAd || RazorpayCheckoutBridge.isCheckoutActive) {
+        if (isShowingFullScreenAd) {
             onComplete()
             return
         }

@@ -983,22 +983,35 @@ test("v2.1.0 Subscriptions, Plan Queueing, Referral Codes, 30-day Rewards, Withd
     })
   );
 
-  // Bob activates 15-day plan with verified Razorpay payment ID, then queues 1-month plan
-  await assertSucceeds(
+  // Zero-trust: Bob CANNOT self-activate plan_15d or paid quota from client; Admin/server CAN activate
+  await assertFails(
     bobDb.collection("users").doc(BOB_UID).update({
       planId: "plan_15d",
       planName: "15-Day Starter",
       dailyPlanQuota: 20,
       dailyFreeCredits: 20,
       planExpiresAt: new Date(Date.now() + 15 * 86400000),
-      queuedPlans: [],
       lastPaymentId: "pay_RzpStarter001",
       lastResetDate: "2026-11-28",
       updatedAt: new Date(Date.now() - 1300),
     })
   );
   await assertSucceeds(
-    bobDb.collection("users").doc(BOB_UID).update({
+    adminDb.collection("users").doc(BOB_UID).update({
+      planId: "plan_15d",
+      planName: "15-Day Starter",
+      dailyPlanQuota: 20,
+      dailyFreeCredits: 20,
+      isSubscribed: true,
+      subscriptionStatus: "active",
+      planExpiresAt: new Date(Date.now() + 15 * 86400000),
+      lastPaymentId: "pay_RzpStarter001",
+      lastResetDate: "2026-11-28",
+      updatedAt: new Date(Date.now() - 1300),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("users").doc(BOB_UID).update({
       planId: "plan_15d",
       planName: "15-Day Starter",
       dailyPlanQuota: 20,
@@ -1021,9 +1034,9 @@ test("v2.1.0 Subscriptions, Plan Queueing, Referral Codes, 30-day Rewards, Withd
     })
   );
 
-  // Referral reward created in 30-day hold status for Alice when Bob buys 1-month plan
+  // Referral reward created in 30-day hold status for Alice when Bob's 1-month plan is server-verified
   await assertSucceeds(
-    bobDb.collection("referral_rewards").doc("rew_001").set({
+    adminDb.collection("referral_rewards").doc("rew_001").set({
       referrerUid: ALICE_UID,
       referrerCode: "msr9826",
       refereeUid: BOB_UID,
@@ -1047,7 +1060,7 @@ test("v2.1.0 Subscriptions, Plan Queueing, Referral Codes, 30-day Rewards, Withd
       userName: "Aarav Sharma",
       referralCode: "msr9826",
       type: "voucher",
-      amountInr: 150,
+      amountInr: 49,
       voucherBrand: "Flipkart",
       upiId: "",
       bankAccountNumber: "",
@@ -1089,7 +1102,7 @@ test("v2.1.0 Subscriptions, Plan Queueing, Referral Codes, 30-day Rewards, Withd
       userName: "Aarav Sharma",
       referralCode: "msr9826",
       type: "upi",
-      amountInr: 500,
+      amountInr: 99,
       voucherBrand: "",
       upiId: "alice@okaxis",
       bankAccountNumber: "",
@@ -1150,51 +1163,18 @@ test("v2.1.0 Subscriptions, Plan Queueing, Referral Codes, 30-day Rewards, Withd
     })
   );
 
-  // Pending subscription report: Bob submits with whatsappNumber & paymentStatus, Admin resolves
-  await assertSucceeds(
+  // Legacy pending_subscription_reports inbox was removed; reads/writes remain permanently denied
+  await assertFails(
     bobDb.collection("pending_subscription_reports").doc("rep_001").set({
       userId: BOB_UID,
       userEmail: "bob@gmail.com",
-      userName: "Bob Creator",
-      whatsappNumber: "+91 9876543210",
-      paymentStatus: "pending",
-      subscriptionId: "SUB-20261206-ABC123",
       planId: "plan_3m",
-      planName: "3-Month Pro",
-      amountPaidInr: 353,
-      paymentReference: "pay_PendingRef123",
-      issueNote: "Amount debited via UPI but plan not activated yet.",
       status: "pending",
-      adminNote: "",
       createdAt: now,
       updatedAt: now,
     })
   );
-  await assertSucceeds(
-    bobDb.collection("pending_subscription_reports").doc("rep_002").set({
-      userId: BOB_UID,
-      userEmail: "bob@gmail.com",
-      userName: "Bob Creator",
-      whatsappNumber: "+91 9123456789",
-      paymentStatus: "failed",
-      planId: "plan_1m",
-      planName: "1-Month Ad-Free Studio",
-      amountPaidInr: 149,
-      paymentReference: "Not provided",
-      issueNote: "Payment failed after UPI approval.",
-      status: "pending",
-      adminNote: "",
-      createdAt: now,
-      updatedAt: now,
-    })
-  );
-  await assertSucceeds(
-    adminDb.collection("pending_subscription_reports").doc("rep_001").update({
-      status: "resolved",
-      adminNote: "Verified and activated 3-Month plan.",
-      updatedAt: new Date(Date.now() - 300),
-    })
-  );
+  await assertFails(adminDb.collection("pending_subscription_reports").get());
 
   // Notifications: Admin sends targeted + broadcast; Alice reads & marks read; Alice cannot send broadcast
   await assertSucceeds(
@@ -1377,11 +1357,11 @@ test("v3.0 Studio controls, fsqnovXXXX referrals, Razorpay payment lifecycle, un
     })
   );
 
-  // Client CANNOT mark successful without a valid pay_... Razorpay paymentId or tamper with amountInr
+  // Client CANNOT mark successful or tamper with amountInr directly
   await assertFails(
     aliceDb.collection("payment_records").doc(recId).update({
       status: "successful",
-      paymentId: "fake_id",
+      paymentId: "pay_RzpFake987654",
       updatedAt: new Date(Date.now() - 1400),
     })
   );
@@ -1392,23 +1372,36 @@ test("v3.0 Studio controls, fsqnovXXXX referrals, Razorpay payment lifecycle, un
       updatedAt: new Date(Date.now() - 1400),
     })
   );
-
-  // Client finalizes payment as successful with valid pay_... ID and updates own profile with Subscription ID & spend
-  await assertSucceeds(
-    aliceDb.collection("payment_records").doc(recId).update({
-      paymentId: "pay_RzpLive987654",
-      status: "successful",
-      queued: false,
-      verificationMethod: "razorpay_sdk",
-      updatedAt: new Date(Date.now() - 1200),
-    })
-  );
-  await assertSucceeds(
+  await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       planId: "plan_1m",
       planName: "1-Month Creator",
       dailyPlanQuota: 100,
       dailyFreeCredits: 100,
+      isSubscribed: true,
+      lastPaymentId: "pay_RzpFake987654",
+      updatedAt: new Date(Date.now() - 1350),
+    })
+  );
+
+  // Server/Admin finalizes payment as successful and grants subscription on user profile
+  await assertSucceeds(
+    adminDb.collection("payment_records").doc(recId).update({
+      paymentId: "pay_RzpLive987654",
+      status: "successful",
+      queued: false,
+      verificationMethod: "admin_override",
+      updatedAt: new Date(Date.now() - 1200),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).update({
+      planId: "plan_1m",
+      planName: "1-Month Creator",
+      dailyPlanQuota: 100,
+      dailyFreeCredits: 100,
+      isSubscribed: true,
+      subscriptionStatus: "active",
       planExpiresAt: new Date(Date.now() + 30 * 86400000),
       queuedPlans: [],
       lastPaymentId: "pay_RzpLive987654",
@@ -1420,7 +1413,7 @@ test("v3.0 Studio controls, fsqnovXXXX referrals, Razorpay payment lifecycle, un
     })
   );
 
-  // Once finalized as successful, client CANNOT mutate the payment record again
+  // Once finalized as successful, client CANNOT mutate the payment record
   await assertFails(
     aliceDb.collection("payment_records").doc(recId).update({
       status: "failed",
@@ -1780,7 +1773,249 @@ test("Model Manager: secrets & logic are strictly admin-only, public metadata re
   await assertSucceeds(adminDb.collection("ai_admin_secrets").doc("config").delete());
 });
 
+test("Blocked users registry and notifications_broadcast enforce zero-trust access while allowing user fcmToken sync", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 2000);
+  const emailHash = sha256("alice@gmail.com");
 
+  await assertSucceeds(
+    adminDb.collection("blocked_users").doc(emailHash).set({
+      uid: ALICE_UID,
+      email: "alice@gmail.com",
+      blocked: true,
+      reason: "Policy violation",
+      createdAt: now,
+    })
+  );
+
+  // Regular user can lookup own email hash or UID doc, cannot list collection or modify
+  await assertSucceeds(aliceDb.collection("blocked_users").doc(emailHash).get());
+  await assertSucceeds(aliceDb.collection("blocked_users").doc(ALICE_UID).get());
+  await assertFails(aliceDb.collection("blocked_users").doc(BOB_UID).get());
+  await assertFails(aliceDb.collection("blocked_users").get());
+  await assertFails(aliceDb.collection("blocked_users").doc(ALICE_UID).delete());
+
+  // notifications_broadcast is strictly admin-only
+  await assertSucceeds(
+    adminDb.collection("notifications_broadcast").doc("n_001").set({
+      title: "Live Launch",
+      message: "Welcome creators",
+      targetMode: "all_users",
+      createdAt: now,
+    })
+  );
+  await assertFails(aliceDb.collection("notifications_broadcast").get());
+  await assertFails(aliceDb.collection("notifications_broadcast").doc("n_001").get());
+  await assertSucceeds(adminDb.collection("notifications_broadcast").get());
+
+  // Unblocked user can register their fcmToken
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).set(validUserPayload(BOB_UID, "bob@gmail.com", "dev_bob_01"))
+  );
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).update({
+      fcmToken: "fcm_sample_token_12345",
+      fcmTokens: ["fcm_sample_token_12345"],
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+
+test("Zero-trust billing: trial_usage & webhook_events server-only, no client entitlement/transaction/order forgery", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 2000);
+  const emailHash = sha256("alice@gmail.com");
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("trial_usage").doc(emailHash).set({
+      emailHash,
+      email: "alice@gmail.com",
+      usedTrialPlanId: "plan_pro",
+      firstTrialUsedAtMillis: Date.now(),
+    });
+    await db.collection("webhook_events").doc("evt_test_001").set({
+      provider: "razorpay",
+      receivedAtMillis: Date.now(),
+    });
+    await db.collection("users").doc(ALICE_UID).set(
+      validUserPayload(ALICE_UID, "alice@gmail.com", "dev_alice_zt", {
+        hasUsedTrial: true,
+        isTrialActive: false,
+        isSubscribed: false,
+      })
+    );
+    await db.collection("channel_review_orders").doc("ord_zt_001").set({
+      userId: ALICE_UID,
+      email: "alice@gmail.com",
+      primaryPhone: "+919876543210",
+      planId: "cr_quick",
+      planTitle: "Quick Audit",
+      basePrice: 499,
+      gstEnabled: false,
+      gstPercent: 0,
+      gstAmount: 0,
+      finalPayableAmount: 499,
+      paymentVerified: false,
+      status: "PENDING",
+      caseStudyAllowed: false,
+      termsAccepted: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  // 1. trial_usage & webhook_events completely unreadable & unwritable by any client
+  await assertFails(unauthDb.collection("trial_usage").doc(emailHash).get());
+  await assertFails(aliceDb.collection("trial_usage").doc(emailHash).get());
+  await assertFails(adminDb.collection("trial_usage").doc(emailHash).get());
+  await assertFails(aliceDb.collection("trial_usage").doc(emailHash).delete());
+  await assertFails(aliceDb.collection("trial_usage").doc("fakehash").set({ fake: true }));
+  await assertFails(aliceDb.collection("webhook_events").doc("evt_test_001").get());
+  await assertFails(aliceDb.collection("webhook_events").doc("evt_fake").set({ fake: true }));
+
+  // 2. Client cannot escalate subscription/trial flags
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({ isSubscribed: true, updatedAt: now }));
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({ isTrialActive: true, updatedAt: now }));
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({ hasUsedTrial: false, updatedAt: now }));
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({ expiresAtMillis: Date.now() + 9999999, updatedAt: now }));
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({ razorpaySubscriptionId: "sub_fake123", updatedAt: now }));
+
+  // 3. Transactions subcollection: PENDING create ok, direct SUCCESS blocked, PENDING->CANCELLED ok, amountInr tamper blocked
+  const txRef = aliceDb.collection("users").doc(ALICE_UID).collection("transactions").doc("tx_zt_001");
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("transactions").doc("tx_forged").set({
+      txId: "tx_forged",
+      type: "subscription",
+      gateway: "razorpay",
+      planId: "plan_pro",
+      planName: "Pro",
+      billingType: "autopay",
+      amountInr: 199,
+      status: "SUCCESS",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    txRef.set({
+      txId: "tx_zt_001",
+      type: "subscription",
+      gateway: "razorpay",
+      planId: "plan_pro",
+      planName: "Pro",
+      billingType: "autopay",
+      amountInr: 199,
+      status: "PENDING",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(txRef.update({ status: "SUCCESS", updatedAt: new Date(Date.now() - 500) }));
+  await assertFails(txRef.update({ status: "CANCELLED", amountInr: 1, updatedAt: new Date(Date.now() - 500) }));
+  await assertSucceeds(txRef.update({ status: "CANCELLED", failureReason: "User cancelled", updatedAt: new Date(Date.now() - 400) }));
+
+  // 4. Channel review order: client CANNOT forge paymentVerified=true or status=PAID_IN_REVIEW
+  await assertFails(
+    aliceDb.collection("channel_review_orders").doc("ord_zt_001").update({
+      status: "PAID_IN_REVIEW",
+      paymentStatus: "verified",
+      paymentVerified: true,
+      billingGateway: "google_play",
+      purchaseToken: "tok_forged_1234567890",
+      billingTxId: "tx_forged",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("SKRXXXXXX referral codes, onboarding/guide persistence booleans, and admin_secrets/transcript_api isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(
+      validUserPayload(ALICE_UID, "alice@gmail.com", "dev_alice_skr", {
+        hasCompletedOnboarding: true,
+        hasSeenAppGuide: false,
+        hasDismissedReferralPrompt: false,
+      })
+    )
+  );
+
+  // User can persist popup completion flags
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      hasSeenAppGuide: true,
+      hasDismissedReferralPrompt: true,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Unique SKRXXXXXX referral code claim succeeds; malformed codes fail
+  await assertSucceeds(
+    aliceDb.collection("referral_codes").doc("SKR9K4M2P").set({
+      code: "SKR9K4M2P",
+      ownerUid: ALICE_UID,
+      ownerDisplayName: "Aarav",
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      referralCode: "SKR9K4M2P",
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("referral_codes").doc("INVALID1").set({
+      code: "INVALID1",
+      ownerUid: ALICE_UID,
+      ownerDisplayName: "Aarav",
+      createdAt: now,
+    })
+  );
+
+  // Transcript API keys stay locked in admin_secrets/transcript_api and app_config/transcript_api is admin-only
+  await assertSucceeds(
+    adminDb.collection("admin_secrets").doc("transcript_api").set({
+      secretType: "transcript_api",
+      primary: { endpointUrl: "https://api.supadata.ai/v1/youtube/transcript", apiKey: "sd_secret_1", enabled: true },
+      backup: { endpointUrl: "", apiKey: "", enabled: false },
+      updatedBy: ADMIN_EMAIL,
+      updatedAt: now,
+    })
+  );
+  await assertFails(aliceDb.collection("admin_secrets").doc("transcript_api").get());
+  await assertFails(aliceDb.collection("app_config").doc("transcript_api").get());
+  await assertSucceeds(adminDb.collection("admin_secrets").doc("transcript_api").get());
+});
 
 
 

@@ -17,7 +17,7 @@ import java.util.concurrent.Executor
  * emulators/devices where the system AdServices service returns a null IBinder.
  *
  * IMPORTANT: Do NOT wrap `attachBaseContext` in a custom `ContextWrapper`, as initializers
- * (`ProcessLifecycleInitializer`, `RazorpayInitializer`, `MobileAdsInitProvider`, etc.) cast
+ * (`ProcessLifecycleInitializer`, `MobileAdsInitProvider`, etc.) cast
  * `context.applicationContext` directly to `android.app.Application`.
  */
 class MinesafApplication : Application() {

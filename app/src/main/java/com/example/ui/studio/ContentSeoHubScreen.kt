@@ -69,9 +69,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.WorkspacePremium
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberModalBottomSheetState
 import com.example.core.OnDeviceVideoTranscriber
 import com.example.core.SkripzoTtsManager
+import com.example.core.ToolAccessDecision
+import com.example.core.ToolConfigManager
+import com.example.core.ToolsAccessEntry
 import com.example.data.local.CreatorChannelEntity
+import com.example.ui.components.SkripzoFloatingModalBottomSheet
 import com.example.ui.components.SkripzoLightSystemBarsEffect
 import com.example.ui.components.SkripzoNeuButton
 import com.example.ui.components.SkripzoNeuCanvasBackground
@@ -84,10 +92,15 @@ import com.example.viewmodel.StudioUiState
  * Primary Create (+) screen ("Content SEO Hub") matching Reference Image 1
  * and seamlessly showing the Universal Media Processing card (Image 4) during Audio / Video / YouTube fetch.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContentSeoHubScreen(
     studio: StudioUiState,
     channels: List<CreatorChannelEntity>,
+    isSubscribed: Boolean = false,
+    userEmail: String = "",
+    uid: String = "",
+    onOpenPlans: () -> Unit = {},
     onFetchYouTube: (String) -> Unit,
     onSelectAudio: () -> Unit,
     onSelectVideo: () -> Unit,
@@ -109,6 +122,38 @@ fun ContentSeoHubScreen(
     val activeKey by SkripzoTtsManager.activeUtteranceKey.collectAsStateWithLifecycle()
     val isSpeaking by SkripzoTtsManager.isSpeaking.collectAsStateWithLifecycle()
     val isThisSpeaking = isSpeaking && activeKey == "seo_hub_script"
+    val featureAccess by ToolConfigManager.featureAccess.collectAsStateWithLifecycle()
+    val toolConfigs by ToolConfigManager.configs.collectAsStateWithLifecycle()
+    var blockedDecision by remember { mutableStateOf<ToolAccessDecision.Blocked?>(null) }
+
+    val resolveFeatureGate: (String, String) -> ToolAccessDecision = { featureId, label ->
+        // Reading featureAccess & toolConfigs ensures recomposition on live Admin updates
+        @Suppress("UNUSED_EXPRESSION") featureAccess
+        @Suppress("UNUSED_EXPRESSION") toolConfigs
+        ToolConfigManager.evaluateFeatureAccess(
+            featureId = featureId,
+            fallbackTitle = label,
+            isSubscribed = isSubscribed,
+            userEmail = userEmail,
+            uid = uid
+        )
+    }
+
+    val badgeForFeature: (String) -> String? = { featureId ->
+        val entry = featureAccess[featureId]
+        when {
+            entry != null && entry.matchesAudience(userEmail, uid) && entry.isDisabled -> "OFF"
+            entry != null && entry.matchesAudience(userEmail, uid) && entry.isProOnly && !isSubscribed -> "PRO"
+            else -> null
+        }
+    }
+
+    val runGatedAction: (String, String, () -> Unit) -> Unit = { featureId, label, action ->
+        when (val decision = resolveFeatureGate(featureId, label)) {
+            is ToolAccessDecision.Allowed -> action()
+            is ToolAccessDecision.Blocked -> blockedDecision = decision
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -141,8 +186,19 @@ fun ContentSeoHubScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val festivalActive = com.example.ui.components.LocalGlobalFestivalThemeState.current.isFestivalActive
                 Row(
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .then(
+                            if (festivalActive) {
+                                Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 13.dp, vertical = 5.dp)
+                            } else Modifier
+                        ),
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
@@ -295,33 +351,47 @@ fun ContentSeoHubScreen(
                                     .testTag("seo_hub_youtube_url_input")
                             )
                         }
+                        val fetchBadge = badgeForFeature(ToolConfigManager.SEO_PASTE_LINK)
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = SkripzoNeuTokens.EmeraldActive,
+                            color = if (fetchBadge == "OFF") Color(0xFF94A39D) else SkripzoNeuTokens.EmeraldActive,
                             shadowElevation = 2.dp,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .heightIn(min = 38.dp)
                                 .clickable(role = Role.Button) {
-                                    if (urlText.isBlank()) {
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
-                                        if (clip.contains("youtube", true) || clip.contains("youtu.be", true)) {
-                                            urlText = clip
-                                            onFetchYouTube(clip)
+                                    runGatedAction(ToolConfigManager.SEO_PASTE_LINK, "Paste Video Link") {
+                                        if (urlText.isBlank()) {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                                            if (clip.contains("youtube", true) || clip.contains("youtu.be", true) ||
+                                                clip.contains("instagram", true) || clip.contains("facebook", true) || clip.contains("snapchat", true)
+                                            ) {
+                                                urlText = clip
+                                                onFetchYouTube(clip)
+                                            } else {
+                                                onToast("Paste a video link first.")
+                                            }
                                         } else {
-                                            onToast("Paste a YouTube video link first.")
+                                            onFetchYouTube(urlText)
                                         }
-                                    } else {
-                                        onFetchYouTube(urlText)
                                     }
                                 }
                                 .testTag("seo_hub_fetch_btn")
                         ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
+                                if (fetchBadge != null) {
+                                    Icon(
+                                        imageVector = if (fetchBadge == "PRO") Icons.Outlined.WorkspacePremium else Icons.Outlined.Lock,
+                                        contentDescription = fetchBadge,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
                                 Text(
                                     text = "Fetch",
                                     style = MaterialTheme.typography.labelLarge.copy(
@@ -335,6 +405,9 @@ fun ContentSeoHubScreen(
                     }
 
                     // 3. Compact row of 3 raised pill buttons: Audio | Video | Mic
+                    val audioBadge = badgeForFeature(ToolConfigManager.SEO_AUDIO_UPLOAD)
+                    val videoBadge = badgeForFeature(ToolConfigManager.SEO_VIDEO_UPLOAD)
+                    val micBadge = badgeForFeature(ToolConfigManager.SEO_MIC_INPUT)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -343,22 +416,28 @@ fun ContentSeoHubScreen(
                         HubSourcePill(
                             label = "Audio",
                             active = false,
+                            badge = audioBadge,
                             testTag = "seo_hub_audio_btn",
-                            onClick = onSelectAudio,
+                            onClick = { runGatedAction(ToolConfigManager.SEO_AUDIO_UPLOAD, "Audio Upload", onSelectAudio) },
                             icon = { SeoMusicIcon(color = SkripzoNeuTokens.EmeraldActive, modifier = Modifier.size(16.dp)) }
                         )
                         HubSourcePill(
                             label = "Video",
                             active = false,
+                            badge = videoBadge,
                             testTag = "seo_hub_video_btn",
-                            onClick = onSelectVideo,
+                            onClick = { runGatedAction(ToolConfigManager.SEO_VIDEO_UPLOAD, "Video Upload", onSelectVideo) },
                             icon = { SeoVideoIcon(color = SkripzoNeuTokens.EmeraldActive, modifier = Modifier.size(16.dp)) }
                         )
                         HubSourcePill(
                             label = if (studio.isMicListening) "Stop" else "Mic",
                             active = studio.isMicListening,
+                            badge = if (studio.isMicListening) null else micBadge,
                             testTag = "seo_hub_mic_btn",
-                            onClick = onToggleMic,
+                            onClick = {
+                                if (studio.isMicListening) onToggleMic()
+                                else runGatedAction(ToolConfigManager.SEO_MIC_INPUT, "Voice Mic Input", onToggleMic)
+                            },
                             icon = {
                                 SeoMicIcon(
                                     color = if (studio.isMicListening) Color.White else SkripzoNeuTokens.EmeraldActive,
@@ -605,15 +684,18 @@ fun ContentSeoHubScreen(
                     Spacer(Modifier.height(2.dp))
 
                     // 6. Prominent full-width emerald CTA: "Continue →"
+                    val genBadge = badgeForFeature(ToolConfigManager.SEO_GENERATE_PACK)
                     SkripzoNeuButton(
                         onClick = {
-                            if (studio.scriptText.trim().length < 10) {
-                                onToast("Enter at least 10 characters about your video to continue.")
-                            } else {
-                                onContinue()
+                            runGatedAction(ToolConfigManager.SEO_GENERATE_PACK, "Generate SEO Pack") {
+                                if (studio.scriptText.trim().length < 10) {
+                                    onToast("Enter at least 10 characters about your video to continue.")
+                                } else {
+                                    onContinue()
+                                }
                             }
                         },
-                        isAccent = true,
+                        isAccent = genBadge != "OFF",
                         height = 52.dp,
                         cornerRadius = 15.dp,
                         modifier = Modifier.testTag("seo_hub_continue_btn")
@@ -622,18 +704,30 @@ fun ContentSeoHubScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            if (genBadge != null) {
+                                Icon(
+                                    imageVector = if (genBadge == "PRO") Icons.Outlined.WorkspacePremium else Icons.Outlined.Lock,
+                                    contentDescription = genBadge,
+                                    tint = if (genBadge == "OFF") SkripzoNeuTokens.InkSecondary else Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             Text(
-                                text = "Continue",
+                                text = when (genBadge) {
+                                    "OFF" -> "Temporarily Unavailable"
+                                    "PRO" -> "Continue with Pro"
+                                    else -> "Continue"
+                                },
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = Color.White
+                                color = if (genBadge == "OFF") SkripzoNeuTokens.InkSecondary else Color.White
                             )
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = if (genBadge == "OFF") SkripzoNeuTokens.InkSecondary else Color.White,
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -641,10 +735,79 @@ fun ContentSeoHubScreen(
                     com.example.ui.components.SkripzoBrandingMicroFooter(
                         text = com.example.ui.components.SKRIPZO_FOOTER_COMPACT,
                         topSpacing = 6.dp,
-                        bottomPadding = 94.dp,
+                        bottomPadding = 115.dp,
                         tag = "seo_hub_micro_footer"
                     )
                 }
+            }
+        }
+    }
+
+    blockedDecision?.let { blocked ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        SkripzoFloatingModalBottomSheet(
+            onDismissRequest = { blockedDecision = null },
+            sheetState = sheetState
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(if (blocked.isPaidGate) SkripzoNeuTokens.MintAccentSoft else SkripzoNeuTokens.WarningBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (blocked.isPaidGate) Icons.Outlined.WorkspacePremium else Icons.Outlined.Lock,
+                        contentDescription = null,
+                        tint = if (blocked.isPaidGate) SkripzoNeuTokens.EmeraldActive else SkripzoNeuTokens.WarningInk,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Text(
+                    text = if (blocked.isPaidGate) "${blocked.title} (Pro)" else blocked.title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = SkripzoNeuTokens.InkPrimary
+                )
+                Text(
+                    text = blocked.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SkripzoNeuTokens.InkSecondary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SkripzoNeuButton(
+                        onClick = { blockedDecision = null },
+                        height = 48.dp,
+                        cornerRadius = 14.dp,
+                        modifier = Modifier.weight(1f).testTag("seo_gate_dismiss_btn")
+                    ) {
+                        Text("Close", fontWeight = FontWeight.SemiBold, color = SkripzoNeuTokens.InkPrimary)
+                    }
+                    if (blocked.isPaidGate) {
+                        SkripzoNeuButton(
+                            onClick = {
+                                blockedDecision = null
+                                onOpenPlans()
+                            },
+                            isAccent = true,
+                            height = 48.dp,
+                            cornerRadius = 14.dp,
+                            modifier = Modifier.weight(1f).testTag("seo_gate_upgrade_btn")
+                        ) {
+                            Text("View Plans", fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
             }
         }
     }
@@ -788,6 +951,7 @@ internal fun SelectChannelCard(
 private fun HubSourcePill(
     label: String,
     active: Boolean,
+    badge: String? = null,
     testTag: String,
     onClick: () -> Unit,
     icon: @Composable () -> Unit
@@ -801,13 +965,13 @@ private fun HubSourcePill(
             .background(if (active) SkripzoNeuTokens.EmeraldActive else com.example.ui.components.SkripzoNeuTokens.CardSurface)
             .border(1.dp, if (active) SkripzoNeuTokens.EmeraldActive else Color(0xFFDCEAE4), RoundedCornerShape(999.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 13.dp, vertical = 8.dp)
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             icon()
             Text(
@@ -820,6 +984,19 @@ private fun HubSourcePill(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (badge != null) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (badge == "PRO") SkripzoNeuTokens.MintAccentSoft else SkripzoNeuTokens.WarningBg
+                ) {
+                    Icon(
+                        imageVector = if (badge == "PRO") Icons.Outlined.WorkspacePremium else Icons.Outlined.Lock,
+                        contentDescription = badge,
+                        tint = if (badge == "PRO") SkripzoNeuTokens.EmeraldActive else SkripzoNeuTokens.WarningInk,
+                        modifier = Modifier.padding(3.dp).size(11.dp)
+                    )
+                }
+            }
         }
     }
 }

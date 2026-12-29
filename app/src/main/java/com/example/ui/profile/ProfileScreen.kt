@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -103,7 +105,6 @@ fun ProfileScreen(
     onOpenScriptNotes: () -> Unit = {},
     onOpenPlans: () -> Unit,
     onOpenPendingReport: () -> Unit,
-    onOpenProChannelReview: () -> Unit = {},
     onSignOut: () -> Unit,
     onAccountDeleted: () -> Unit
 ) {
@@ -120,8 +121,7 @@ fun ProfileScreen(
     val supportConfig by viewModel.supportConfig.collectAsStateWithLifecycle()
     val cmsConfig by viewModel.cmsConfig.collectAsStateWithLifecycle()
     val lifetimeSpendInr by viewModel.lifetimeSpendInr.collectAsStateWithLifecycle()
-    val toolConfigs by ToolConfigManager.configs.collectAsStateWithLifecycle()
-    val channelReviewCfg = toolConfigs["pro_channel_review"]
+    val plansConfig by viewModel.plansConfig.collectAsStateWithLifecycle()
 
     var activeTabKey by rememberSaveable { mutableStateOf(AccountSegment.OVERVIEW.key) }
     var showEditProfileSheet by remember { mutableStateOf(false) }
@@ -129,6 +129,7 @@ fun ProfileScreen(
     var showAudioSheet by remember { mutableStateOf(false) }
     var showHelpHubSheet by remember { mutableStateOf(false) }
     var showSecuritySheet by remember { mutableStateOf(false) }
+    var showManageSubsSheet by remember { mutableStateOf(false) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -199,25 +200,38 @@ fun ProfileScreen(
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(top = 10.dp, bottom = com.example.ui.components.SKRIPZO_FLOATING_NAV_SCROLL_CLEARANCE),
+                .padding(top = 10.dp, bottom = 115.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Top Header: bold "Account" left, circular raised Gear & Bell right
+            // 1. Top Header: bold "Account" left (frosted pill on Festival Theme matching Content SEO Hub), circular raised Gear & Bell right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Account",
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.6).sp
-                    ),
-                    color = SkripzoNeuTokens.InkPrimary,
-                    modifier = Modifier.padding(start = 2.dp)
-                )
+                val festivalActive = com.example.ui.components.LocalGlobalFestivalThemeState.current.isFestivalActive
+                Box(
+                    modifier = Modifier.then(
+                        if (festivalActive) {
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 14.dp, vertical = 4.dp)
+                        } else Modifier
+                    )
+                ) {
+                    Text(
+                        text = "Account",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.5).sp
+                        ),
+                        color = SkripzoNeuTokens.InkPrimary,
+                        modifier = Modifier.testTag("account_header_title")
+                    )
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -260,7 +274,14 @@ fun ProfileScreen(
                             .padding(start = 18.dp, end = 12.dp, top = 18.dp, bottom = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Circular soft-mint avatar with thin mint ring
+                        // Circular avatar: custom logo > Google photoUrl > initials fallback
+                        val customPhoto = profile?.customPhotoUrl.orEmpty()
+                        val customBitmap = remember(customPhoto) {
+                            if (customPhoto.startsWith("data:image/")) com.example.core.ProfileAvatarHelper.decodeDataUriBitmap(customPhoto) else null
+                        }
+                        val googlePhotoUrl = remember(profile?.userId) {
+                            runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.photoUrl?.toString().orEmpty() }.getOrDefault("")
+                        }
                         Box(
                             modifier = Modifier
                                 .size(62.dp)
@@ -270,17 +291,46 @@ fun ProfileScreen(
                                         colors = listOf(Color(0xFFDCF3EA), Color(0xFFEDF8F3))
                                     )
                                 )
-                                .border(1.5.dp, Color(0xFFC8E5DA), CircleShape),
+                                .border(1.5.dp, Color(0xFFC8E5DA), CircleShape)
+                                .testTag("account_avatar_box"),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = initials,
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = 23.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = SkripzoNeuTokens.EmeraldActive
-                            )
+                            when {
+                                customBitmap != null -> {
+                                    androidx.compose.foundation.Image(
+                                        bitmap = customBitmap.asImageBitmap(),
+                                        contentDescription = "Custom profile logo",
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                customPhoto.startsWith("https://") -> {
+                                    coil.compose.AsyncImage(
+                                        model = customPhoto,
+                                        contentDescription = "Custom profile logo",
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                googlePhotoUrl.isNotBlank() -> {
+                                    coil.compose.AsyncImage(
+                                        model = googlePhotoUrl,
+                                        contentDescription = "Google profile photo",
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                else -> {
+                                    Text(
+                                        text = initials,
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontSize = 23.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = SkripzoNeuTokens.EmeraldActive
+                                    )
+                                }
+                            }
                         }
 
                         Spacer(Modifier.width(14.dp))
@@ -309,9 +359,10 @@ fun ProfileScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             val linkedPhoneText = listOfNotNull(
-                                profile?.primaryPhone?.takeIf { it.isNotBlank() },
+                                profile?.phoneNumber?.takeIf { it.isNotBlank() }
+                                    ?: profile?.primaryPhone?.takeIf { it.isNotBlank() },
                                 profile?.backupPhone?.takeIf { it.isNotBlank() }
-                            ).joinToString(" • ")
+                            ).distinct().joinToString(" • ")
                             if (linkedPhoneText.isNotBlank()) {
                                 Text(
                                     text = linkedPhoneText,
@@ -489,9 +540,6 @@ fun ProfileScreen(
                     AccountSegment.OVERVIEW -> {
                         AccountOverviewCard(
                             activeTheme = prefs.themeMode,
-                            showChannelReviewRow = channelReviewCfg?.isHiddenWhenDisabled != true,
-                            channelReviewPaused = channelReviewCfg?.isLockedWhenDisabled == true,
-                            onOpenChannelReview = onOpenProChannelReview,
                             onOpenProjects = { activeTabKey = AccountSegment.PROJECTS.key },
                             onSelectThemeQuick = { mode ->
                                 viewModel.setThemeMode(mode)
@@ -500,6 +548,7 @@ fun ProfileScreen(
                             onOpenThemePicker = { showThemeSheet = true },
                             onOpenAudio = { showAudioSheet = true },
                             onOpenSecurity = { showSecuritySheet = true },
+                            onOpenManageSubscriptions = { showManageSubsSheet = true },
                             onOpenHelp = { showHelpHubSheet = true }
                         )
                     }
@@ -598,8 +647,16 @@ fun ProfileScreen(
     if (showEditProfileSheet && profile != null) {
         AccountEditProfileSheet(
             profile = profile!!,
-            onSave = { first, last, age, handle, yt ->
-                viewModel.saveProfileEdits(first, last, age, handle, yt) {
+            onSave = { first, last, age, handle, yt, phone, customPhoto ->
+                viewModel.saveProfileEdits(
+                    firstName = first,
+                    lastName = last,
+                    age = age,
+                    uniqueUserId = handle,
+                    youtubeHandle = yt,
+                    phoneNumber = phone,
+                    customPhotoUrl = customPhoto
+                ) {
                     showEditProfileSheet = false
                 }
             },
@@ -654,6 +711,16 @@ fun ProfileScreen(
         )
     }
 
+    if (showManageSubsSheet) {
+        ManageSubscriptionsSheet(
+            profile = profile,
+            availablePlans = plansConfig.plans,
+            onOpenPlans = onOpenPlans,
+            onToast = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
+            onDismiss = { showManageSubsSheet = false }
+        )
+    }
+
     if (showNotificationsSheet) {
         AccountNotificationsSheet(
             notifications = notifications,
@@ -686,14 +753,12 @@ fun ProfileScreen(
 @Composable
 private fun AccountOverviewCard(
     activeTheme: ThemeMode,
-    showChannelReviewRow: Boolean,
-    channelReviewPaused: Boolean,
-    onOpenChannelReview: () -> Unit,
     onOpenProjects: () -> Unit,
     onSelectThemeQuick: (ThemeMode) -> Unit,
     onOpenThemePicker: () -> Unit,
     onOpenAudio: () -> Unit,
     onOpenSecurity: () -> Unit,
+    onOpenManageSubscriptions: () -> Unit,
     onOpenHelp: () -> Unit
 ) {
     SkripzoNeuCard(
@@ -704,26 +769,6 @@ private fun AccountOverviewCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Optional Row 0: Pro Channel Review (controlled by Master Admin Tool Manager)
-            if (showChannelReviewRow) {
-                OverviewActionRow(
-                    icon = {
-                        com.example.ui.studio.StudioToolVectorIcon(
-                            kind = com.example.ui.studio.StudioToolIconKind.PRO_CHANNEL_REVIEW,
-                            color = SkripzoNeuTokens.EmeraldActive,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    },
-                    title = "Pro Channel Review",
-                    subtitle = if (channelReviewPaused) "Paused for maintenance" else "1:1 channel audit, plan & call",
-                    onClick = onOpenChannelReview,
-                    testTag = "account_row_pro_channel_review"
-                )
-                HorizontalDivider(
-                    color = SkripzoNeuTokens.Divider,
-                    modifier = Modifier.padding(horizontal = 18.dp)
-                )
-            }
 
             // Row 1: Saved Projects
             OverviewActionRow(
@@ -906,6 +951,27 @@ private fun AccountOverviewCard(
                 subtitle = "Logged-in devices & sign out others",
                 onClick = onOpenSecurity,
                 testTag = "account_row_security_devices"
+            )
+
+            HorizontalDivider(
+                color = SkripzoNeuTokens.Divider,
+                modifier = Modifier.padding(horizontal = 18.dp)
+            )
+
+            // Row 4b: Manage Subscriptions (Google Play AutoPay & Admin Gift)
+            OverviewActionRow(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Outlined.WorkspacePremium,
+                        contentDescription = null,
+                        tint = SkripzoNeuTokens.EmeraldActive,
+                        modifier = Modifier.size(21.dp)
+                    )
+                },
+                title = "Manage Subscriptions",
+                subtitle = "AutoPay status, cancel & restore purchases",
+                onClick = onOpenManageSubscriptions,
+                testTag = "account_row_manage_subscriptions"
             )
 
             HorizontalDivider(

@@ -27,7 +27,7 @@ import java.util.Locale
 
 data class SubscriptionInvoiceData(
     val invoiceId: String,
-    val razorpayPaymentId: String,
+    val paymentRefId: String,
     val dateMillis: Long,
     val userName: String,
     val userEmail: String,
@@ -55,7 +55,7 @@ data class SubscriptionInvoiceData(
             else record.creditsGranted.toInt()
             return SubscriptionInvoiceData(
                 invoiceId = record.subscriptionId.ifBlank { record.id }.ifBlank { "SKZ-SUB" },
-                razorpayPaymentId = record.paymentId.ifBlank { "Verified" },
+                paymentRefId = record.paymentId.ifBlank { "Verified" },
                 dateMillis = record.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
                 userName = record.userName.ifBlank { profile?.fullName.orEmpty() }.ifBlank { "SKRIPZO Creator" },
                 userEmail = record.userEmail.ifBlank { profile?.email.orEmpty() }.ifBlank { "—" },
@@ -78,7 +78,7 @@ data class SubscriptionInvoiceData(
         fun fromReceipt(receipt: PaymentCheckoutReceipt, profile: UserProfile?): SubscriptionInvoiceData {
             return SubscriptionInvoiceData(
                 invoiceId = receipt.subscriptionId.ifBlank { "SKZ-SUB" },
-                razorpayPaymentId = receipt.paymentId.ifBlank { "Verified" },
+                paymentRefId = receipt.paymentId.ifBlank { "Verified" },
                 dateMillis = System.currentTimeMillis(),
                 userName = profile?.fullName.orEmpty().ifBlank { "SKRIPZO Creator" },
                 userEmail = profile?.email.orEmpty().ifBlank { "—" },
@@ -303,7 +303,7 @@ object SubscriptionInvoiceGenerator {
         canvas.drawText("Invoice / Order ID: ${invoice.invoiceId}", 40f, y, bodyBold)
         canvas.drawText(formattedDate, 555f, y, rightBody)
         y += 18f
-        canvas.drawText("Razorpay Payment ID: ${invoice.razorpayPaymentId}", 40f, y, body)
+        canvas.drawText("Payment Reference: ${invoice.paymentRefId}", 40f, y, body)
 
         y += 24f
         canvas.drawLine(40f, y, 555f, y, line)

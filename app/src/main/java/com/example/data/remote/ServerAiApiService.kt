@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Authenticated HTTPS client for SKRIPZO auxiliary server endpoints
- * (translation, video-to-script extraction, Razorpay checkout).
+ * (translation, video-to-script extraction).
  * Primary Title/Description/Hashtags/Keywords/Poll generation runs 100% locally via CoreEngine.
  */
 class ServerAiApiService(
@@ -125,72 +125,6 @@ class ServerAiApiService(
             val script = json.optString("script", "").trim()
             if (script.isBlank()) throw IllegalStateException("No spoken words detected by extraction API.")
             script
-        }
-    }
-
-    data class CreateRazorpayOrderResponse(
-        val orderId: String,
-        val keyId: String,
-        val paymentRecordDocId: String,
-        val amountInr: Int,
-        val baseAmountInr: Int,
-        val gstAmountInr: Int,
-        val amountPaise: Long,
-        val currency: String,
-        val mode: String
-    )
-
-    suspend fun createRazorpayOrder(
-        backendBaseUrl: String,
-        firebaseIdToken: String,
-        planId: String,
-        subscriptionId: String,
-        amountInr: Int
-    ): Result<CreateRazorpayOrderResponse> = withContext(Dispatchers.IO) {
-        val body = JSONObject().apply {
-            put("planId", planId)
-            put("subscriptionId", subscriptionId)
-            put("amountInr", amountInr)
-        }
-        postJson(backendBaseUrl, "/api/payments/create-order", firebaseIdToken, body).mapCatching { json ->
-            val orderId = json.optString("orderId", "").trim()
-            if (orderId.isBlank()) {
-                throw IllegalStateException("Server did not return a valid Razorpay orderId.")
-            }
-            CreateRazorpayOrderResponse(
-                orderId = orderId,
-                keyId = json.optString("keyId", "").trim(),
-                paymentRecordDocId = json.optString("paymentRecordDocId", "").trim(),
-                amountInr = json.optInt("amountInr", amountInr),
-                baseAmountInr = json.optInt("baseAmountInr", amountInr),
-                gstAmountInr = json.optInt("gstAmountInr", 0),
-                amountPaise = json.optLong("amountPaise", amountInr.toLong() * 100L),
-                currency = json.optString("currency", "INR").ifBlank { "INR" },
-                mode = json.optString("mode", "test").ifBlank { "test" }
-            )
-        }
-    }
-
-    suspend fun verifyRazorpayPayment(
-        backendBaseUrl: String,
-        firebaseIdToken: String,
-        paymentId: String,
-        orderId: String,
-        signature: String,
-        subscriptionId: String,
-        planId: String,
-        amountInr: Int
-    ): Result<Boolean> = withContext(Dispatchers.IO) {
-        val body = JSONObject().apply {
-            put("paymentId", paymentId)
-            put("orderId", orderId)
-            put("signature", signature)
-            put("subscriptionId", subscriptionId)
-            put("planId", planId)
-            put("amountInr", amountInr)
-        }
-        postJson(backendBaseUrl, "/api/payments/verify", firebaseIdToken, body).map { json ->
-            json.optBoolean("verified", false)
         }
     }
 

@@ -7,7 +7,6 @@
 -keepattributes *Annotation*,JavascriptInterface,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,RuntimeVisibleTypeAnnotations,AnnotationDefault,InnerClasses,EnclosingMethod,Signature,Exceptions
 -keepattributes SourceFile,LineNumberTable
 -optimizations !method/inlining/*
--dontobfuscate
 -dontoptimize
 -dontwarn **
 
@@ -63,37 +62,6 @@
 -keepclassmembers class okio.** { *; }
 
 # ------------------------------------------------------------------------------
-# 3. Official Razorpay Android Standard Checkout SDK (com.razorpay:checkout:1.6.41)
-# ------------------------------------------------------------------------------
--keep class com.razorpay.** { *; }
--keepclassmembers class com.razorpay.** { *; }
--keep class com.razorpay.**.R$* { *; }
--dontwarn com.razorpay.**
-
--keepclasseswithmembers class * {
-    public void onPayment*(...);
-}
--keepclasseswithmembers class * {
-    public void onPaymentSuccess(java.lang.String);
-}
--keepclasseswithmembers class * {
-    public void onPaymentSuccess(java.lang.String, com.razorpay.PaymentData);
-}
--keepclasseswithmembers class * {
-    public void onPaymentError(int, java.lang.String);
-}
--keepclasseswithmembers class * {
-    public void onPaymentError(int, java.lang.String, com.razorpay.PaymentData);
-}
--keepclasseswithmembers class * {
-    public void onExternalWalletSelected(java.lang.String, com.razorpay.PaymentData);
-}
-
--keep class * implements com.razorpay.PaymentResultListener { *; }
--keep class * implements com.razorpay.PaymentResultWithDataListener { *; }
--keep class * implements com.razorpay.ExternalWalletListener { *; }
-
-# ------------------------------------------------------------------------------
 # 4. Firebase (Auth, Firestore, App Check, ReCAPTCHA, Protobuf, gRPC, Gson, Tink)
 #    & Firestore POJO / Reflection Models
 # ------------------------------------------------------------------------------
@@ -122,6 +90,16 @@
 -keepclassmembers class com.google.android.gms.** { *; }
 -keep class com.google.android.play.** { *; }
 -keepclassmembers class com.google.android.play.** { *; }
+-keep class com.android.billingclient.** { *; }
+-keepclassmembers class com.android.billingclient.** { *; }
+-dontwarn com.android.billingclient.**
+-keep class com.example.core.UniversalMediaExtractor { *; }
+-keep class com.example.core.UniversalMediaExtractor$* { *; }
+-keep class com.example.core.TranscriptApiFailoverManager { *; }
+-keep class com.example.core.TranscriptApiFailoverManager$* { *; }
+-keep class com.example.core.PrivacyShieldInterceptor { *; }
+-keep class com.example.core.BillingVerificationManager { *; }
+-keep class com.example.core.BillingVerificationManager$* { *; }
 
 # ------------------------------------------------------------------------------
 # 5. Jetpack Credential Manager, Google Identity Services & DataStore Protobuf
@@ -152,14 +130,24 @@
 -keepclassmembers class coil.** { *; }
 
 # ------------------------------------------------------------------------------
-# 7. Upload Reminder Receiver, Security Guard & Pro Channel Review Models
+# 7. Upload Reminder Receiver & Security Guard
 # ------------------------------------------------------------------------------
 -keep class com.example.core.UploadReminderReceiver { *; }
 -keep class com.example.core.AppIntegrityGuard { *; }
 -keep class com.example.core.PlayIntegrityVerifier { *; }
 -keep class com.example.core.AdGateManager { *; }
 -keep class com.example.core.ToolConfigManager { *; }
--keep class com.example.data.model.ChannelReview* { *; }
--keep class com.example.data.model.RefundRequest { *; }
--keep class com.example.data.model.SocialProfileLink { *; }
+-keep class com.example.core.ToolConfigManager$* { *; }
+-keep class com.example.core.PlansHelpGuideManager { *; }
+-keep class com.example.core.PlansHelpGuideManager$* { *; }
+-keep class com.example.core.PlansHelpGuideConfig { *; }
+-keep class com.example.core.FastAudioCompressor { *; }
+-keep class com.example.core.FastAudioCompressor$* { *; }
 
+# Strip verbose debug/info logging calls from release builds to prevent token/email/flow leakage
+-assumenosideeffects class android.util.Log {
+    public static boolean isLoggable(java.lang.String, int);
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

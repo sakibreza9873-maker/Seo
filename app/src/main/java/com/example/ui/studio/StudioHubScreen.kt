@@ -80,8 +80,9 @@ import com.example.viewmodel.MinesafMainViewModel
 import kotlinx.coroutines.delay
 
 private const val STUDIO_TAB_ALL = "all"
+private const val STUDIO_TAB_NOTES = "notes"
+private const val STUDIO_TAB_TELEPROMPTER = "teleprompter"
 private const val STUDIO_TAB_WORKSPACE = "workspace"
-private const val STUDIO_TAB_AI = "ai"
 private const val STUDIO_TAB_UTILITIES = "utilities"
 private const val STUDIO_TAB_TEMPLATES = "templates"
 
@@ -96,12 +97,12 @@ fun StudioHubScreen(
     onOpenUtilityTool: (StudioUtilityToolId) -> Unit,
     onOpenUploadReminder: () -> Unit = {},
     onOpenFeedPreview: () -> Unit = {},
-    onOpenProChannelReview: () -> Unit = {},
     onOpenStoryViewer: () -> Unit = {}
 ) {
     SkripzoLightSystemBarsEffect()
 
     val focusManager = LocalFocusManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val reducedMotion = rememberSkripzoReducedMotion()
 
     val stories by SkripzoStoriesManager.stories.collectAsStateWithLifecycle()
@@ -109,17 +110,34 @@ fun StudioHubScreen(
     val unreadNotifs by viewModel.unreadNotificationCount.collectAsStateWithLifecycle()
     val isAdFree by viewModel.isAdFreeUser.collectAsStateWithLifecycle()
     val profile by viewModel.userProfile.collectAsStateWithLifecycle()
-    val activePlanBadgeLabel = remember(profile?.planId, profile?.planName, isAdFree) {
-        val raw = profile?.planName?.trim().orEmpty()
-        when {
-            !isAdFree -> "Pro"
-            raw.isBlank() || raw.equals("Free Plan", ignoreCase = true) -> "Ad-Free"
-            else -> raw
-                .replace(Regex("""^\d+-(?:Day|Month|Year)\s+""", RegexOption.IGNORE_CASE), "")
-                .replace(Regex("""\bAd-Free\s+""", RegexOption.IGNORE_CASE), "")
-                .trim()
-                .ifBlank { raw }
-                .take(16)
+    val plansConfig by viewModel.plansConfig.collectAsStateWithLifecycle()
+    val activePlanBadgeLabel = remember(
+        profile?.activePlanName,
+        profile?.planName,
+        profile?.isTrialActive,
+        profile?.activeGateway,
+        profile?.billingSource,
+        profile?.expiresAtMillis,
+        isAdFree
+    ) {
+        if (!isAdFree) {
+            "Get Pro"
+        } else {
+            val currentProfile = profile
+            val activeName = currentProfile?.activePlanName?.trim().orEmpty()
+                .ifBlank { currentProfile?.planName?.trim().orEmpty() }
+            when {
+                currentProfile?.isAdminGift == true -> {
+                    val daysLeft = currentProfile.activePlanDaysRemaining()
+                    if (daysLeft > 0) "Gifted • ${daysLeft}d" else "Gifted Plan"
+                }
+                activeName.isBlank() ||
+                    activeName.equals("Free Plan", ignoreCase = true) ||
+                    activeName.equals("Free", ignoreCase = true) -> {
+                    if (currentProfile?.isTrialActive == true) "Pro Trial" else "Ad-Free"
+                }
+                else -> activeName
+            }
         }
     }
     val scriptNotes by viewModel.scriptNotes.collectAsStateWithLifecycle()
@@ -214,14 +232,22 @@ fun StudioHubScreen(
         buildReferredUsersFromRewards(referralRewards)
     }
 
+    val recentToolIds by com.example.core.RecentToolsStore.recentToolIds.collectAsStateWithLifecycle()
+    LaunchedEffect(context) {
+        com.example.core.RecentToolsStore.load(context)
+    }
+    val recentTools = remember(recentToolIds, searchableTools) {
+        recentToolIds.mapNotNull { id -> searchableTools.firstOrNull { it.id == id } }.take(6)
+    }
+
     val openTool: (StudioToolSpec) -> Unit = { spec ->
         focusManager.clearFocus()
+        com.example.core.RecentToolsStore.record(context, spec.id)
         when (val target = spec.target) {
             StudioToolTarget.ScriptNotes -> onOpenScriptNotes()
             StudioToolTarget.Teleprompter -> onOpenTeleprompter()
             StudioToolTarget.UploadReminder -> onOpenUploadReminder()
             StudioToolTarget.FeedPreview -> onOpenFeedPreview()
-            StudioToolTarget.ProChannelReview -> onOpenProChannelReview()
             is StudioToolTarget.AiModule -> onLaunchCreateWithModule(target.engineId)
             is StudioToolTarget.UtilitySheet -> onOpenUtilityTool(target.toolId)
         }
@@ -230,8 +256,8 @@ fun StudioHubScreen(
     val studioSegments = remember {
         listOf(
             NeuSegmentItem(STUDIO_TAB_ALL, "All Tools", "studio_tab_all"),
-            NeuSegmentItem(STUDIO_TAB_WORKSPACE, "Workspace", "studio_tab_workspace"),
-            NeuSegmentItem(STUDIO_TAB_AI, "AI Tools", "studio_tab_ai"),
+            NeuSegmentItem(STUDIO_TAB_NOTES, "Notes", "studio_tab_notes"),
+            NeuSegmentItem(STUDIO_TAB_TELEPROMPTER, "Teleprompter", "studio_tab_teleprompter"),
             NeuSegmentItem(STUDIO_TAB_UTILITIES, "Utilities", "studio_tab_utilities"),
             NeuSegmentItem(STUDIO_TAB_TEMPLATES, "Templates", "studio_tab_templates")
         ).distinctBy { it.key }
@@ -315,17 +341,30 @@ fun StudioHubScreen(
                             contentDescription = "SKRIPZO Story Icon"
                         )
                     }
-                    Text(
-                        text = "SKRIPZO",
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.4).sp
-                        ),
-                        color = SkripzoNeuTokens.InkPrimary,
-                        maxLines = 1,
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    )
+                    val festivalActive = com.example.ui.components.LocalGlobalFestivalThemeState.current.isFestivalActive
+                    Box(
+                        modifier = Modifier.then(
+                            if (festivalActive) {
+                                Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 13.dp, vertical = 4.dp)
+                            } else Modifier
+                        )
+                    ) {
+                        Text(
+                            text = "SKRIPZO",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.4).sp
+                            ),
+                            color = SkripzoNeuTokens.InkPrimary,
+                            maxLines = 1,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
                 }
 
                 Row(
@@ -349,10 +388,12 @@ fun StudioHubScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            StudioStarVector(
-                                color = SkripzoNeuTokens.EmeraldActive,
-                                modifier = Modifier.size(14.dp)
-                            )
+                            if (isAdFree) {
+                                StudioStarVector(
+                                    color = SkripzoNeuTokens.EmeraldActive,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
                             Text(
                                 text = activePlanBadgeLabel,
                                 style = MaterialTheme.typography.labelLarge.copy(
@@ -488,7 +529,7 @@ fun StudioHubScreen(
                     )
                 }
             } else {
-                // 3. Horizontal Mint Breeze Filter Pills (All Tools | Workspace | AI Tools | Utilities | Templates)
+                // 3. Horizontal Mint Breeze Filter Pills (Workspace | AI Tools | Utilities | Templates)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -507,7 +548,19 @@ fun StudioHubScreen(
                                 color = if (selected) scheme.primary else SkripzoNeuTokens.Divider
                             ),
                             modifier = Modifier
-                                .clickable(role = Role.Tab) { activeTab = item.key }
+                                .clickable(role = Role.Tab) {
+                                    when (item.key) {
+                                        STUDIO_TAB_NOTES -> {
+                                            com.example.core.RecentToolsStore.record(context, "script_notes")
+                                            onOpenScriptNotes()
+                                        }
+                                        STUDIO_TAB_TELEPROMPTER -> {
+                                            com.example.core.RecentToolsStore.record(context, "teleprompter")
+                                            onOpenTeleprompter()
+                                        }
+                                        else -> activeTab = item.key
+                                    }
+                                }
                                 .testTag(item.testTag)
                         ) {
                             Box(
@@ -546,10 +599,125 @@ fun StudioHubScreen(
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .navigationBarsPadding()
-                            .padding(bottom = com.example.ui.components.SKRIPZO_FLOATING_NAV_SCROLL_CLEARANCE),
+                            .padding(bottom = 115.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         when (tab) {
+                            STUDIO_TAB_ALL -> {
+                                if (recentTools.isNotEmpty()) {
+                                    StudioSectionHeaderRow(
+                                        title = "Recent Tools",
+                                        meta = "${recentTools.size} Used"
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        recentTools.forEach { tool ->
+                                            Surface(
+                                                shape = RoundedCornerShape(16.dp),
+                                                color = MaterialTheme.colorScheme.surface,
+                                                border = BorderStroke(1.dp, SkripzoNeuTokens.Divider),
+                                                modifier = Modifier
+                                                    .width(136.dp)
+                                                    .clickable(role = Role.Button) { openTool(tool) }
+                                                    .testTag("recent_tool_${tool.id}")
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(34.dp)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(SkripzoNeuTokens.MintAccentSoft),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        StudioToolVectorIcon(
+                                                            kind = tool.iconKind,
+                                                            color = SkripzoNeuTokens.EmeraldActive,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = tool.title,
+                                                        style = MaterialTheme.typography.labelLarge.copy(
+                                                            fontSize = 12.5.sp,
+                                                            fontWeight = FontWeight.Bold
+                                                        ),
+                                                        color = SkripzoNeuTokens.InkPrimary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = tool.tag,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                                        color = SkripzoNeuTokens.InkMuted,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Single primary All Tools section containing AI engines right at the start + Workspace/Utilities/Templates
+                                val allPrimaryToolsCount = aiTools.size + workspaceTools.size + utilityTools.size + templateTools.size
+                                if (aiTools.isNotEmpty() || workspaceTools.isNotEmpty()) {
+                                    StudioSectionHeaderRow(
+                                        title = "All Tools",
+                                        meta = "$allPrimaryToolsCount Tools"
+                                    )
+                                }
+                                if (aiTools.isNotEmpty()) {
+                                    StudioAiGroupCard(
+                                        tools = aiTools,
+                                        isToolLocked = isToolLocked,
+                                        onSelectTool = openTool
+                                    )
+                                }
+                                StudioWorkspaceTabContent(
+                                    tools = workspaceTools,
+                                    notes = scriptNotes,
+                                    projects = localProjects,
+                                    isToolLocked = isToolLocked,
+                                    reducedMotion = reducedMotion,
+                                    onSelectTool = openTool,
+                                    onOpenNotes = onOpenScriptNotes,
+                                    onOpenProject = { project ->
+                                        viewModel.openProjectInStudio(project)
+                                        onLaunchCreateWithModule(null)
+                                    }
+                                )
+                                if (utilityTools.isNotEmpty()) {
+                                    StudioSectionHeaderRow(
+                                        title = "Utilities",
+                                        meta = "${utilityTools.size} Tools"
+                                    )
+                                    StudioUtilitiesGrid(
+                                        tools = utilityTools,
+                                        isToolLocked = isToolLocked,
+                                        reducedMotion = reducedMotion,
+                                        onSelectTool = openTool
+                                    )
+                                }
+                                if (templateTools.isNotEmpty()) {
+                                    StudioSectionHeaderRow(
+                                        title = "Templates",
+                                        meta = "${templateTools.size} Packs"
+                                    )
+                                    StudioUtilitiesGrid(
+                                        tools = templateTools,
+                                        isToolLocked = isToolLocked,
+                                        reducedMotion = reducedMotion,
+                                        onSelectTool = openTool
+                                    )
+                                }
+                            }
+
                             STUDIO_TAB_WORKSPACE -> {
                                 StudioWorkspaceTabContent(
                                     tools = workspaceTools,
@@ -564,14 +732,6 @@ fun StudioHubScreen(
                                         onLaunchCreateWithModule(null)
                                     }
                                 )
-                            }
-
-                            STUDIO_TAB_AI -> {
-                                StudioSectionHeaderRow(
-                                    title = "AI Tools",
-                                    meta = "${aiTools.size} Engines"
-                                )
-                                StudioAiGroupCard(tools = aiTools, isToolLocked = isToolLocked, onSelectTool = openTool)
                             }
 
                             STUDIO_TAB_UTILITIES -> {
@@ -601,68 +761,19 @@ fun StudioHubScreen(
                             }
 
                             else -> {
-                                // All Tools: Workspace (2-column grid) + AI Tools + All Utilities & Templates
-                                if (workspaceTools.isNotEmpty()) {
-                                    StudioSectionHeaderRow(title = "Workspace")
-                                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        workspaceTools.chunked(2).forEach { pair ->
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                            ) {
-                                                pair.forEach { tool ->
-                                                    StudioWorkspaceCard(
-                                                        tool = tool,
-                                                        isLocked = isToolLocked(tool.id),
-                                                        reducedMotion = reducedMotion,
-                                                        onClick = { openTool(tool) },
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                }
-                                                if (pair.size == 1) {
-                                                    Spacer(Modifier.weight(1f))
-                                                }
-                                            }
-                                        }
+                                StudioWorkspaceTabContent(
+                                    tools = workspaceTools,
+                                    notes = scriptNotes,
+                                    projects = localProjects,
+                                    isToolLocked = isToolLocked,
+                                    reducedMotion = reducedMotion,
+                                    onSelectTool = openTool,
+                                    onOpenNotes = onOpenScriptNotes,
+                                    onOpenProject = { project ->
+                                        viewModel.openProjectInStudio(project)
+                                        onLaunchCreateWithModule(null)
                                     }
-                                }
-
-                                if (aiTools.isNotEmpty()) {
-                                    Spacer(Modifier.height(2.dp))
-                                    StudioSectionHeaderRow(
-                                        title = "AI Tools",
-                                        meta = "${aiTools.size} Engines"
-                                    )
-                                    StudioAiGroupCard(tools = aiTools, isToolLocked = isToolLocked, onSelectTool = openTool)
-                                }
-
-                                if (utilityTools.isNotEmpty()) {
-                                    Spacer(Modifier.height(2.dp))
-                                    StudioSectionHeaderRow(
-                                        title = "Utilities",
-                                        meta = "${utilityTools.size} Tools"
-                                    )
-                                    StudioUtilitiesGrid(
-                                        tools = utilityTools,
-                                        isToolLocked = isToolLocked,
-                                        reducedMotion = reducedMotion,
-                                        onSelectTool = openTool
-                                    )
-                                }
-
-                                if (templateTools.isNotEmpty()) {
-                                    Spacer(Modifier.height(2.dp))
-                                    StudioSectionHeaderRow(
-                                        title = "Templates",
-                                        meta = "${templateTools.size} Packs"
-                                    )
-                                    StudioUtilitiesGrid(
-                                        tools = templateTools,
-                                        isToolLocked = isToolLocked,
-                                        reducedMotion = reducedMotion,
-                                        onSelectTool = openTool
-                                    )
-                                }
+                                )
                             }
                         }
                     }
@@ -677,6 +788,15 @@ private fun StudioSectionHeaderRow(
     title: String,
     meta: String? = null
 ) {
+    val festivalActive = com.example.ui.components.LocalGlobalFestivalThemeState.current.isFestivalActive
+    val pillMod = if (festivalActive) {
+        Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 11.dp, vertical = 4.dp)
+    } else Modifier
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -684,24 +804,28 @@ private fun StudioSectionHeaderRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.2).sp
-            ),
-            color = SkripzoNeuTokens.InkPrimary
-        )
-        if (!meta.isNullOrBlank()) {
+        Box(modifier = pillMod) {
             Text(
-                text = meta,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium
+                text = title,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.2).sp
                 ),
-                color = SkripzoNeuTokens.InkMuted
+                color = SkripzoNeuTokens.InkPrimary
             )
+        }
+        if (!meta.isNullOrBlank()) {
+            Box(modifier = pillMod) {
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = SkripzoNeuTokens.InkMuted
+                )
+            }
         }
     }
 }

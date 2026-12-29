@@ -3,8 +3,10 @@ package com.example.data.model
 import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 enum class ThemeMode(
@@ -127,25 +129,55 @@ data class UserProfile(
     val boundDeviceName: String = "",
     val primaryPhone: String = "",
     val backupPhone: String = "",
+    val phoneNumber: String = "",
+    val customPhotoUrl: String = "",
     val isBlockedFromOrders: Boolean = false,
     val blockReason: String = "",
     val isSubscribed: Boolean = false,
+    val isTrialActive: Boolean = false,
+    val hasUsedTrial: Boolean = false,
     val subscriptionStatus: String = "free",
+    val activePlanId: String = "",
+    val activePlanName: String = "",
+    val planValidityDays: Int = 0,
+    val activeGateway: String = "",
+    val startedAtMillis: Long = 0L,
+    val expiresAtMillis: Long = 0L,
+    val autoRenewEnabled: Boolean = false,
+    val cancelAtCycleEnd: Boolean = false,
     val subscriptionExpiresAt: Timestamp? = null,
+    val billingSource: String = "", // "google_play" | "ADMIN_GIFT"
+    val isAutoPay: Boolean = false,
+    val activeGooglePlayProductId: String = "",
+    val purchaseToken: String = "",
+    val giftNote: String = "",
+    val giftedBy: String = "",
+    val giftedAtMillis: Long = 0L,
     val aiCreditsRemaining: Long = 0L,
     val uploadStreakCount: Long = 0L,
     val lastUploadDoneDate: String = "",
     val blocked: Boolean = false,
+    val hasCompletedOnboarding: Boolean = false,
+    val hasSeenAppGuide: Boolean = false,
+    val hasDismissedReferralPrompt: Boolean = false,
+    val fcmToken: String = "",
+    val fcmTokens: List<String> = emptyList(),
     val syncEnabled: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    @Exclude
+    fun isAccountBlocked(): Boolean = blocked
+
+    @get:Exclude
     val totalCredits: Int
         get() = (dailyFreeCredits + paidCredits).toInt().coerceAtLeast(0)
 
+    @get:Exclude
     val fullName: String
         get() = listOf(firstName, lastName).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Creator" }
 
+    @get:Exclude
     val isAdsEnabled: Boolean
         get() = !hasActivePaidPlan()
 
@@ -153,9 +185,24 @@ data class UserProfile(
         return adsConfig.adsEnabled && !hasActivePaidPlan(nowMillis)
     }
 
+    @get:Exclude
+    val isAdminGift: Boolean
+        get() = activeGateway.equals("ADMIN_GIFT", ignoreCase = true) ||
+            billingSource.equals("ADMIN_GIFT", ignoreCase = true)
+
     fun hasActivePaidPlan(nowMillis: Long = System.currentTimeMillis()): Boolean {
-        if (planId == "free" || planId.isBlank()) return false
-        val expiresMs = planExpiresAt?.toDate()?.time ?: return false
+        val status = subscriptionStatus.trim().lowercase()
+        if (status in setOf("expired", "revoked", "on_hold", "paused", "halted")) return false
+        val expiresMs = when {
+            expiresAtMillis > 0L -> expiresAtMillis
+            planExpiresAt != null -> planExpiresAt.toDate().time
+            subscriptionExpiresAt != null -> subscriptionExpiresAt.toDate().time
+            else -> 0L
+        }
+        val activeFlag = isSubscribed || isTrialActive || isAdminGift ||
+            status in setOf("active", "trialing", "autopay_active") ||
+            (planId != "free" && planId.isNotBlank())
+        if (!activeFlag) return false
         return expiresMs > nowMillis
     }
 
@@ -174,10 +221,15 @@ data class UserProfile(
     }
 
     fun activePlanDaysRemaining(nowMillis: Long = System.currentTimeMillis()): Int {
-        val expiresMs = planExpiresAt?.toDate()?.time ?: return 0
+        val expiresMs = when {
+            expiresAtMillis > 0L -> expiresAtMillis
+            planExpiresAt != null -> planExpiresAt.toDate().time
+            subscriptionExpiresAt != null -> subscriptionExpiresAt.toDate().time
+            else -> return 0
+        }
         val diff = expiresMs - nowMillis
         if (diff <= 0L) return 0
-        return ((diff + 86_399_999L) / 86_400_000L).toInt().coerceAtLeast(1)
+        return ceil(diff.coerceAtLeast(0L) / 86_400_000.0).toInt().coerceAtLeast(1)
     }
 
     companion object {
@@ -188,11 +240,14 @@ data class UserProfile(
     }
 }
 
+@Keep
+@IgnoreExtraProperties
 data class SubscriptionPlanConfig(
-    val id: String,
-    val name: String,
-    val durationDays: Int,
-    val priceInr: Int,
+    val id: String = "",
+    val name: String = "",
+    val durationDays: Int = 30,
+    val priceInr: Int = 0,
+    val recurringPriceInr: Int = priceInr,
     val gstPercent: Int = 18,
     val dailyCredits: Int = 40,
     val aiCredits: Int = 0,
@@ -201,11 +256,56 @@ data class SubscriptionPlanConfig(
     val features: List<String> = emptyList(),
     val tagline: String = "",
     val badge: String = "",
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val googlePlayProductId: String = "",
+    val autoPayBasePlanId: String = "",
+    val googlePlayTrialOfferId: String = "",
+    val promoOfferId: String = "",
+    val maxCycles: Int = 120,
+    val trialEnabled: Boolean = false,
+    val trialFeeInr: Int = 0,
+    val trialDays: Int = 0,
+    val endTrialImmediatelyOnCancel: Boolean = true,
+    val googlePlayDisplayPriceInr: Int = 0,
+    val taxMode: String = "", // "" (inherit global) | "inclusive" | "add_gst"
+    val googlePlayEnabled: Boolean = true,
+    val targetAudience: String = "all", // "all" | "selected"
+    val allowedUsers: List<String> = emptyList()
 ) {
+    @get:Exclude
+    val isAutoPayAllowed: Boolean
+        get() = autoPayBasePlanId.isNotBlank() || googlePlayProductId.isNotBlank()
+
+    @get:Exclude
+    val effectiveRecurringPriceInr: Int
+        get() = if (recurringPriceInr > 0) recurringPriceInr else priceInr
+
+    @get:Exclude
+    val hasValidIntroTrial: Boolean
+        get() = trialEnabled && trialFeeInr >= 0 && trialDays > 0
+
+    @get:Exclude
+    val trialPriceInr: Int
+        get() = trialFeeInr.coerceAtLeast(0)
+
+    @get:Exclude
+    val validityDays: Int
+        get() = if (durationDays > 0) durationDays else 30
+
+    @get:Exclude
+    val monthlyCredits: Int
+        get() = effectiveAiCredits
+
+    fun isTaxInclusive(globalTaxMode: String): Boolean {
+        val effective = taxMode.trim().lowercase().ifBlank { globalTaxMode.trim().lowercase() }
+        return effective == "inclusive" || effective == "gst_inclusive"
+    }
+
+    @get:Exclude
     val effectiveAiCredits: Int
         get() = if (aiCredits > 0) aiCredits else (dailyCredits * durationDays).coerceAtLeast(dailyCredits)
 
+    @get:Exclude
     val effectiveFeatures: List<String>
         get() = features.filter { it.isNotBlank() }.ifEmpty {
             listOf(
@@ -215,16 +315,20 @@ data class SubscriptionPlanConfig(
                 "$processingTier processing queue speed"
             )
         }
+
+    @get:Exclude
     val gstAmountInr: Int
-        get() = ((priceInr * gstPercent) / 100.0).roundToInt()
+        get() = ((effectiveRecurringPriceInr * gstPercent) / 100.0).roundToInt()
 
+    @get:Exclude
     val totalPayableInr: Int
-        get() = priceInr + gstAmountInr
+        get() = effectiveRecurringPriceInr + gstAmountInr
 
-    fun gstAmountInr(gstOverride: Int): Int = ((priceInr * gstOverride.coerceIn(0, 50)) / 100.0).roundToInt()
+    fun gstAmountInr(gstOverride: Int): Int = ((effectiveRecurringPriceInr * gstOverride.coerceIn(0, 50)) / 100.0).roundToInt()
 
-    fun totalWithGstInr(gstOverride: Int): Int = priceInr + gstAmountInr(gstOverride)
+    fun totalWithGstInr(gstOverride: Int): Int = effectiveRecurringPriceInr + gstAmountInr(gstOverride)
 
+    @get:Exclude
     val durationLabel: String
         get() = when {
             durationDays >= 360 -> "1 Year / $durationDays Days"
@@ -234,54 +338,27 @@ data class SubscriptionPlanConfig(
         }
 }
 
+@Keep
+@IgnoreExtraProperties
 data class PlansConfig(
-    val razorpayEnabled: Boolean = true,
-    val razorpayKeyId: String = "",
-    val razorpayMode: String = "test", // "test" or "live"
-    val razorpayCheckoutMode: String = "sdk", // Enforced 100% In-App SDK
-    val razorpayCheckoutUrl: String = "",
+    val environmentMode: String = "live", // "test" or "live"
     val gstEnabled: Boolean = false,
     val gstPercent: Int = 0,
+    val taxMode: String = "add_gst", // "inclusive" | "add_gst"
     val gstOffLabel: String = "GST FREE — Special Gift From SKRIPZO!",
-    val plans: List<SubscriptionPlanConfig> = defaultSubscriptionPlans(0)
+    val plans: List<SubscriptionPlanConfig> = emptyList()
 ) {
+    @get:Exclude
     val effectiveGstPercent: Int
         get() = if (gstEnabled) gstPercent.coerceIn(0, 30) else 0
 
+    @get:Exclude
     val effectiveGstOffLabel: String
         get() = gstOffLabel.trim().ifBlank { "GST FREE — Special Gift From SKRIPZO!" }
 
-    val sanitizedRazorpayKeyId: String
-        get() = razorpayKeyId.replace(Regex("\\s+"), "").trim()
-
+    @get:Exclude
     val effectiveMode: String
-        get() {
-            val clean = sanitizedRazorpayKeyId
-            return when {
-                clean.startsWith("rzp_live_") -> "live"
-                clean.startsWith("rzp_test_") -> "test"
-                razorpayMode.equals("live", ignoreCase = true) -> "live"
-                else -> "test"
-            }
-        }
-
-    val hasValidRazorpayKey: Boolean
-        get() {
-            val clean = sanitizedRazorpayKeyId
-            return Regex("^rzp_(test|live)_[A-Za-z0-9]{10,}$").matches(clean) &&
-                clean != "rzp_test_MinesafAI123456"
-        }
-
-    val maskedRazorpayKeyId: String
-        get() {
-            val clean = sanitizedRazorpayKeyId
-            if (clean.length <= 12) return clean
-            return "${clean.take(10)}••••${clean.takeLast(4)}"
-        }
-
-    // In-app Razorpay SDK Checkout only — never redirect users to external checkout websites
-    val useRedirectCheckout: Boolean
-        get() = false
+        get() = if (environmentMode.equals("test", ignoreCase = true)) "test" else "live"
 }
 
 data class PaymentCheckoutReceipt(
@@ -337,11 +414,12 @@ data class PaymentRecord(
     val status: String = "initiated", // initiated, pending, successful, failed
     val queued: Boolean = false,
     val signature: String = "",
-    val verificationMethod: String = "razorpay_sdk",
+    val verificationMethod: String = "play_billing",
     val adminNote: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    @get:Exclude
     val isCancelledAttempt: Boolean
         get() = status.equals("failed", ignoreCase = true) &&
             adminNote.contains("cancel", ignoreCase = true)
@@ -370,20 +448,28 @@ data class StudioControlsConfig(
     val referralSectionEnabled: Boolean = true,
     val toolsSectionEnabled: Boolean = true,
     val maintenanceMode: Boolean = false,
-    val maintenanceMessage: String = "SKRIPZO Studio is undergoing quick maintenance. We will be right back shortly.",
+    val maintenanceMessage: String = "SKRIPZO is undergoing quick maintenance. We will be right back shortly.",
     val announcementBanner: String = "",
-    val announcementUrl: String = ""
+    val announcementUrl: String = "",
+    @get:Exclude
+    val isFromCache: Boolean = false
 ) {
+    @get:Exclude
     val safeMinHashtags: Int get() = minHashtags.coerceIn(1, 50)
+    @get:Exclude
     val safeMaxHashtags: Int get() = maxHashtags.coerceIn(safeMinHashtags, 50)
+    @get:Exclude
     val safeDefaultHashtags: Int get() = defaultHashtags.coerceIn(safeMinHashtags, safeMaxHashtags)
 
     // Core Engine 1.0 enforces 3–5 clean topic hashtags to prevent tag stuffing;
     // keep slider range, active counter badge, and generation cap strictly synchronized.
+    @get:Exclude
     val safeCoreMinHashtags: Int
         get() = safeMinHashtags.coerceIn(CoreEngineConstants.HASHTAGS_MIN_COUNT, CoreEngineConstants.HASHTAGS_MAX_COUNT)
+    @get:Exclude
     val safeCoreMaxHashtags: Int
         get() = safeMaxHashtags.coerceIn(safeCoreMinHashtags, CoreEngineConstants.HASHTAGS_MAX_COUNT)
+    @get:Exclude
     val safeCoreDefaultHashtags: Int
         get() = safeDefaultHashtags.coerceIn(safeCoreMinHashtags, safeCoreMaxHashtags)
 }
@@ -417,92 +503,9 @@ data class AdsConfig(
     }
 }
 
-fun defaultSubscriptionPlans(gstPercent: Int = 0): List<SubscriptionPlanConfig> = listOf(
-    SubscriptionPlanConfig(
-        id = "plan_15d",
-        name = "15-Day Ad-Free Starter",
-        durationDays = 15,
-        priceInr = 49,
-        gstPercent = gstPercent,
-        dailyCredits = 20,
-        aiCredits = 150,
-        dailyToolLimit = 0,
-        processingTier = "Standard",
-        features = listOf(
-            "100% Ad-Free Studio & expanded workspace",
-            "150 AI credits valid for 15 days",
-            "Unlimited daily offline creator tools",
-            "Standard AI processing speed"
-        ),
-        tagline = "Zero ads • Full creator tools • 15 days",
-        badge = "Starter",
-        enabled = true
-    ),
-    SubscriptionPlanConfig(
-        id = "plan_1m",
-        name = "1-Month Ad-Free Creator",
-        durationDays = 30,
-        priceInr = 149,
-        gstPercent = gstPercent,
-        dailyCredits = 40,
-        aiCredits = 400,
-        dailyToolLimit = 0,
-        processingTier = "Priority",
-        features = listOf(
-            "100% Ad-Free Studio & full-screen workspace",
-            "400 AI credits for scripts, hooks & SEO",
-            "Unlimited daily creator tool usage",
-            "Priority AI processing queue"
-        ),
-        tagline = "Zero ads • Full creator tools • 30 days",
-        badge = "MOST POPULAR",
-        enabled = true
-    ),
-    SubscriptionPlanConfig(
-        id = "plan_3m",
-        name = "3-Month Ad-Free Pro",
-        durationDays = 90,
-        priceInr = 299,
-        gstPercent = gstPercent,
-        dailyCredits = 80,
-        aiCredits = 1500,
-        dailyToolLimit = 0,
-        processingTier = "Priority",
-        features = listOf(
-            "100% Ad-Free Studio & full-screen workspace",
-            "1,500 AI credits across 90 days",
-            "Unlimited daily creator tool usage",
-            "Priority AI processing & instant export"
-        ),
-        tagline = "Zero ads • Best value quarterly pack • 90 days",
-        badge = "BEST VALUE",
-        enabled = true
-    ),
-    SubscriptionPlanConfig(
-        id = "plan_1y",
-        name = "1-Year Ad-Free Studio",
-        durationDays = 365,
-        priceInr = 899,
-        gstPercent = gstPercent,
-        dailyCredits = 200,
-        aiCredits = 8000,
-        dailyToolLimit = 0,
-        processingTier = "VIP",
-        features = listOf(
-            "100% Ad-Free Studio for a full year",
-            "8,000 AI credits across 365 days",
-            "Unlimited daily creator tool usage",
-            "VIP fastest AI processing queue"
-        ),
-        tagline = "Zero ads • Full year creator studio • 365 days",
-        badge = "YEARLY VIP",
-        enabled = true
-    )
-)
-
 data class ReferralConfig(
     val globalEnabled: Boolean = true,
-    val codePrefix: String = "fsqnov",
+    val codePrefix: String = "SKR",
     val downloadPageUrl: String = "https://minesaf.in/download",
     val commissionPercent: Int = 10,
     val firstSubRewardInr: Int = 30,
@@ -519,9 +522,11 @@ data class ReferralConfig(
     val withdrawEndDay: Int = 29,
     val withdrawAllowedDaysCsv: String = ""
 ) {
+    @get:Exclude
     val effectiveCommissionPercent: Int
         get() = commissionPercent.coerceIn(1, 90)
 
+    @get:Exclude
     val effectiveFirstSubRewardInr: Int
         get() = firstSubRewardInr.coerceAtLeast(1)
 
@@ -534,18 +539,13 @@ data class ReferralConfig(
         return ((base * effectiveCommissionPercent) / 100.0).roundToInt().coerceAtLeast(1)
     }
 
-    fun bonusForPlan(planId: String, planDurationDays: Int = 30, paidAmountInr: Int = 0): Int {
-        if (paidAmountInr > 0) {
-            return calculateCommissionInr(paidAmountInr, paidAmountInr)
-        }
-        val estimatedPriceInr = when {
-            planId == "plan_1y" || planDurationDays >= 300 -> 899
-            planId == "plan_3m" || planDurationDays in 60..299 -> 299
-            planId == "plan_1m" || planDurationDays in 25..59 -> 149
-            planId == "plan_15d" || planDurationDays in 1..24 -> 49
-            else -> 299
-        }
-        return calculateCommissionInr(estimatedPriceInr, estimatedPriceInr)
+    fun bonusForPlan(
+        @Suppress("UNUSED_PARAMETER") planId: String,
+        @Suppress("UNUSED_PARAMETER") planDurationDays: Int = 30,
+        paidAmountInr: Int = 0
+    ): Int {
+        if (paidAmountInr <= 0) return 0
+        return calculateCommissionInr(paidAmountInr, paidAmountInr)
     }
 
     fun allowedWithdrawalDaysSet(): Set<Int> {
@@ -649,6 +649,7 @@ data class ReferralReward(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    @Exclude
     fun isUnlockedNow(nowMillis: Long = System.currentTimeMillis()): Boolean {
         if (status == "cancelled" || status == "in_progress") return false
         return status == "unlocked" || (status == "pending_hold" && unlocksAtMillis > 0L && nowMillis >= unlocksAtMillis)
@@ -733,7 +734,7 @@ data class PendingSubscriptionReport(
     val whatsappNumber: String = "",
     val paymentStatus: String = "pending", // pending, failed
     val subscriptionId: String = "",
-    val planId: String = "plan_1m",
+    val planId: String = "",
     val planName: String = "",
     val amountPaidInr: Long = 0L,
     val paymentReference: String = "",
@@ -878,12 +879,15 @@ data class ApiProvidersConfig(
     val pasteLinkEnabled: Boolean = true,
     val pasteLinkLockMessage: String = ""
 ) {
+    @get:Exclude
     val hasValidHttpsBackend: Boolean
         get() = backendBaseUrl.trim().startsWith("https://")
 
+    @get:Exclude
     val hasCustomExtractionEndpoint: Boolean
         get() = extractionEndpoint.trim().startsWith("https://")
 
+    @get:Exclude
     val effectivePasteLinkLockMessage: String
         get() = pasteLinkLockMessage.trim().ifBlank {
             "Use VoxIQ media upload (up to 1 GB), Mic, or Write Script below to continue."
@@ -937,6 +941,7 @@ data class SupportConfig(
     val supportEmail: String = "support@minesaf.in",
     val supportLabel: String = "Contact Support"
 ) {
+    @get:Exclude
     val effectiveHelpUrl: String
         get() = helpUrl.trim().ifBlank { supportUrl.trim().ifBlank { "https://minesaf.in/help" } }
 }
@@ -1141,6 +1146,8 @@ fun normalizeAiEngines(raw: List<AiEngineConfig>): List<AiEngineConfig> {
 fun normalizeSkripzoBrandText(raw: String): String {
     if (raw.isBlank()) return raw
     return raw
+        .replace(Regex("Minesaf\\s*AI\\s*Studio", RegexOption.IGNORE_CASE), "SKRIPZO")
+        .replace(Regex("Minesaf\\s*AI", RegexOption.IGNORE_CASE), "SKRIPZO")
         .replace(Regex("KriptCheck\\s*Studio\\s*2\\.[0-9]+", RegexOption.IGNORE_CASE), "SKRIPZO Studio")
         .replace(Regex("KriptCheck", RegexOption.IGNORE_CASE), "SKRIPZO")
         .replace(Regex("MSR\\s*HOOK", RegexOption.IGNORE_CASE), "HookIQ")
@@ -1165,7 +1172,7 @@ SKRIPZO is a creator-focused Video SEO & Script Intelligence Studio built for Yo
 
 fun defaultTerms() = """
 1. Free creators can generate unlimited SEO packs by watching short rewarded ads; paid subscribers enjoy a 100% Ad-Free Studio experience. Daily account activity and queued plan status sync at 12:00 AM midnight.
-2. Paid plans (+ 18% GST via Razorpay) support at most 2 plans per account: 1 Active plan and 1 Backup plan that activates automatically once the active plan ends.
+2. Paid plans are billed securely via Google Play Billing (AutoPay subscriptions) and can be managed or cancelled anytime from Google Play Store.
 3. Referral commissions credit immediately on qualifying subscription purchases. Gift Card Vouchers require a ₹51 minimum; UPI & Bank transfers require a ₹100 minimum during the monthly withdrawal window (25th–29th IST).
 4. Activity and subscription history logs are automatically retained for 30 days.
 """.trimIndent()
@@ -1198,8 +1205,8 @@ A: Up to 2 plans per account — 1 Active plan and 1 Backup plan. Your Backup pl
 Q: How do Referral Commissions & Withdrawals work?
 A: When a creator applies your referral code and purchases a subscription, your percentage commission credits immediately to your Referral Wallet. Withdrawals open monthly from the 25th to the 29th (IST) with a ₹51 minimum for Gift Vouchers and ₹100 minimum for UPI/Bank transfers.
 
-Q: What if my Razorpay payment went through but my plan is still pending?
-A: Tap 'Report Pending Subscription' on the Plans screen or in Account > Help & Legal to send your payment reference directly to Customer Care for quick activation.
+Q: What if my Google Play payment went through but my plan is still pending?
+A: Tap 'Restore / Sync Purchases' on the Plans or Account screen, or use the Report icon inside Plans → History to email Customer Care for quick verification.
 
 Q: Does SEO metadata generation require external text AI API keys?
 A: No. VoxIQ media extraction, RankIQ analysis, Titles, structured Descriptions, Hashtags, and Keywords run locally using SKRIPZO's on-device N-gram engine.
@@ -1208,10 +1215,10 @@ A: No. VoxIQ media extraction, RankIQ analysis, Titles, structured Descriptions,
 fun defaultRefundPolicy() = """
 SKRIPZO Subscription Refund & Cancellation Policy (A minesaf.in Studio):
 
-1. Subscription payments processed via Razorpay (in INR, plus applicable GST) activate immediately or save as your 1 Backup plan behind your active plan.
-2. If a payment was debited from your UPI/bank account but your plan did not activate, submit a Pending Subscription Report from the Plans screen with your Subscription ID or Razorpay Payment ID for priority verification.
-3. Duplicate charges or verified billing errors are eligible for review and refund within 7 business days after Admin verification. Once approved or reversed by Admin, your payment status and subscription access update automatically in real time.
-4. For billing assistance, contact support@minesaf.in with your Subscription ID and registered email address.
+1. Paid subscriptions are billed exclusively through Google Play Billing (AutoPay) and activate immediately upon verified confirmation.
+2. You may pause, manage, or cancel your AutoPay subscription anytime directly in Google Play Store → Payments & subscriptions.
+3. For Google Play refund requests, submit through Google Play Store or email support@minesaf.in with your order ID and registered email address.
+4. For billing assistance, open Plans → History and tap the Report icon to email support@minesaf.in directly.
 """.trimIndent()
 
 // =============================================================================

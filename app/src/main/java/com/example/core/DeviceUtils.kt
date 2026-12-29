@@ -184,7 +184,7 @@ object DeviceUtils {
 
     /**
      * Generates a unique Minesaf Subscription ID (e.g. `MSUB-20261129-A7F9C2`)
-     * linked across Razorpay notes, `payment_records`, `users/{uid}`, and Admin Panel.
+     * linked across `payment_records`, `users/{uid}`, and Admin Panel.
      */
     fun generateSubscriptionId(nowMillis: Long = System.currentTimeMillis()): String {
         val dateStamp = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(nowMillis))
@@ -197,27 +197,43 @@ object DeviceUtils {
     }
 
     /**
-     * Generates a unique short referral code in the format `<prefix>` + 4 digits
-     * (supports both `fsqnovXXXX` and `msrXXXX`, default `fsqnov`).
+     * Generates a unique referral code in `SKR` + 6 uppercase alphanumeric chars using SecureRandom,
+     * or legacy `<prefix>` + 4 digits when `msr`/`fsqnov` is explicitly requested.
      */
-    fun generateReferralCode(uid: String, attempt: Int = 0, prefix: String = "fsqnov"): String {
-        val cleanPrefix = if (prefix.trim().lowercase(Locale.US) == "msr") "msr" else "fsqnov"
-        val digits = if (attempt == 0 && uid.isNotBlank()) {
-            val hash = MessageDigest.getInstance("SHA-256").digest(uid.toByteArray(Charsets.UTF_8))
-            val num = (((hash[0].toInt() and 0xFF) shl 8) or (hash[1].toInt() and 0xFF)) % 9000 + 1000
-            num
+    fun generateReferralCode(uid: String, attempt: Int = 0, prefix: String = "SKR"): String {
+        val cleanLower = prefix.trim().lowercase(Locale.US)
+        return if (cleanLower == "msr" || cleanLower == "fsqnov") {
+            val digits = if (attempt == 0 && uid.isNotBlank()) {
+                val hash = MessageDigest.getInstance("SHA-256").digest(uid.toByteArray(Charsets.UTF_8))
+                val num = (((hash[0].toInt() and 0xFF) shl 8) or (hash[1].toInt() and 0xFF)) % 9000 + 1000
+                num
+            } else {
+                1000 + secureRandom.nextInt(9000)
+            }
+            "$cleanLower$digits"
         } else {
-            1000 + secureRandom.nextInt(9000)
+            val suffix = buildString(6) {
+                repeat(6) {
+                    append(CODE_ALPHABET[secureRandom.nextInt(CODE_ALPHABET.length)])
+                }
+            }
+            "SKR$suffix"
         }
-        return "$cleanPrefix$digits"
     }
 
     fun normalizeReferralCode(raw: String): String {
-        return raw.trim().lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "").take(12)
+        val stripped = raw.trim().replace(Regex("[^A-Za-z0-9]"), "").take(12)
+        if (stripped.isEmpty()) return ""
+        return if (stripped.uppercase(Locale.US).startsWith("SKR")) {
+            stripped.uppercase(Locale.US)
+        } else {
+            stripped.lowercase(Locale.US)
+        }
     }
 
     fun isValidReferralCodeFormat(code: String): Boolean {
-        return Regex("^(msr|fsqnov)[0-9]{4,6}$").matches(code.trim().lowercase(Locale.US))
+        val normalized = normalizeReferralCode(code)
+        return Regex("^(SKR[A-Z0-9]{6}|(msr|fsqnov)[0-9]{4,6})$").matches(normalized)
     }
 
     fun isValidUpiId(upi: String): Boolean {

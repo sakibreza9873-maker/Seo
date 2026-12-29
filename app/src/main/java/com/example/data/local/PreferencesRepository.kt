@@ -169,6 +169,10 @@ class CachedSessionStore(context: Context) {
             existingCreatedMs > 0L -> existingCreatedMs
             else -> System.currentTimeMillis()
         }
+        val onboardingSeen = profile.hasCompletedOnboarding ||
+            prefs.getBoolean("${KEY_ONBOARDING_SEEN_PREFIX}$uid", false)
+        val guideSeen = profile.hasSeenAppGuide ||
+            prefs.getBoolean("${KEY_APP_GUIDE_SEEN_PREFIX}$uid", false)
         prefs.edit()
             .putString(KEY_UID, uid)
             .putString(KEY_DEVICE_ID, deviceId)
@@ -185,10 +189,38 @@ class CachedSessionStore(context: Context) {
             .putString(KEY_REFERRED_BY_UID, profile.referredByUid)
             .putString(KEY_REFERRED_BY_NAME, profile.referredByName)
             .putBoolean(KEY_REFERRAL_BLOCKED, profile.referralBlocked)
+            .putBoolean("${KEY_ONBOARDING_SEEN_PREFIX}$uid", onboardingSeen)
+            .putBoolean("${KEY_APP_GUIDE_SEEN_PREFIX}$uid", guideSeen)
+            .apply {
+                if (profile.hasDismissedReferralPrompt || profile.referredByCode.isNotBlank()) {
+                    putBoolean("${KEY_NEW_USER_REF_POPUP_DISMISSED_PREFIX}$uid", true)
+                    putBoolean("${KEY_NEW_USER_REF_POPUP_PENDING_PREFIX}$uid", false)
+                }
+            }
             .putLong(KEY_CREATED_AT_MS, resolvedCreatedMs)
             .putLong("${KEY_CREATED_AT_MS_PREFIX}$uid", resolvedCreatedMs)
             .putLong(KEY_VERIFIED_AT_MS, System.currentTimeMillis())
             .apply()
+    }
+
+    fun hasSeenOnboarding(uid: String): Boolean {
+        if (uid.isBlank()) return false
+        return prefs.getBoolean("${KEY_ONBOARDING_SEEN_PREFIX}$uid", false)
+    }
+
+    fun setHasSeenOnboarding(uid: String, seen: Boolean = true) {
+        if (uid.isBlank()) return
+        prefs.edit().putBoolean("${KEY_ONBOARDING_SEEN_PREFIX}$uid", seen).apply()
+    }
+
+    fun hasSeenAppGuide(uid: String): Boolean {
+        if (uid.isBlank()) return false
+        return prefs.getBoolean("${KEY_APP_GUIDE_SEEN_PREFIX}$uid", false)
+    }
+
+    fun setHasSeenAppGuide(uid: String, seen: Boolean = true) {
+        if (uid.isBlank()) return
+        prefs.edit().putBoolean("${KEY_APP_GUIDE_SEEN_PREFIX}$uid", seen).apply()
     }
 
     fun markBrandNewUserCreated(uid: String, createdAtMillis: Long = System.currentTimeMillis()) {
@@ -248,6 +280,9 @@ class CachedSessionStore(context: Context) {
                 referredByName = prefs.getString(KEY_REFERRED_BY_NAME, "").orEmpty(),
                 referralBlocked = prefs.getBoolean(KEY_REFERRAL_BLOCKED, false),
                 activeDeviceId = cachedDevice,
+                hasCompletedOnboarding = hasSeenOnboarding(cachedUid),
+                hasSeenAppGuide = hasSeenAppGuide(cachedUid),
+                hasDismissedReferralPrompt = prefs.getBoolean("${KEY_NEW_USER_REF_POPUP_DISMISSED_PREFIX}$cachedUid", false),
                 createdAt = if (createdMs > 0L) Timestamp(Date(createdMs)) else null
             )
         }.getOrNull()
@@ -296,6 +331,8 @@ class CachedSessionStore(context: Context) {
         private const val KEY_CREATED_AT_MS_PREFIX = "created_at_ms_"
         private const val KEY_NEW_USER_REF_POPUP_PENDING_PREFIX = "new_user_ref_popup_pending_"
         private const val KEY_NEW_USER_REF_POPUP_DISMISSED_PREFIX = "new_user_ref_popup_dismissed_"
+        private const val KEY_ONBOARDING_SEEN_PREFIX = "onboarding_seen_"
+        private const val KEY_APP_GUIDE_SEEN_PREFIX = "app_guide_seen_"
         private const val KEY_VERIFIED_AT_MS = "verified_at_ms"
     }
 }

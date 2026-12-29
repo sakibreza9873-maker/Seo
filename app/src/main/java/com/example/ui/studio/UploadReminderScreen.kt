@@ -466,10 +466,10 @@ fun UploadReminderScreen(
                     }
                 }
                 if (!isSubscribed && adsConfig.adsEnabled) {
-                    MinesafNativeAdCard(
+                    com.example.ui.components.MinesafAdaptiveBannerAd(
                         slotKey = "upload_reminder",
                         adsConfig = adsConfig,
-                        isAdFree = false,
+                        isAdFree = isSubscribed,
                         onRemoveAdsClick = onOpenPlans
                     )
                 }

@@ -41,7 +41,11 @@ sealed interface AuthGateState {
     data object Unauthenticated : AuthGateState
     data object CheckingProfile : AuthGateState
     data class NeedsProfileCompletion(val user: FirebaseUser) : AuthGateState
-    data class AccountBlocked(val email: String, val supportConfig: SupportConfig) : AuthGateState
+    data class AccountBlocked(
+        val email: String,
+        val supportConfig: SupportConfig,
+        val reason: String = ""
+    ) : AuthGateState
     data class Ready(val uid: String, val profile: UserProfile) : AuthGateState
 }
 
@@ -193,6 +197,21 @@ class AuthViewModel(
                     }
                 }.getOrDefault(SupportConfig())
 
+                // Check permanent/active blocked_users registry (covers hard-deleted + email-blocked users)
+                val (isRegistryBlocked, registryReason) = withContext(Dispatchers.IO) {
+                    firestoreRepository.checkAccountBlockedByUidOrEmail(user.uid, user.email.orEmpty())
+                }
+                if (isRegistryBlocked) {
+                    sessionStore.clear()
+                    verifiedUidThisProcess = null
+                    _gateState.value = AuthGateState.AccountBlocked(
+                        email = user.email.orEmpty(),
+                        supportConfig = supportConfig,
+                        reason = registryReason
+                    )
+                    return@launch
+                }
+
                 // Check existing user profile in Firestore (no blocking Device Binding scan)
                 val profileResult = withContext(Dispatchers.IO) {
                     firestoreRepository.getUserProfileOnce(user.uid)
@@ -200,12 +219,13 @@ class AuthViewModel(
                 val existingProfile = profileResult.getOrNull()
 
                 if (existingProfile != null) {
-                    if (existingProfile.blocked) {
+                    if (existingProfile.isAccountBlocked()) {
                         sessionStore.clear()
                         verifiedUidThisProcess = null
                         _gateState.value = AuthGateState.AccountBlocked(
                             email = existingProfile.email.ifBlank { user.email.orEmpty() },
-                            supportConfig = supportConfig
+                            supportConfig = supportConfig,
+                            reason = existingProfile.blockReason
                         )
                         return@launch
                     }
@@ -299,7 +319,7 @@ class AuthViewModel(
         val refCode = DeviceUtils.normalizeReferralCode(form.referralCode)
 
         if (refCode.isNotBlank() && !DeviceUtils.isValidReferralCodeFormat(refCode)) {
-            _errorMessage.value = "Referral code should look like msr9826 (or leave blank)."
+            _errorMessage.value = "Referral code should look like SKR9A4B2C (or leave blank)."
             return
         }
 
@@ -307,7 +327,29 @@ class AuthViewModel(
             _isSubmitting.value = true
             _errorMessage.value = null
             try {
+                val (isRegBlocked, regReason) = firestoreRepository.checkAccountBlockedByUidOrEmail(
+                    user.uid,
+                    user.email.orEmpty().ifBlank { form.emailPreview }
+                )
+                if (isRegBlocked) {
+                    sessionStore.clear()
+                    _gateState.value = AuthGateState.AccountBlocked(
+                        email = user.email.orEmpty().ifBlank { form.emailPreview },
+                        supportConfig = SupportConfig(),
+                        reason = regReason
+                    )
+                    return@launch
+                }
                 val existing = firestoreRepository.getUserProfileOnce(user.uid).getOrNull()
+                if (existing != null && existing.isAccountBlocked()) {
+                    sessionStore.clear()
+                    _gateState.value = AuthGateState.AccountBlocked(
+                        email = existing.email.ifBlank { user.email.orEmpty() },
+                        supportConfig = SupportConfig(),
+                        reason = existing.blockReason
+                    )
+                    return@launch
+                }
                 val isBrandNewAccount = (existing == null)
                 val createResult = if (existing != null) {
                     Result.success(existing)
@@ -372,6 +414,17 @@ class AuthViewModel(
             }
             onResult(result)
         }
+    }
+
+    fun forceAccountBlocked(email: String, reason: String = "") {
+        inFlightUid = null
+        verifiedUidThisProcess = null
+        sessionStore.clear()
+        _gateState.value = AuthGateState.AccountBlocked(
+            email = email,
+            supportConfig = SupportConfig(),
+            reason = reason
+        )
     }
 
     fun onSignedOut() {

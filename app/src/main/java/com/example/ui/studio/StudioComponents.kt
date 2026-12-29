@@ -887,33 +887,37 @@ fun StudioToolVectorIcon(
                 drawLine(color, Offset(w * 0.30f, h * 0.73f), Offset(w * 0.54f, h * 0.73f), strokeWidth = s * 0.85f, cap = StrokeCap.Round)
             }
 
-            StudioToolIconKind.PRO_CHANNEL_REVIEW -> {
-                val badge = Path().apply {
-                    moveTo(w * 0.50f, h * 0.12f)
-                    lineTo(w * 0.62f, h * 0.20f)
-                    lineTo(w * 0.77f, h * 0.20f)
-                    lineTo(w * 0.80f, h * 0.35f)
-                    lineTo(w * 0.88f, h * 0.48f)
-                    lineTo(w * 0.80f, h * 0.62f)
-                    lineTo(w * 0.77f, h * 0.77f)
-                    lineTo(w * 0.62f, h * 0.78f)
-                    lineTo(w * 0.50f, h * 0.88f)
-                    lineTo(w * 0.38f, h * 0.78f)
-                    lineTo(w * 0.23f, h * 0.77f)
-                    lineTo(w * 0.20f, h * 0.62f)
-                    lineTo(w * 0.12f, h * 0.48f)
-                    lineTo(w * 0.20f, h * 0.35f)
-                    lineTo(w * 0.23f, h * 0.20f)
-                    lineTo(w * 0.38f, h * 0.20f)
+            StudioToolIconKind.SCRIPT_PACE_CHECKER -> {
+                drawCircle(color, radius = w * 0.34f, center = Offset(w * 0.50f, h * 0.54f), style = stroke)
+                drawLine(color, Offset(w * 0.40f, h * 0.14f), Offset(w * 0.60f, h * 0.14f), strokeWidth = s, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.50f, h * 0.54f), Offset(w * 0.50f, h * 0.34f), strokeWidth = s, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.50f, h * 0.54f), Offset(w * 0.66f, h * 0.58f), strokeWidth = s, cap = StrokeCap.Round)
+            }
+
+            StudioToolIconKind.HOOK_TITLE_ANALYZER -> {
+                val bolt = Path().apply {
+                    moveTo(w * 0.56f, h * 0.14f)
+                    lineTo(w * 0.24f, h * 0.54f)
+                    lineTo(w * 0.48f, h * 0.54f)
+                    lineTo(w * 0.42f, h * 0.86f)
+                    lineTo(w * 0.76f, h * 0.44f)
+                    lineTo(w * 0.52f, h * 0.44f)
                     close()
                 }
-                drawPath(badge, color = color, style = stroke)
-                val check = Path().apply {
-                    moveTo(w * 0.36f, h * 0.50f)
-                    lineTo(w * 0.46f, h * 0.60f)
-                    lineTo(w * 0.66f, h * 0.39f)
-                }
-                drawPath(check, color = color, style = stroke)
+                drawPath(bolt, color = color, style = stroke)
+            }
+
+            StudioToolIconKind.DESC_HASHTAG_BUILDER -> {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.16f, h * 0.16f),
+                    size = Size(w * 0.68f, h * 0.68f),
+                    cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
+                    style = stroke
+                )
+                drawLine(color, Offset(w * 0.28f, h * 0.36f), Offset(w * 0.72f, h * 0.36f), strokeWidth = s, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.28f, h * 0.52f), Offset(w * 0.62f, h * 0.52f), strokeWidth = s, cap = StrokeCap.Round)
+                drawLine(color, Offset(w * 0.28f, h * 0.68f), Offset(w * 0.50f, h * 0.68f), strokeWidth = s, cap = StrokeCap.Round)
             }
         }
     }

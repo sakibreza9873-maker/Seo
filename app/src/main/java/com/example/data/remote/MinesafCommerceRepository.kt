@@ -4,7 +4,6 @@ import com.example.core.DeviceUtils
 import com.example.core.OperationType
 import com.example.core.handleFirestoreError
 import com.example.data.model.PaymentRecord
-import com.example.data.model.PendingSubscriptionReport
 import com.example.data.model.QueuedPlanEntry
 import com.example.data.model.ReferralConfig
 import com.example.data.model.ReferralReward
@@ -428,8 +427,8 @@ class MinesafCommerceRepository(
                             "gstPercent" to gstPercent.toDouble().coerceAtLeast(0.0),
                             "gstAmount" to fallbackGstAmountInr.toDouble().coerceAtLeast(0.0),
                             "finalPayableAmount" to fallbackTotalInr.toDouble().coerceAtLeast(1.0),
-                            "razorpayOrderId" to orderId.trim().take(128),
-                            "razorpayPaymentId" to paymentId.trim().take(128),
+                            "orderId" to orderId.trim().take(128),
+                            "paymentId" to paymentId.trim().take(128),
                             "paymentVerified" to true,
                             "verificationMethod" to verificationMethod,
                             "queued" to queued,
@@ -450,7 +449,7 @@ class MinesafCommerceRepository(
     suspend fun markPaymentRecordFailed(
         paymentRecordDocId: String,
         reason: String,
-        verificationMethod: String = "razorpay_sdk"
+        verificationMethod: String = "play_billing"
     ): Result<Unit> {
         val cleanDocId = paymentRecordDocId.trim()
         if (cleanDocId.isBlank()) return Result.success(Unit)
@@ -505,11 +504,11 @@ class MinesafCommerceRepository(
                 userEmail = profile.email,
                 category = "unverified_subscription_attempt",
                 severity = "critical",
-                summary = "Rejected invalid Razorpay paymentId '$cleanPayId' during subscription activation",
+                summary = "Rejected invalid paymentId '$cleanPayId' during subscription activation",
                 details = "Plan: ${plan.id}, Amount: ₹$totalPaidInr, SubId: $subscriptionId",
                 deviceId = profile.activeDeviceId
             )
-            return Result.failure(IllegalArgumentException("Invalid Razorpay payment reference."))
+            return Result.failure(IllegalArgumentException("Invalid payment reference."))
         }
         val cleanSubId = subscriptionId.trim().ifBlank { DeviceUtils.generateSubscriptionId() }
         val resolvedPayRecDocId = paymentRecordDocId.trim().ifBlank {
@@ -520,9 +519,7 @@ class MinesafCommerceRepository(
         return try {
             // 1. Fetch latest server profile for the paying user (uid) to prevent stale state or replay
             val latestUserSnap = runCatching { db.collection("users").document(uid).get().await() }.getOrNull()
-            val serverProfile = runCatching {
-                latestUserSnap?.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            }.getOrNull() ?: profile
+            val serverProfile = latestUserSnap?.toUserProfileSafe() ?: profile
 
             val serverLastPaymentId = latestUserSnap?.getString("lastPaymentId").orEmpty()
             if (serverLastPaymentId.isNotBlank() && serverLastPaymentId == cleanPayId) {
@@ -829,121 +826,6 @@ class MinesafCommerceRepository(
         }
     }
 
-    // --- 2. Pending / Failed Subscription Reports ---
-    suspend fun submitPendingSubscriptionReport(
-        profile: UserProfile,
-        plan: SubscriptionPlanConfig,
-        amountPaidInr: Int,
-        paymentReference: String,
-        whatsappNumber: String,
-        issueNote: String,
-        subscriptionId: String = "",
-        paymentStatus: String = "pending"
-    ): Result<PendingSubscriptionReport> {
-        val uid = auth.currentUser?.uid
-            ?: profile.userId.takeIf { it.isNotBlank() }
-            ?: return Result.failure(IllegalStateException("Please sign in to submit a subscription report."))
-
-        val whatsappError = com.example.data.model.validateReportWhatsappNumber(whatsappNumber)
-        if (whatsappError != null) {
-            return Result.failure(IllegalArgumentException(whatsappError))
-        }
-
-        val cleanWhatsapp = com.example.data.model.normalizeReportWhatsappNumber(whatsappNumber).take(24)
-        val cleanPaymentStatus = if (paymentStatus.trim().equals("failed", ignoreCase = true)) "failed" else "pending"
-        val cleanSub = subscriptionId.trim().take(60)
-        val cleanRef = paymentReference.trim().take(120).ifBlank {
-            cleanSub.ifBlank { "Not provided" }
-        }
-        val statusLabel = if (cleanPaymentStatus == "failed") "Failed" else "Pending"
-        val cleanNote = issueNote.trim().take(800).ifBlank {
-            "$statusLabel subscription payment reported by user (WhatsApp: $cleanWhatsapp)."
-        }
-
-        val safeEmail = profile.email.trim()
-            .ifBlank { auth.currentUser?.email.orEmpty().trim() }
-            .ifBlank { "${uid.take(8)}@minesaf.in" }
-            .take(120)
-        val safeName = profile.fullName.trim()
-            .ifBlank { auth.currentUser?.displayName.orEmpty().trim() }
-            .ifBlank { safeEmail.substringBefore('@').ifBlank { "Creator" } }
-            .take(80)
-        val safePlanId = plan.id.trim()
-            .takeIf { it.isNotBlank() && it != "free" }
-            ?: "plan_1m"
-        val safePlanName = plan.name.trim()
-            .ifBlank { "Subscription Plan" }
-            .take(80)
-        val safeAmount = amountPaidInr.coerceIn(1, 100000).toLong()
-
-        val path = "pending_subscription_reports"
-        return try {
-            val docRef = db.collection("pending_subscription_reports").document()
-            val payload = mutableMapOf<String, Any>(
-                "userId" to uid,
-                "userEmail" to safeEmail,
-                "userName" to safeName,
-                "whatsappNumber" to cleanWhatsapp,
-                "paymentStatus" to cleanPaymentStatus,
-                "planId" to safePlanId,
-                "planName" to safePlanName,
-                "amountPaidInr" to safeAmount,
-                "paymentReference" to cleanRef,
-                "issueNote" to cleanNote,
-                "status" to "pending",
-                "adminNote" to "",
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            if (cleanSub.isNotBlank()) {
-                payload["subscriptionId"] = cleanSub
-            }
-            docRef.set(payload).await()
-            val nowTs = Timestamp.now()
-            Result.success(
-                PendingSubscriptionReport(
-                    id = docRef.id,
-                    userId = uid,
-                    userEmail = safeEmail,
-                    userName = safeName,
-                    whatsappNumber = cleanWhatsapp,
-                    paymentStatus = cleanPaymentStatus,
-                    subscriptionId = cleanSub,
-                    planId = safePlanId,
-                    planName = safePlanName,
-                    amountPaidInr = safeAmount,
-                    paymentReference = cleanRef,
-                    issueNote = cleanNote,
-                    status = "pending",
-                    adminNote = "",
-                    createdAt = nowTs,
-                    updatedAt = nowTs
-                )
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
-            Result.failure(e)
-        }
-    }
-
-    fun observeMyPendingReports(uid: String): Flow<List<PendingSubscriptionReport>> = flow {
-        emitAll(
-            db.collection("pending_subscription_reports")
-                .whereEqualTo("userId", uid)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(PendingSubscriptionReport::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
-                }
-                .catch { error ->
-                    if (error is CancellationException) throw error
-                    emit(emptyList())
-                }
-        )
-    }
-
     // --- 3. Manual Referral Code Entry & Live Referral Rewards ---
     suspend fun claimReferralCodeManually(profile: UserProfile, rawCode: String): Result<UserProfile> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not authenticated"))
@@ -966,7 +848,7 @@ class MinesafCommerceRepository(
         }
         val code = DeviceUtils.normalizeReferralCode(rawCode)
         if (!DeviceUtils.isValidReferralCodeFormat(code)) {
-            return Result.failure(IllegalArgumentException("Enter a valid referral code (e.g., fsqnov1234 or msr9826)."))
+            return Result.failure(IllegalArgumentException("Enter a valid referral code (e.g., SKR9A4B2C or msr9826)."))
         }
         if (code.equals(profile.referralCode, ignoreCase = true)) {
             logSecurityTamperAlert(

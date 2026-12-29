@@ -120,6 +120,7 @@ fun ProjectsHistoryContent(
     val prefs by viewModel.userPreferences.collectAsStateWithLifecycle()
     val adsConfig by viewModel.adsConfig.collectAsStateWithLifecycle()
     val isAdFree by viewModel.isAdFreeUser.collectAsStateWithLifecycle()
+    val adEligibilityState by viewModel.adEligibilityState.collectAsStateWithLifecycle()
     val studioState by viewModel.studioState.collectAsStateWithLifecycle()
 
     var selectedFilter by remember { mutableStateOf(ProjectFilter.ALL) }
@@ -382,7 +383,8 @@ fun ProjectsHistoryContent(
                                 MinesafNativeAdCard(
                                     slotKey = "projects_inline_${(index + 1) / nativeInterval}",
                                     adsConfig = adsConfig,
-                                    isAdFree = isAdFree
+                                    isAdFree = isAdFree,
+                                    eligibilityState = adEligibilityState
                                 )
                             }
                         }

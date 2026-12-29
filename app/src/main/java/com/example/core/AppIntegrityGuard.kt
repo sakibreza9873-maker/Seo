@@ -41,18 +41,34 @@ class DefaultPlayIntegrityVerifier : PlayIntegrityVerifier {
  * and common runtime hooking/tamper artifacts.
  */
 object AppIntegrityGuard {
-    const val EXPECTED_PACKAGE_NAME = "com.minesaf.in"
+    const val EXPECTED_PACKAGE_NAME = BuildConfig.APPLICATION_ID
 
     /**
-     * Set to your official Google Play App Signing / Upload Keystore SHA-256 hex digest (uppercase, no colons)
-     * when publishing release builds to Play Store.
+     * Dual certificate allowlist configured via `app/build.gradle.kts` BuildConfig fields:
+     * - BuildConfig.UPLOAD_CERT_SHA256 (your upload keystore SHA-256, uppercase hex without colons)
+     * - BuildConfig.PLAY_SIGNING_CERT_SHA256 (Google Play App Signing cert SHA-256, uppercase hex without colons)
+     *
+     * Leave empty during local preview / AI Studio development; populate both before Play Store launch.
      */
-    const val EXPECTED_RELEASE_CERT_SHA256 = ""
+    private fun expectedCertAllowlist(): Set<String> = buildSet {
+        listOf(
+            BuildConfig.UPLOAD_CERT_SHA256,
+            BuildConfig.PLAY_SIGNING_CERT_SHA256
+        ).forEach { raw ->
+            val normalized = raw.replace(":", "").trim().uppercase()
+            if (normalized.length == 64) add(normalized)
+        }
+    }
 
     private const val LOCK_MESSAGE =
         "Modified or unauthorized app version detected. Please install the official SKRIPZO app from Google Play / minesaf.in."
 
     fun check(context: Context): IntegrityCheckResult {
+        // Skip cleanly in debug builds so development & testing are never blocked
+        if (BuildConfig.DEBUG) {
+            return IntegrityCheckResult(isValid = true, reasonCode = "DEBUG_SKIP")
+        }
+
         val pkgName = context.packageName.orEmpty()
         if (pkgName != EXPECTED_PACKAGE_NAME) {
             return IntegrityCheckResult(
@@ -62,40 +78,37 @@ object AppIntegrityGuard {
             )
         }
 
-        val isReleaseBuild = !BuildConfig.DEBUG
-        if (isReleaseBuild) {
-            val isDebuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-            if (isDebuggable) {
+        val isDebuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (isDebuggable) {
+            return IntegrityCheckResult(
+                isValid = false,
+                reasonCode = "DEBUGGABLE_RELEASE",
+                message = LOCK_MESSAGE
+            )
+        }
+        if (Debug.isDebuggerConnected() || Debug.waitingForDebugger()) {
+            return IntegrityCheckResult(
+                isValid = false,
+                reasonCode = "DEBUGGER_ATTACHED",
+                message = LOCK_MESSAGE
+            )
+        }
+        if (hasCommonHookingArtifacts()) {
+            return IntegrityCheckResult(
+                isValid = false,
+                reasonCode = "HOOK_DETECTED",
+                message = LOCK_MESSAGE
+            )
+        }
+        val allowlist = expectedCertAllowlist()
+        if (allowlist.isNotEmpty()) {
+            val actualHash = getSigningCertificateSha256(context)?.uppercase().orEmpty()
+            if (actualHash !in allowlist) {
                 return IntegrityCheckResult(
                     isValid = false,
-                    reasonCode = "DEBUGGABLE_RELEASE",
+                    reasonCode = "SIGNATURE_MISMATCH",
                     message = LOCK_MESSAGE
                 )
-            }
-            if (Debug.isDebuggerConnected() || Debug.waitingForDebugger()) {
-                return IntegrityCheckResult(
-                    isValid = false,
-                    reasonCode = "DEBUGGER_ATTACHED",
-                    message = LOCK_MESSAGE
-                )
-            }
-            if (hasCommonHookingArtifacts()) {
-                return IntegrityCheckResult(
-                    isValid = false,
-                    reasonCode = "HOOK_DETECTED",
-                    message = LOCK_MESSAGE
-                )
-            }
-            val expectedHash = EXPECTED_RELEASE_CERT_SHA256.replace(":", "").trim().uppercase()
-            if (expectedHash.length == 64) {
-                val actualHash = getSigningCertificateSha256(context)?.uppercase().orEmpty()
-                if (actualHash != expectedHash) {
-                    return IntegrityCheckResult(
-                        isValid = false,
-                        reasonCode = "SIGNATURE_MISMATCH",
-                        message = LOCK_MESSAGE
-                    )
-                }
             }
         }
 

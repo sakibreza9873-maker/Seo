@@ -27,7 +27,6 @@ import com.example.data.model.defaultDisclaimer
 import com.example.data.model.defaultFaq
 import com.example.data.model.defaultPrivacy
 import com.example.data.model.defaultRefundPolicy
-import com.example.data.model.defaultSubscriptionPlans
 import com.example.data.model.defaultTerms
 import com.example.data.model.normalizeAiEngines
 import com.example.data.model.normalizeSkripzoBrandText
@@ -99,17 +98,53 @@ class MinesafFirestoreRepository(
         }
     }
 
-    // --- User Profile, Referral Code Auto-Generation & 12:00 AM Reset + Queue Auto-Advance ---
+    // --- User Profile, Blocked Registry Check, FCM Sync & 12:00 AM Reset ---
+    suspend fun checkAccountBlockedByUidOrEmail(uid: String, email: String): Pair<Boolean, String> {
+        return try {
+            val uidSnap = if (uid.isNotBlank()) {
+                runCatching { db.collection("blocked_users").document(uid).get().await() }.getOrNull()
+            } else null
+            if (uidSnap != null && uidSnap.exists() && uidSnap.getBoolean("blocked") != false) {
+                val reason = uidSnap.getString("reason").orEmpty().trim()
+                return true to reason
+            }
+            val cleanEmail = email.trim().lowercase()
+            if (cleanEmail.isNotBlank()) {
+                val emailHash = DeviceUtils.sha256Hex(cleanEmail)
+                val emailSnap = runCatching { db.collection("blocked_users").document(emailHash).get().await() }.getOrNull()
+                if (emailSnap != null && emailSnap.exists() && emailSnap.getBoolean("blocked") != false) {
+                    val reason = emailSnap.getString("reason").orEmpty().trim()
+                    return true to reason
+                }
+            }
+            false to ""
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false to ""
+        }
+    }
+
+    suspend fun syncFcmToken(uid: String, token: String) {
+        val clean = token.trim()
+        if (uid.isBlank() || clean.isBlank()) return
+        runCatching {
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "fcmToken" to clean,
+                    "fcmTokens" to FieldValue.arrayUnion(clean),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
+    }
+
     suspend fun getUserProfileOnce(uid: String): Result<UserProfile?> {
         val path = "users/$uid"
         return try {
             requireUserId()
             val snap = db.collection("users").document(uid).get().await()
-            val profile = if (snap.exists()) {
-                snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            } else {
-                null
-            }
+            val profile = if (snap.exists()) snap.toUserProfileSafe() else null
             Result.success(profile)
         } catch (e: CancellationException) {
             throw e
@@ -125,11 +160,7 @@ class MinesafFirestoreRepository(
             db.collection("users").document(uid)
                 .snapshots()
                 .map { snap ->
-                    if (snap.exists()) {
-                        snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    } else {
-                        null
-                    }
+                    if (snap.exists()) snap.toUserProfileSafe() else null
                 }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
@@ -144,47 +175,74 @@ class MinesafFirestoreRepository(
         )
     }
 
-    suspend fun reserveUniqueReferralCode(uid: String, displayName: String, prefix: String = "fsqnov"): String {
-        for (attempt in 0 until 8) {
+    suspend fun updateUserOnboardingFlags(
+        uid: String,
+        hasCompletedOnboarding: Boolean? = null,
+        hasSeenAppGuide: Boolean? = null,
+        hasDismissedReferralPrompt: Boolean? = null
+    ) {
+        if (uid.isBlank()) return
+        val updates = mutableMapOf<String, Any>()
+        if (hasCompletedOnboarding != null) updates["hasCompletedOnboarding"] = hasCompletedOnboarding
+        if (hasSeenAppGuide != null) updates["hasSeenAppGuide"] = hasSeenAppGuide
+        if (hasDismissedReferralPrompt != null) updates["hasDismissedReferralPrompt"] = hasDismissedReferralPrompt
+        if (updates.isEmpty()) return
+        updates["updatedAt"] = FieldValue.serverTimestamp()
+        runCatching {
+            db.collection("users").document(uid).update(updates).await()
+        }
+    }
+
+    suspend fun reserveUniqueReferralCode(uid: String, displayName: String, prefix: String = "SKR"): String {
+        val safeName = displayName.trim().ifBlank { "Creator" }.take(80)
+        for (attempt in 0 until 10) {
             val candidate = DeviceUtils.generateReferralCode(uid, attempt, prefix)
             val ref = db.collection("referral_codes").document(candidate)
-            val existing = runCatching { ref.get().await() }.getOrNull()
-            if (existing == null || !existing.exists()) {
-                val created = runCatching {
-                    ref.set(
-                        mapOf(
-                            "code" to candidate,
-                            "ownerUid" to uid,
-                            "ownerDisplayName" to displayName.trim().ifBlank { "Creator" }.take(80),
-                            "createdAt" to FieldValue.serverTimestamp()
+            val txResult = runCatching {
+                db.runTransaction { tx ->
+                    val snap = tx.get(ref)
+                    if (!snap.exists()) {
+                        tx.set(
+                            ref,
+                            mapOf(
+                                "code" to candidate,
+                                "ownerUid" to uid,
+                                "ownerDisplayName" to safeName,
+                                "createdAt" to FieldValue.serverTimestamp()
+                            )
                         )
-                    ).await()
-                }
-                if (created.isSuccess) return candidate
-            } else if (existing.getString("ownerUid") == uid) {
-                return candidate
+                        true
+                    } else {
+                        snap.getString("ownerUid") == uid
+                    }
+                }.await()
             }
+            if (txResult.getOrNull() == true) return candidate
         }
         return DeviceUtils.generateReferralCode(uid, 99, prefix)
     }
 
-    suspend fun ensureReferralCodeAssigned(profile: UserProfile, prefix: String = "fsqnov"): UserProfile {
+    suspend fun ensureReferralCodeAssigned(profile: UserProfile, prefix: String = "SKR"): UserProfile {
         val uid = auth.currentUser?.uid ?: return profile
         if (DeviceUtils.isValidReferralCodeFormat(profile.referralCode)) {
             val cleanCode = DeviceUtils.normalizeReferralCode(profile.referralCode)
             runCatching {
                 val ref = db.collection("referral_codes").document(cleanCode)
-                val snap = ref.get().await()
-                if (!snap.exists()) {
-                    ref.set(
-                        mapOf(
-                            "code" to cleanCode,
-                            "ownerUid" to uid,
-                            "ownerDisplayName" to profile.fullName.trim().ifBlank { "Creator" }.take(80),
-                            "createdAt" to FieldValue.serverTimestamp()
+                db.runTransaction { tx ->
+                    val snap = tx.get(ref)
+                    if (!snap.exists()) {
+                        tx.set(
+                            ref,
+                            mapOf(
+                                "code" to cleanCode,
+                                "ownerUid" to uid,
+                                "ownerDisplayName" to profile.fullName.trim().ifBlank { "Creator" }.take(80),
+                                "createdAt" to FieldValue.serverTimestamp()
+                            )
                         )
-                    ).await()
-                }
+                    }
+                    null
+                }.await()
             }
             return profile
         }
@@ -236,7 +294,14 @@ class MinesafFirestoreRepository(
                 db.collection("app_config").document("referral").get().await()
             }.getOrNull()
             val pMap = referralConfigSnapshot?.get("payload") as? Map<*, *>
-            val configuredPrefix = (pMap?.get("codePrefix") as? String)?.trim()?.lowercase().orEmpty().ifBlank { "fsqnov" }
+            val configuredPrefix = (pMap?.get("codePrefix") as? String)?.trim().orEmpty()
+                .let { raw ->
+                    when (raw.lowercase()) {
+                        "msr" -> "msr"
+                        "fsqnov" -> "fsqnov"
+                        else -> "SKR"
+                    }
+                }
             val configuredCommissionPercent = ((pMap?.get("commissionPercent") as? Number)?.toInt() ?: 10).coerceIn(1, 90)
             val configuredRewardInr = ((pMap?.get("firstSubRewardInr") as? Number)?.toInt() ?: 30).coerceIn(1, 5000)
 
@@ -248,7 +313,7 @@ class MinesafFirestoreRepository(
             val normalizedInputRef = DeviceUtils.normalizeReferralCode(optionalReferralCode)
             if (normalizedInputRef.isNotBlank()) {
                 if (!DeviceUtils.isValidReferralCodeFormat(normalizedInputRef)) {
-                    return Result.failure(IllegalArgumentException("Referral code must look like fsqnov1234 or msr1234 (or leave it blank)."))
+                    return Result.failure(IllegalArgumentException("Referral code must look like SKR9A4B2C or msr1234 (or leave it blank)."))
                 }
                 val lookup = db.collection("referral_codes").document(normalizedInputRef).get().await()
                 if (!lookup.exists()) {
@@ -394,28 +459,59 @@ class MinesafFirestoreRepository(
         age: Int,
         uniqueUserId: String,
         youtubeHandle: String,
-        syncEnabled: Boolean
+        syncEnabled: Boolean,
+        phoneNumber: String? = null,
+        customPhotoUrl: String? = null
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not authenticated"))
         val path = "users/$uid"
         return try {
-            db.collection("users").document(uid).update(
-                mapOf(
-                    "firstName" to firstName.trim().ifBlank { "Creator" }.take(60),
-                    "lastName" to lastName.trim().take(60),
-                    "age" to age.coerceIn(13, 120).toLong(),
-                    "uniqueUserId" to uniqueUserId.trim().take(50).ifBlank { "creator_${uid.take(6)}" },
-                    "youtubeHandle" to youtubeHandle.trim().take(60),
-                    "syncEnabled" to syncEnabled,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val updates = mutableMapOf<String, Any>(
+                "firstName" to firstName.trim().ifBlank { "Creator" }.take(60),
+                "lastName" to lastName.trim().take(60),
+                "age" to age.coerceIn(13, 120).toLong(),
+                "uniqueUserId" to uniqueUserId.trim().take(50).ifBlank { "creator_${uid.take(6)}" },
+                "youtubeHandle" to youtubeHandle.trim().take(60),
+                "syncEnabled" to syncEnabled,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (phoneNumber != null) {
+                val digits = phoneNumber.filter(Char::isDigit).takeLast(10)
+                val formatted = if (digits.length == 10) "+91$digits" else ""
+                updates["phoneNumber"] = formatted
+                updates["primaryPhone"] = formatted
+            }
+            if (customPhotoUrl != null) {
+                updates["customPhotoUrl"] = customPhotoUrl.take(50_000)
+            }
+            db.collection("users").document(uid).update(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
+        }
+    }
+
+    suspend fun saveUserPhoneIfBlank(uid: String, rawPhone: String) {
+        if (uid.isBlank()) return
+        val digits = rawPhone.filter(Char::isDigit).takeLast(10)
+        if (digits.length != 10) return
+        val formatted = "+91$digits"
+        runCatching {
+            val ref = db.collection("users").document(uid)
+            val snap = ref.get().await()
+            val existingPhone = (snap.getString("phoneNumber").orEmpty()).ifBlank { snap.getString("primaryPhone").orEmpty() }
+            if (existingPhone.isBlank()) {
+                ref.update(
+                    mapOf(
+                        "phoneNumber" to formatted,
+                        "primaryPhone" to formatted,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
         }
     }
 
@@ -562,7 +658,7 @@ class MinesafFirestoreRepository(
         val path = "users/$uid"
         return try {
             val synced = ensureMidnightCreditReset(profile).getOrElse { profile }
-            if (synced.blocked) {
+            if (synced.isAccountBlocked()) {
                 return Result.failure(IllegalStateException("Your account is currently suspended. Contact SKRIPZO Customer Care (support@minesaf.in)."))
             }
             if (synced.totalCredits < cost) {
@@ -617,7 +713,7 @@ class MinesafFirestoreRepository(
         val path = "users/$uid/credit_logs"
         return try {
             val synced = ensureMidnightCreditReset(profile).getOrElse { profile }
-            if (synced.blocked) {
+            if (synced.isAccountBlocked()) {
                 return Result.failure(IllegalStateException("Your account is currently suspended. Contact SKRIPZO Customer Care (support@minesaf.in)."))
             }
             val modeTag = if (synced.hasActivePaidPlan()) "Ad-Free Pro" else "Ad-Supported"
@@ -862,106 +958,123 @@ class MinesafFirestoreRepository(
     private fun parseSinglePlanMap(
         id: String,
         m: Map<*, *>,
-        defaultsById: Map<String, SubscriptionPlanConfig>,
         effectiveGst: Int
     ): SubscriptionPlanConfig {
-        val def = defaultsById[id]
-        val parsedName = (m["name"] as? String)?.trim().orEmpty().ifBlank { def?.name ?: id }
-        val rawDays = (m["durationDays"] as? Number)?.toInt()
+        val parsedName = (m["name"] as? String)?.trim().orEmpty().ifBlank { id }
+        val resolvedDays = ((m["validityDays"] as? Number)?.toInt()
+            ?: (m["validityDays"] as? String)?.trim()?.toIntOrNull()
+            ?: (m["planValidityDays"] as? Number)?.toInt()
+            ?: (m["planValidityDays"] as? String)?.trim()?.toIntOrNull()
+            ?: (m["durationDays"] as? Number)?.toInt()
             ?: (m["durationDays"] as? String)?.trim()?.toIntOrNull()
             ?: (m["days"] as? Number)?.toInt()
-        val resolvedDays = when {
-            rawDays != null && rawDays > 0 -> when {
-                (id == "plan_15d" || parsedName.contains("15", ignoreCase = true)) && rawDays == 30 -> 15
-                (id == "plan_3m" || parsedName.contains("3-Month", ignoreCase = true) || parsedName.contains("3 Month", ignoreCase = true)) && rawDays == 30 -> 90
-                (id == "plan_1y" || parsedName.contains("1-Year", ignoreCase = true) || parsedName.contains("Year", ignoreCase = true) || parsedName.contains("Annual", ignoreCase = true)) && rawDays == 30 -> 365
-                else -> rawDays
-            }
-            else -> def?.durationDays ?: when {
-                id.contains("15") || parsedName.contains("15") -> 15
-                id.contains("3m") || parsedName.contains("3") -> 90
-                id.contains("1y") || parsedName.contains("Year", ignoreCase = true) -> 365
-                else -> 30
-            }
-        }.coerceIn(1, 730)
-        val rawPrice = (m["priceInr"] as? Number)?.toInt()
+            ?: 30).coerceIn(1, 730)
+        val rawPrice = ((m["priceInr"] as? Number)?.toInt()
             ?: (m["basePrice"] as? Number)?.toInt()
             ?: (m["priceInr"] as? String)?.trim()?.toIntOrNull()
-        val sanitizedPrice = when {
-            (id == "plan_1m" || parsedName.contains("1-Month", ignoreCase = true) || parsedName.contains("1 Month", ignoreCase = true)) && (rawPrice == null || rawPrice >= 10000) -> 149
-            (id == "plan_15d" || parsedName.contains("15-Day", ignoreCase = true) || parsedName.contains("15 Day", ignoreCase = true)) && (rawPrice == null || rawPrice >= 10000) -> 49
-            (id == "plan_3m" || parsedName.contains("3-Month", ignoreCase = true) || parsedName.contains("3 Month", ignoreCase = true)) && (rawPrice == null || rawPrice >= 20000) -> 299
-            (id == "plan_1y" || parsedName.contains("1-Year", ignoreCase = true) || parsedName.contains("Year", ignoreCase = true)) && (rawPrice == null || rawPrice >= 50000) -> 899
-            else -> rawPrice ?: def?.priceInr ?: 149
-        }.coerceIn(1, 50000)
-        val rawDailyCredits = ((m["dailyCredits"] as? Number)?.toInt() ?: def?.dailyCredits ?: 40).coerceIn(3, 500)
-        val rawAiCredits = ((m["aiCredits"] as? Number)?.toInt()
+            ?: 0).coerceIn(0, 500000)
+        val rawRecurring = ((m["recurringPriceInr"] as? Number)?.toInt()
+            ?: (m["recurringPriceInr"] as? String)?.trim()?.toIntOrNull()
+            ?: rawPrice).coerceIn(0, 500000)
+        val finalRecurring = if (rawRecurring > 0) rawRecurring else rawPrice.coerceAtLeast(1)
+        val finalPrice = if (rawPrice > 0) rawPrice else finalRecurring
+        val rawDailyCredits = ((m["dailyCredits"] as? Number)?.toInt()
+            ?: (m["dailyCredits"] as? String)?.trim()?.toIntOrNull()
+            ?: 30).coerceIn(3, 2000)
+        val rawAiCredits = ((m["monthlyCredits"] as? Number)?.toInt()
+            ?: (m["monthlyCredits"] as? String)?.trim()?.toIntOrNull()
+            ?: (m["aiCredits"] as? Number)?.toInt()
             ?: (m["aiCredits"] as? String)?.trim()?.toIntOrNull()
-            ?: def?.aiCredits
             ?: (rawDailyCredits * resolvedDays)).coerceIn(0, 500000)
         val rawDailyToolLimit = ((m["dailyToolLimit"] as? Number)?.toInt()
             ?: (m["dailyToolLimit"] as? String)?.trim()?.toIntOrNull()
-            ?: def?.dailyToolLimit
             ?: 0).coerceIn(0, 10000)
-        val rawTier = (m["processingTier"] as? String)?.trim().orEmpty()
-            .ifBlank { def?.processingTier ?: "Standard" }
+        val rawTier = (m["processingTier"] as? String)?.trim().orEmpty().ifBlank { "Standard" }
         val rawFeatures = (m["features"] as? List<*>)
             ?.mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotBlank() } }
-            ?.takeIf { it.isNotEmpty() }
-            ?: def?.features.orEmpty()
+            .orEmpty()
+        val allowedUsersRaw = m["allowedUsers"] as? List<*>
+        val allowedUsers = allowedUsersRaw?.mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } }.orEmpty()
+        val trialDays = ((m["trialDays"] as? Number)?.toInt()
+            ?: (m["trialDays"] as? String)?.trim()?.toIntOrNull()
+            ?: 0).coerceIn(0, 90)
+        val trialFeeInr = ((m["trialPriceInr"] as? Number)?.toInt()
+            ?: (m["trialPriceInr"] as? String)?.trim()?.toIntOrNull()
+            ?: (m["trialFeeInr"] as? Number)?.toInt()
+            ?: (m["trialFeeInr"] as? String)?.trim()?.toIntOrNull()
+            ?: 0).coerceIn(0, 50000)
         return SubscriptionPlanConfig(
             id = id,
             name = parsedName,
             durationDays = resolvedDays,
-            priceInr = sanitizedPrice,
+            priceInr = finalPrice,
+            recurringPriceInr = finalRecurring,
             gstPercent = effectiveGst,
             dailyCredits = rawDailyCredits,
             aiCredits = rawAiCredits,
             dailyToolLimit = rawDailyToolLimit,
             processingTier = rawTier,
             features = rawFeatures,
-            tagline = normalizeSkripzoBrandText((m["tagline"] as? String)?.trim().orEmpty()).ifBlank { def?.tagline.orEmpty() },
-            badge = (m["badge"] as? String)?.trim().orEmpty().ifBlank { def?.badge.orEmpty() },
-            enabled = m["enabled"] as? Boolean ?: (m["active"] as? Boolean ?: true)
+            tagline = normalizeSkripzoBrandText((m["tagline"] as? String)?.trim().orEmpty()),
+            badge = (m["badge"] as? String)?.trim().orEmpty(),
+            enabled = m["enabled"] as? Boolean ?: (m["active"] as? Boolean ?: true),
+            googlePlayProductId = (m["googlePlayProductId"] as? String)?.trim().orEmpty(),
+            autoPayBasePlanId = (m["autoPayBasePlanId"] as? String)?.trim().orEmpty()
+                .ifBlank { (m["googlePlayBasePlanId"] as? String)?.trim().orEmpty() },
+            googlePlayTrialOfferId = (m["googlePlayTrialOfferId"] as? String)?.trim().orEmpty(),
+            promoOfferId = (m["promoOfferId"] as? String)?.trim().orEmpty(),
+            maxCycles = ((m["maxCycles"] as? Number)?.toInt()
+                ?: (m["maxCycles"] as? String)?.trim()?.toIntOrNull()
+                ?: 120).coerceIn(1, 360),
+            trialEnabled = (m["trialEnabled"] as? Boolean == true) && trialDays > 0,
+            trialFeeInr = trialFeeInr,
+            trialDays = trialDays,
+            endTrialImmediatelyOnCancel = m["endTrialImmediatelyOnCancel"] as? Boolean ?: true,
+            googlePlayDisplayPriceInr = ((m["googlePlayDisplayPriceInr"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+            taxMode = (m["taxMode"] as? String)?.trim()?.lowercase().orEmpty(),
+            googlePlayEnabled = m["googlePlayEnabled"] as? Boolean ?: true,
+            targetAudience = (m["targetAudience"] as? String)?.trim()?.lowercase().orEmpty().ifBlank { "all" },
+            allowedUsers = allowedUsers
         )
     }
 
     private fun parsePlansPayload(payload: Map<*, *>?): PlansConfig {
         if (payload == null) return PlansConfig()
-        val razorpayEnabled = payload["razorpayEnabled"] as? Boolean ?: true
         val gstEnabled = payload["gstEnabled"] as? Boolean ?: false
         val gst = ((payload["gstPercent"] as? Number)?.toInt() ?: if (gstEnabled) 18 else 0).coerceIn(0, 30)
+        val taxMode = (payload["taxMode"] as? String)?.trim()?.lowercase().orEmpty().ifBlank { "add_gst" }
         val gstOffLabel = (payload["gstOffLabel"] as? String)?.trim().orEmpty()
             .ifBlank { "GST FREE — Special Gift From SKRIPZO!" }
-        val keyId = (payload["razorpayKeyId"] as? String).orEmpty()
-            .replace(Regex("\\s+"), "")
-            .trim()
-            .let { if (it == "rzp_test_MinesafAI123456") "" else it }
-        val mode = when {
-            keyId.startsWith("rzp_live_") -> "live"
-            keyId.startsWith("rzp_test_") -> "test"
-            else -> (payload["razorpayMode"] as? String).orEmpty().trim().lowercase()
-                .takeIf { it == "live" || it == "test" } ?: "test"
-        }
+        val envMode = (payload["environmentMode"] as? String).orEmpty().trim().lowercase()
+            .takeIf { it == "live" || it == "test" } ?: "live"
         val effectiveGst = if (gstEnabled) gst else 0
         val rawPlans = payload["plans"] as? List<*>
-        val defaultsById = defaultSubscriptionPlans(effectiveGst).associateBy { it.id }
         val parsedPlans = rawPlans?.mapNotNull { entry ->
             val m = entry as? Map<*, *> ?: return@mapNotNull null
             val id = (m["id"] as? String)?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            parseSinglePlanMap(id, m, defaultsById, effectiveGst)
-        }?.takeIf { it.isNotEmpty() } ?: defaultSubscriptionPlans(effectiveGst)
+            parseSinglePlanMap(id, m, effectiveGst)
+        }.orEmpty()
         return PlansConfig(
-            razorpayEnabled = razorpayEnabled,
-            razorpayKeyId = keyId,
-            razorpayMode = mode,
-            razorpayCheckoutMode = "sdk",
-            razorpayCheckoutUrl = "",
+            environmentMode = envMode,
             gstEnabled = gstEnabled,
             gstPercent = gst,
+            taxMode = taxMode,
             gstOffLabel = gstOffLabel,
             plans = parsedPlans
         )
+    }
+
+    suspend fun syncUploadStreakToCloud(uid: String, streak: Long, lastDate: String) {
+        if (uid.isBlank()) return
+        runCatching {
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "uploadStreakCount" to streak.coerceAtLeast(0L),
+                    "lastUploadDoneDate" to lastDate.trim().take(20),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
     }
 
     fun observePlansConfig(): Flow<PlansConfig> = flow {
@@ -991,18 +1104,20 @@ class MinesafFirestoreRepository(
             combine(basePlansFlow, taxSettingsFlow, dedicatedPlansFlow) { base, taxOverride, subPlans ->
                 val gstEnabled = (taxOverride?.get("gstEnabled") as? Boolean) ?: base.gstEnabled
                 val gstPercent = ((taxOverride?.get("gstPercent") as? Number)?.toInt() ?: base.gstPercent).coerceIn(0, 30)
+                val taxMode = (taxOverride?.get("taxMode") as? String)?.trim()?.lowercase()
+                    ?.takeIf { it.isNotBlank() } ?: base.taxMode
                 val gstOffLabel = (taxOverride?.get("gstOffLabel") as? String)?.trim().orEmpty()
                     .ifBlank { base.effectiveGstOffLabel }
                 val effectiveGst = if (gstEnabled) gstPercent else 0
-                val defaultsById = defaultSubscriptionPlans(effectiveGst).associateBy { it.id }
                 val mergedPlans = if (subPlans.isNotEmpty()) {
-                    subPlans.map { (id, data) -> parseSinglePlanMap(id, data, defaultsById, effectiveGst) }
+                    subPlans.map { (id, data) -> parseSinglePlanMap(id, data, effectiveGst) }
                 } else {
                     base.plans.map { it.copy(gstPercent = effectiveGst) }
                 }
                 base.copy(
                     gstEnabled = gstEnabled,
                     gstPercent = gstPercent,
+                    taxMode = taxMode,
                     gstOffLabel = gstOffLabel,
                     plans = mergedPlans
                 )
@@ -1046,8 +1161,11 @@ class MinesafFirestoreRepository(
 
     private fun parseReferralPayload(payload: Map<*, *>?): ReferralConfig {
         if (payload == null) return ReferralConfig()
-        val prefix = (payload["codePrefix"] as? String).orEmpty().trim().lowercase()
-            .takeIf { it == "msr" || it == "fsqnov" } ?: "fsqnov"
+        val prefix = when ((payload["codePrefix"] as? String).orEmpty().trim().lowercase()) {
+            "msr" -> "msr"
+            "fsqnov" -> "fsqnov"
+            else -> "SKR"
+        }
         return ReferralConfig(
             globalEnabled = payload["globalEnabled"] as? Boolean ?: true,
             codePrefix = prefix,
@@ -1167,7 +1285,7 @@ class MinesafFirestoreRepository(
             maintenanceMode = (payload["maintenanceMode"] as? Boolean == true) &&
                 (payload["maintenanceConfirmedLive"] as? Boolean == true),
             maintenanceMessage = normalizeSkripzoBrandText((payload["maintenanceMessage"] as? String).orEmpty().trim())
-                .ifBlank { "SKRIPZO Studio is undergoing quick maintenance. We will be right back shortly." },
+                .ifBlank { "SKRIPZO is undergoing quick maintenance. We will be right back shortly." },
             announcementBanner = normalizeSkripzoBrandText((payload["announcementBanner"] as? String).orEmpty().trim()).take(240),
             announcementUrl = (payload["announcementUrl"] as? String).orEmpty().trim().take(300)
         )
@@ -1177,7 +1295,14 @@ class MinesafFirestoreRepository(
         emitAll(
             db.collection("app_config").document("studio_controls")
                 .snapshots()
-                .map { snap -> parseStudioControlsPayload(snap.get("payload") as? Map<*, *>) }
+                .map { snap ->
+                    val isFromCache = snap.metadata.isFromCache
+                    val parsed = parseStudioControlsPayload(snap.get("payload") as? Map<*, *>)
+                    parsed.copy(
+                        maintenanceMode = if (isFromCache) false else parsed.maintenanceMode,
+                        isFromCache = isFromCache
+                    )
+                }
                 .catch { emit(StudioControlsConfig()) }
         )
     }
@@ -1302,7 +1427,7 @@ class MinesafFirestoreRepository(
         return try {
             requireUserId()
             val snap = db.collection("users").get().await()
-            val list = snap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            val list = snap.documents.mapNotNull { it.toUserProfileSafe() }
             Result.success(list.sortedByDescending { it.createdAt ?: Timestamp(0, 0) })
         } catch (e: CancellationException) {
             throw e
@@ -1436,7 +1561,7 @@ class MinesafFirestoreRepository(
             requireUserId()
             val now = System.currentTimeMillis()
             val usersSnap = db.collection("users").get().await()
-            val users = usersSnap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            val users = usersSnap.documents.mapNotNull { it.toUserProfileSafe() }
             val configsSnap = db.collection("app_config").get().await()
 
             var totalUsageEvents = 0
@@ -1640,3 +1765,63 @@ fun QueuedPlanEntry.toFirestoreMap(): Map<String, Any> = mapOf(
     "amountInr" to amountInr,
     "queuedAtMillis" to queuedAtMillis
 )
+
+fun DocumentSnapshot.toUserProfileSafe(): UserProfile? {
+    if (!exists()) return null
+    val legacyBlocked = getBoolean("isBlocked") == true
+    val canonicalBlocked = (getBoolean("blocked") == true) || legacyBlocked
+    val parsed = runCatching {
+        toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+    }.getOrNull()
+    if (parsed != null) {
+        return parsed.copy(
+            id = parsed.id.ifBlank { id },
+            userId = parsed.userId.ifBlank { id },
+            blocked = parsed.blocked || canonicalBlocked
+        )
+    }
+    return UserProfile(
+        id = id,
+        userId = getString("userId").orEmpty().ifBlank { id },
+        firstName = getString("firstName").orEmpty(),
+        lastName = getString("lastName").orEmpty(),
+        email = getString("email").orEmpty(),
+        planId = getString("planId").orEmpty().ifBlank { "free" },
+        planName = getString("planName").orEmpty().ifBlank { "Free Plan" },
+        dailyPlanQuota = (get("dailyPlanQuota") as? Number)?.toLong() ?: 3L,
+        dailyFreeCredits = (get("dailyFreeCredits") as? Number)?.toLong() ?: 3L,
+        paidCredits = (get("paidCredits") as? Number)?.toLong() ?: 0L,
+        lastResetDate = getString("lastResetDate").orEmpty(),
+        planExpiresAt = getTimestamp("planExpiresAt"),
+        referralCode = getString("referralCode").orEmpty(),
+        referredByCode = getString("referredByCode").orEmpty(),
+        referredByUid = getString("referredByUid").orEmpty(),
+        referredByName = getString("referredByName").orEmpty(),
+        referralBlocked = getBoolean("referralBlocked") == true,
+        isBlockedFromOrders = getBoolean("isBlockedFromOrders") == true,
+        blockReason = getString("blockReason").orEmpty(),
+        isSubscribed = getBoolean("isSubscribed") == true,
+        isTrialActive = getBoolean("isTrialActive") == true,
+        hasUsedTrial = getBoolean("hasUsedTrial") == true,
+        subscriptionStatus = getString("subscriptionStatus").orEmpty().ifBlank { "free" },
+        activePlanId = getString("activePlanId").orEmpty(),
+        activePlanName = getString("activePlanName").orEmpty(),
+        planValidityDays = (get("planValidityDays") as? Number)?.toInt() ?: 0,
+        activeGateway = getString("activeGateway").orEmpty(),
+        billingSource = getString("billingSource").orEmpty(),
+        startedAtMillis = (get("startedAtMillis") as? Number)?.toLong() ?: 0L,
+        expiresAtMillis = (get("expiresAtMillis") as? Number)?.toLong() ?: 0L,
+        autoRenewEnabled = getBoolean("autoRenewEnabled") == true,
+        giftNote = getString("giftNote").orEmpty(),
+        giftedBy = getString("giftedBy").orEmpty(),
+        giftedAtMillis = (get("giftedAtMillis") as? Number)?.toLong() ?: 0L,
+        blocked = canonicalBlocked,
+        hasCompletedOnboarding = getBoolean("hasCompletedOnboarding") == true,
+        hasSeenAppGuide = getBoolean("hasSeenAppGuide") == true,
+        hasDismissedReferralPrompt = getBoolean("hasDismissedReferralPrompt") == true,
+        syncEnabled = getBoolean("syncEnabled") != false,
+        createdAt = getTimestamp("createdAt"),
+        updatedAt = getTimestamp("updatedAt")
+    )
+}
+

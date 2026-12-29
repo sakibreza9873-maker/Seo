@@ -462,13 +462,51 @@ fun AuthScreen(
                             .fillMaxWidth()
                             .padding(bottom = 14.dp)
                     ) {
-                        Text(
-                            text = errorMessage!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = NeuErrorInk,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = errorMessage!!,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NeuErrorInk,
+                                textAlign = TextAlign.Center
+                            )
+                            TextButton(
+                                enabled = !isGoogleLoading && !isSubmitting,
+                                onClick = {
+                                    isGoogleLoading = true
+                                    authViewModel.clearMessages()
+                                    onGoogleSignInClicked(
+                                        context = context,
+                                        credentialManager = credentialManager,
+                                        onAuthSuccess = { user ->
+                                            isGoogleLoading = false
+                                            authViewModel.evaluateAuthenticatedSession(
+                                                user = user,
+                                                autoCreateIfFormFilled = true
+                                            )
+                                        },
+                                        onAuthError = { msg ->
+                                            isGoogleLoading = false
+                                            authViewModel.setError(msg)
+                                        },
+                                        scope = scope,
+                                        onAuthCancelled = {
+                                            isGoogleLoading = false
+                                        }
+                                    )
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    text = "Retry Sign-In",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = NeuMintLink
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -547,7 +585,13 @@ fun AuthScreen(
                                     color = NeuInkPrimary
                                 )
                                 Text(
-                                    text = "Access for ${state.email} has been paused by an administrator. Contact support@minesaf.in for assistance.",
+                                    text = buildString {
+                                        append("Access for ${state.email} has been paused by an administrator.")
+                                        if (state.reason.isNotBlank()) {
+                                            append("\n\nReason: ${state.reason}")
+                                        }
+                                        append("\n\nContact support@minesaf.in for assistance.")
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = NeuInkSecondary,
                                     textAlign = TextAlign.Center

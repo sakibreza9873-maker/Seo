@@ -147,45 +147,52 @@ fun MinesafSplashScreen(
         )
     }
 
+    val festivalActive = com.example.ui.components.LocalGlobalFestivalThemeState.current.isFestivalActive
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(scheme.background)
+            .then(
+                if (festivalActive) Modifier.background(scheme.background.copy(alpha = 0.22f))
+                else Modifier.background(scheme.background)
+            )
             .testTag("minesaf_splash_screen")
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val centerGlowColor = if (isDark) scheme.surfaceContainerHigh else scheme.surface
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(centerGlowColor.copy(alpha = if (isDark) 0.70f else 0.85f), scheme.background),
-                    center = Offset(size.width * 0.5f, size.height * 0.42f),
-                    radius = size.maxDimension * 0.65f
+        if (!festivalActive) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val centerGlowColor = if (isDark) scheme.surfaceContainerHigh else scheme.surface
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(centerGlowColor.copy(alpha = if (isDark) 0.70f else 0.85f), scheme.background),
+                        center = Offset(size.width * 0.5f, size.height * 0.42f),
+                        radius = size.maxDimension * 0.65f
+                    )
                 )
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        scheme.primary.copy(alpha = if (isDark) 0.20f else 0.10f),
-                        Color.Transparent
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            scheme.primary.copy(alpha = if (isDark) 0.20f else 0.10f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.30f, size.height * 0.34f),
+                        radius = size.minDimension * 0.54f * effectivePulse
                     ),
-                    center = Offset(size.width * 0.30f, size.height * 0.34f),
-                    radius = size.minDimension * 0.54f * effectivePulse
-                ),
-                radius = size.minDimension * 0.54f * effectivePulse,
-                center = Offset(size.width * 0.30f, size.height * 0.34f)
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        scheme.secondary.copy(alpha = if (isDark) 0.16f else 0.08f),
-                        Color.Transparent
+                    radius = size.minDimension * 0.54f * effectivePulse,
+                    center = Offset(size.width * 0.30f, size.height * 0.34f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            scheme.secondary.copy(alpha = if (isDark) 0.16f else 0.08f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.72f, size.height * 0.48f),
+                        radius = size.minDimension * 0.56f * effectivePulse
                     ),
-                    center = Offset(size.width * 0.72f, size.height * 0.48f),
-                    radius = size.minDimension * 0.56f * effectivePulse
-                ),
-                radius = size.minDimension * 0.56f * effectivePulse,
-                center = Offset(size.width * 0.72f, size.height * 0.48f)
-            )
+                    radius = size.minDimension * 0.56f * effectivePulse,
+                    center = Offset(size.width * 0.72f, size.height * 0.48f)
+                )
+            }
         }
 
         Column(
@@ -201,56 +208,71 @@ fun MinesafSplashScreen(
 
             Box(
                 modifier = Modifier
-                    .size(164.dp)
+                    .size(136.dp)
                     .graphicsLayer {
                         scaleX = logoScale.value * (if (reducedMotion) 1f else 0.985f + 0.015f * effectivePulse)
                         scaleY = logoScale.value * (if (reducedMotion) 1f else 0.985f + 0.015f * effectivePulse)
                         alpha = logoAlpha.value
                     }
-                    .clip(RoundedCornerShape(38.dp))
-                    .background(scheme.surface)
+                    .clip(CircleShape)
+                    .background(scheme.surface.copy(alpha = if (festivalActive) 0.78f else 0.92f))
                     .border(
                         width = 1.5.dp,
-                        color = scheme.primary.copy(alpha = 0.42f),
-                        shape = RoundedCornerShape(38.dp)
+                        color = scheme.primary.copy(alpha = 0.32f),
+                        shape = CircleShape
                     )
                     .testTag("splash_logo"),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.skripzo_brand_logo),
+                    painter = painterResource(id = R.drawable.skripzo_story_icon),
                     contentDescription = "SKRIPZO Logo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(12.dp)
+                        .clip(CircleShape)
                 )
             }
 
             Spacer(Modifier.height(22.dp))
 
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = scheme.onBackground, fontWeight = FontWeight.ExtraBold)) {
-                        append("SKRIP")
-                    }
-                    withStyle(SpanStyle(brush = brandGradient, fontWeight = FontWeight.ExtraBold)) {
-                        append("Z")
-                    }
-                    withStyle(SpanStyle(color = scheme.onBackground, fontWeight = FontWeight.ExtraBold)) {
-                        append("O")
-                    }
-                },
-                style = MaterialTheme.typography.headlineLarge.copy(
-                    fontSize = 36.sp,
-                    lineHeight = 42.sp,
-                    letterSpacing = 7.sp
-                ),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
+            Box(
                 modifier = Modifier
                     .alpha(textAlpha.value)
-                    .padding(start = 7.dp)
-                    .testTag("splash_title")
-            )
+                    .then(
+                        if (festivalActive) {
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(scheme.surface.copy(alpha = 0.80f))
+                                .padding(horizontal = 20.dp, vertical = 6.dp)
+                        } else Modifier
+                    )
+            ) {
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(color = scheme.onBackground, fontWeight = FontWeight.ExtraBold)) {
+                            append("SKRIP")
+                        }
+                        withStyle(SpanStyle(brush = brandGradient, fontWeight = FontWeight.ExtraBold)) {
+                            append("Z")
+                        }
+                        withStyle(SpanStyle(color = scheme.onBackground, fontWeight = FontWeight.ExtraBold)) {
+                            append("O")
+                        }
+                    },
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        fontSize = 36.sp,
+                        lineHeight = 42.sp,
+                        letterSpacing = 7.sp
+                    ),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .padding(start = 7.dp)
+                        .testTag("splash_title")
+                )
+            }
 
             Spacer(Modifier.height(10.dp))
 

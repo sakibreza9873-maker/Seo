@@ -64,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -124,15 +125,52 @@ private fun neuFieldColors() = OutlinedTextFieldDefaults.colors(
 @Composable
 internal fun AccountEditProfileSheet(
     profile: UserProfile,
-    onSave: (firstName: String, lastName: String, age: Int, uniqueUserId: String, youtubeHandle: String) -> Unit,
+    onSave: (
+        firstName: String,
+        lastName: String,
+        age: Int,
+        uniqueUserId: String,
+        youtubeHandle: String,
+        phoneNumber: String,
+        customPhotoUrl: String
+    ) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var firstName by remember(profile) { mutableStateOf(profile.firstName) }
     var lastName by remember(profile) { mutableStateOf(profile.lastName) }
     var ageText by remember(profile) { mutableStateOf(profile.age.toString()) }
     var uniqueUserId by remember(profile) { mutableStateOf(profile.uniqueUserId) }
     var youtubeHandle by remember(profile) { mutableStateOf(profile.youtubeHandle) }
+    var phoneDigits by remember(profile) {
+        val seed = profile.phoneNumber.ifBlank { profile.primaryPhone }
+        mutableStateOf(seed.filter(Char::isDigit).takeLast(10))
+    }
+    var phoneError by remember { mutableStateOf("") }
+    var customPhotoUrl by remember(profile) { mutableStateOf(profile.customPhotoUrl) }
+    var photoStatus by remember { mutableStateOf("") }
+
+    val googlePhotoUrl = remember(profile.userId) {
+        runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.photoUrl?.toString().orEmpty() }.getOrDefault("")
+    }
+    val customBitmap = remember(customPhotoUrl) {
+        if (customPhotoUrl.startsWith("data:image/")) com.example.core.ProfileAvatarHelper.decodeDataUriBitmap(customPhotoUrl) else null
+    }
+
+    val photoPickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val encoded = com.example.core.ProfileAvatarHelper.compressImageToDataUri(context, uri)
+            if (encoded != null) {
+                customPhotoUrl = encoded
+                photoStatus = "Custom logo ready — tap Save Changes"
+            } else {
+                photoStatus = "Could not load image. Please pick another photo."
+            }
+        }
+    }
 
     com.example.ui.components.SkripzoFloatingModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -145,7 +183,117 @@ internal fun AccountEditProfileSheet(
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            SheetHeaderRow(title = "Edit Profile", subtitle = "Update your creator identity", onDismiss = onDismiss)
+            SheetHeaderRow(title = "Edit Profile", subtitle = "Photo, identity & linked WhatsApp number", onDismiss = onDismiss)
+
+            // Avatar / Custom Channel Logo Picker Row
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = SkripzoNeuTokens.RaisedPill,
+                border = BorderStroke(1.dp, SkripzoNeuTokens.Divider),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(SkripzoNeuTokens.MintAccentSoft)
+                            .border(1.5.dp, SkripzoNeuTokens.MintRing, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when {
+                            customBitmap != null -> androidx.compose.foundation.Image(
+                                bitmap = customBitmap.asImageBitmap(),
+                                contentDescription = "Selected logo",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.size(56.dp)
+                            )
+                            customPhotoUrl.startsWith("https://") -> coil.compose.AsyncImage(
+                                model = customPhotoUrl,
+                                contentDescription = "Selected logo",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.size(56.dp)
+                            )
+                            googlePhotoUrl.isNotBlank() -> coil.compose.AsyncImage(
+                                model = googlePhotoUrl,
+                                contentDescription = "Google photo",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.size(56.dp)
+                            )
+                            else -> Text(
+                                text = firstName.take(1).uppercase().ifBlank { "S" },
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = SkripzoNeuTokens.EmeraldActive
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = if (customPhotoUrl.isNotBlank()) "Custom Channel Logo" else if (googlePhotoUrl.isNotBlank()) "Google Profile Photo" else "Profile Avatar",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = SkripzoNeuTokens.InkPrimary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = SkripzoNeuTokens.EmeraldActive,
+                                modifier = Modifier
+                                    .clickable {
+                                        photoPickerLauncher.launch(
+                                            androidx.activity.result.PickVisualMediaRequest(
+                                                androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                                            )
+                                        )
+                                    }
+                                    .testTag("account_upload_logo_btn")
+                            ) {
+                                Text(
+                                    text = "Upload Logo",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                            if (customPhotoUrl.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = SkripzoNeuTokens.CardSurface,
+                                    border = BorderStroke(1.dp, SkripzoNeuTokens.Divider),
+                                    modifier = Modifier
+                                        .clickable {
+                                            customPhotoUrl = ""
+                                            photoStatus = "Reset to Google profile photo"
+                                        }
+                                        .testTag("account_reset_photo_btn")
+                                ) {
+                                    Text(
+                                        text = "Reset",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = SkripzoNeuTokens.InkSecondary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (photoStatus.isNotBlank()) {
+                            Text(
+                                text = photoStatus,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                color = SkripzoNeuTokens.EmeraldActive
+                            )
+                        }
+                    }
+                }
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -200,15 +348,44 @@ internal fun AccountEditProfileSheet(
                 modifier = Modifier.fillMaxWidth().testTag("account_edit_youtube")
             )
 
+            OutlinedTextField(
+                value = phoneDigits,
+                onValueChange = { raw ->
+                    val cleaned = raw.filter(Char::isDigit).take(10)
+                    phoneDigits = cleaned
+                    if (cleaned.isEmpty() || cleaned.length == 10) phoneError = ""
+                },
+                label = { Text("Mobile / WhatsApp Number (No OTP)") },
+                prefix = { Text("+91 ", fontWeight = FontWeight.SemiBold, color = SkripzoNeuTokens.InkPrimary) },
+                placeholder = { Text("10-digit Indian mobile number") },
+                isError = phoneError.isNotBlank(),
+                supportingText = if (phoneError.isNotBlank()) {
+                    { Text(phoneError, color = SkripzoNeuTokens.Danger) }
+                } else {
+                    { Text("Optional contact number for account support. No OTP needed.", color = SkripzoNeuTokens.InkMuted) }
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                shape = RoundedCornerShape(14.dp),
+                colors = neuFieldColors(),
+                modifier = Modifier.fillMaxWidth().testTag("account_edit_phone")
+            )
+
             Spacer(Modifier.height(4.dp))
             SkripzoNeuButton(
                 onClick = {
+                    if (phoneDigits.isNotEmpty() && phoneDigits.length != 10) {
+                        phoneError = "Please enter a valid 10-digit mobile number"
+                        return@SkripzoNeuButton
+                    }
                     onSave(
                         firstName.trim(),
                         lastName.trim(),
                         (ageText.toIntOrNull() ?: 18).coerceIn(13, 120),
                         uniqueUserId.trim(),
-                        youtubeHandle.trim()
+                        youtubeHandle.trim(),
+                        if (phoneDigits.length == 10) "+91$phoneDigits" else "",
+                        customPhotoUrl
                     )
                 },
                 isAccent = true,
@@ -756,7 +933,7 @@ internal fun AccountHelpSupportHubSheet(
                     HelpHubTab.PRIVACY -> cmsConfig.privacy
                     HelpHubTab.TERMS -> cmsConfig.terms
                     HelpHubTab.REFUND -> cmsConfig.refundPolicy.ifBlank {
-                        "All SKRIPZO plans are billed in INR (₹) with applicable GST clearly displayed before payment. Refunds for duplicate or failed INR charges are processed within 5–7 business days via Razorpay after verification at support@minesaf.in."
+                        "All SKRIPZO subscriptions are processed securely via Google Play Billing. Refunds and cancellations are managed directly through your Google Play account settings or by contacting support@minesaf.in."
                     }
                     HelpHubTab.ABOUT -> cmsConfig.aboutUs.ifBlank {
                         "SKRIPZO is a creator studio by minesaf.in helping creators write scripts, hooks, SEO packs, and Shorts with calm focus. Support: support@minesaf.in"

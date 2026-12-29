@@ -10,10 +10,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
+import com.example.core.AdEligibilityState
+import com.example.core.AdGateManager
 import com.example.core.DeviceUtils
+import com.example.core.EntitlementCache
 import com.example.core.MediaExportUtils
-import com.example.core.RazorpayCheckoutBridge
-import com.example.core.RazorpayCheckoutEvent
 import com.example.data.ai.CooldownActiveException
 import com.example.data.ai.CoreEngine
 import com.example.data.ai.MinesafAiRepository
@@ -42,7 +43,6 @@ import com.example.data.model.CreditLog
 import com.example.data.model.EditTarget
 import com.example.data.model.PaymentCheckoutReceipt
 import com.example.data.model.PaymentRecord
-import com.example.data.model.PendingSubscriptionReport
 import com.example.data.model.PlansConfig
 import com.example.data.model.PlatformPreset
 import com.example.data.model.PreferenceAction
@@ -60,6 +60,7 @@ import com.example.data.model.StyleAngle
 import com.example.data.model.SubscriptionPlanConfig
 import com.example.data.model.SupportConfig
 import com.example.data.model.ThemeMode
+import com.example.data.model.TrialEligibilityState
 import com.example.data.model.UserNotification
 import com.example.data.model.UserProfile
 import com.example.data.model.WithdrawalRequest
@@ -308,9 +309,23 @@ class MinesafMainViewModel(
     val studioControls: StateFlow<StudioControlsConfig> = firestoreRepository.observeStudioControlsConfig()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), StudioControlsConfig())
 
-    val isAdFreeUser: StateFlow<Boolean> = userProfile
-        .map { it?.hasActivePaidPlan() == true }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), false)
+    private val initialCachedEntitlement = EntitlementCache.readCached(appContext, currentUserId)
+
+    private val _adEligibilityState = MutableStateFlow(
+        EntitlementCache.initialState(appContext, currentUserId)
+    )
+    val adEligibilityState: StateFlow<AdEligibilityState> = _adEligibilityState.asStateFlow()
+
+    val isAdFreeUser: StateFlow<Boolean> = _adEligibilityState
+        .map { it == AdEligibilityState.HIDE_ADS }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            _adEligibilityState.value == AdEligibilityState.HIDE_ADS
+        )
+
+    private val _trialEligibility = MutableStateFlow(TrialEligibilityState(loading = true))
+    val trialEligibility: StateFlow<TrialEligibilityState> = _trialEligibility.asStateFlow()
 
     // --- Live Commerce, Payment Ledger, Referrals & Notifications ---
     val myPaymentRecords: StateFlow<List<PaymentRecord>> = commerceRepository.observeMyPaymentRecords(currentUserId)
@@ -354,9 +369,6 @@ class MinesafMainViewModel(
     val unreadNotificationCount: StateFlow<Int> = notifications
         .map { list -> list.count { !it.isBroadcast && !it.read } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0)
-
-    val pendingReports: StateFlow<List<PendingSubscriptionReport>> = commerceRepository.observeMyPendingReports(currentUserId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     val referralRewards: StateFlow<List<ReferralReward>> = commerceRepository.observeMyReferralRewards(currentUserId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -623,9 +635,32 @@ class MinesafMainViewModel(
     init {
         observeProfileAndGuard()
         observeRemoteConfigs()
-        observeRazorpayResults()
+        refreshTrialEligibility()
         viewModelScope.launch {
             firestoreRepository.pruneExpiredCreditLogs(currentUserId)
+        }
+    }
+
+    fun refreshTrialEligibility() {
+        if (currentUserId.isBlank()) return
+        viewModelScope.launch {
+            _trialEligibility.update { it.copy(loading = true) }
+            com.example.core.BillingVerificationManager.checkTrialEligibility()
+                .onSuccess { state ->
+                    _trialEligibility.value = state
+                }
+                .onFailure { err ->
+                    val alreadyUsed = _userProfile.value?.hasUsedTrial == true
+                    _trialEligibility.update {
+                        it.copy(
+                            loading = false,
+                            checked = false,
+                            eligible = !alreadyUsed,
+                            hasUsedTrial = alreadyUsed,
+                            reason = err.localizedMessage ?: "Using profile eligibility until server responds."
+                        )
+                    }
+                }
         }
     }
 
@@ -643,14 +678,32 @@ class MinesafMainViewModel(
                 .collect { profile ->
                     if (profile != null) {
                         _userProfile.value = profile
-                        if (profile.referredByCode.isNotBlank() || !isWithinSevenDaysOfAccountCreation(profile)) {
-                            dismissNewUserReferralPopup()
+                        EntitlementCache.updateFromProfile(appContext, currentUserId, profile)
+                        _adEligibilityState.value = AdGateManager.resolveEligibility(profile, initialCachedEntitlement)
+                        if (profile.hasUsedTrial) {
+                            _trialEligibility.update { cur ->
+                                if (cur.eligible || !cur.hasUsedTrial) {
+                                    cur.copy(eligible = false, hasUsedTrial = true)
+                                } else cur
+                            }
+                        }
+                        if (profile.hasDismissedReferralPrompt || profile.referredByCode.isNotBlank() || !isWithinSevenDaysOfAccountCreation(profile)) {
+                            sessionStore.dismissNewUserReferralPopupPermanently(currentUserId)
+                            _showNewUserReferralPopup.value = false
+                            if (!profile.hasDismissedReferralPrompt) {
+                                viewModelScope.launch {
+                                    firestoreRepository.updateUserOnboardingFlags(
+                                        uid = currentUserId,
+                                        hasDismissedReferralPrompt = true
+                                    )
+                                }
+                            }
                         } else {
                             _showNewUserReferralPopup.value =
                                 sessionStore.shouldShowNewUserReferralPopup(currentUserId)
                         }
                         applyEnginesUpdate(_engines.value)
-                        // Ensure unique referral code (fsqnovXXXX / msrXXXX) is always assigned
+                        // Ensure unique referral code (SKRXXXXXX) is always assigned
                         if (!DeviceUtils.isValidReferralCodeFormat(profile.referralCode)) {
                             firestoreRepository.ensureReferralCodeAssigned(profile, referralConfig.value.codePrefix)
                         }
@@ -714,293 +767,34 @@ class MinesafMainViewModel(
         }
     }
 
-    private var pendingSubscriptionPromoCode: String = ""
-    private var pendingSubscriptionPromoDiscount: Int = 0
-
-    private fun observeRazorpayResults() {
-        viewModelScope.launch {
-            RazorpayCheckoutBridge.events.collect { event ->
-                val kind = when (event) {
-                    is RazorpayCheckoutEvent.Success -> event.checkoutKind
-                    is RazorpayCheckoutEvent.Failure -> event.checkoutKind
-                }
-                if (kind != "subscription") return@collect
-                when (event) {
-                    is RazorpayCheckoutEvent.Success -> {
-                        val appliedPromo = pendingSubscriptionPromoCode
-                        val appliedPromoDiscount = pendingSubscriptionPromoDiscount
-                        pendingSubscriptionPromoCode = ""
-                        pendingSubscriptionPromoDiscount = 0
-                        if (appliedPromo.isNotBlank() && currentUserId.isNotBlank()) {
-                            viewModelScope.launch {
-                                com.example.core.PromoCodeManager(appContext)
-                                    .recordRedemption(appliedPromo, currentUserId)
-                            }
-                        }
-                        val profile = _userProfile.value
-                            ?: firestoreRepository.getUserProfileOnce(currentUserId).getOrNull()
-                            ?: if (currentUserId.isNotBlank()) {
-                                UserProfile(
-                                    id = currentUserId,
-                                    userId = currentUserId,
-                                    email = Firebase.auth.currentUser?.email.orEmpty()
-                                )
-                            } else {
-                                return@collect
-                            }
-                        val effectiveGst = plansConfig.value.effectiveGstPercent
-                        val resolvedMode = plansConfig.value.effectiveMode
-                        val matchedPlan = plansConfig.value.plans.firstOrNull { it.id == event.planId }
-                            ?: SubscriptionPlanConfig(
-                                id = event.planId,
-                                name = event.planName,
-                                durationDays = 30,
-                                priceInr = event.baseAmountInr,
-                                gstPercent = effectiveGst,
-                                dailyCredits = 40
-                            )
-                        // STRICT GUARD: Reject any non-genuine or blank Razorpay payment ID
-                        if (!RazorpayCheckoutBridge.isValidPaymentId(event.paymentId)) {
-                            val invalidMsg = "Payment was not completed (invalid Razorpay payment reference). No subscription was activated."
-                            if (event.paymentRecordDocId.isNotBlank()) {
-                                commerceRepository.markPaymentRecordFailed(
-                                    paymentRecordDocId = event.paymentRecordDocId,
-                                    reason = "Cancelled / invalid reference: $invalidMsg"
-                                )
-                            }
-                            _errorBanner.value = invalidMsg
-                            _lastPaymentReceipt.value = PaymentCheckoutReceipt(
-                                success = false,
-                                subscriptionId = event.subscriptionId,
-                                paymentId = "",
-                                planId = matchedPlan.id,
-                                planName = matchedPlan.name,
-                                baseAmountInr = event.baseAmountInr,
-                                gstAmountInr = event.gstAmountInr,
-                                totalAmountInr = event.totalAmountInr,
-                                queued = event.isQueuedPurchase,
-                                mode = resolvedMode,
-                                message = invalidMsg,
-                                cancelled = true
-                            )
-                            return@collect
-                        }
-
-                        _isProcessingCommerce.value = true
-                        try {
-                            var verificationMethod = "razorpay_sdk"
-                            val providersCfg = apiProvidersConfig.value
-                            // Only run optional server HMAC check when both orderId and signature were issued by the order endpoint;
-                            // if the backend is an AI/extraction host without /api/payments/verify, fall back cleanly to razorpay_sdk.
-                            if (providersCfg.hasValidHttpsBackend && event.orderId.isNotBlank() && event.signature.isNotBlank()) {
-                                val idToken = runCatching {
-                                    Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
-                                }.getOrNull().orEmpty()
-                                if (idToken.isNotBlank()) {
-                                    val serverVerify = runCatching {
-                                        serverAiApiService.verifyRazorpayPayment(
-                                            backendBaseUrl = providersCfg.backendBaseUrl,
-                                            firebaseIdToken = idToken,
-                                            paymentId = event.paymentId,
-                                            orderId = event.orderId,
-                                            signature = event.signature,
-                                            subscriptionId = event.subscriptionId,
-                                            planId = event.planId,
-                                            amountInr = event.totalAmountInr
-                                        )
-                                    }.getOrNull()
-                                    if (serverVerify != null && serverVerify.isSuccess && serverVerify.getOrNull() == true) {
-                                        verificationMethod = "server_hmac"
-                                    }
-                                }
-                            }
-
-                            val cfgSnap = plansConfig.value
-                            commerceRepository.finalizePaymentRecordSuccess(
-                                paymentRecordDocId = event.paymentRecordDocId,
-                                paymentId = event.paymentId,
-                                orderId = event.orderId,
-                                signature = event.signature,
-                                queued = event.isQueuedPurchase,
-                                verificationMethod = verificationMethod,
-                                fallbackProfile = profile,
-                                fallbackPlan = matchedPlan,
-                                fallbackSubscriptionId = event.subscriptionId,
-                                fallbackBaseAmountInr = event.baseAmountInr,
-                                fallbackGstAmountInr = event.gstAmountInr,
-                                fallbackTotalInr = event.totalAmountInr,
-                                fallbackMode = resolvedMode,
-                                promoCode = appliedPromo,
-                                discountAmountInr = appliedPromoDiscount,
-                                gstEnabled = cfgSnap.gstEnabled && cfgSnap.effectiveGstPercent > 0,
-                                gstPercent = cfgSnap.effectiveGstPercent,
-                                gstOffLabel = cfgSnap.effectiveGstOffLabel
-                            )
-
-                            val res = commerceRepository.activateOrQueueSubscriptionPlan(
-                                profile = profile,
-                                plan = matchedPlan,
-                                paymentId = event.paymentId,
-                                subscriptionId = event.subscriptionId,
-                                totalPaidInr = event.totalAmountInr,
-                                referralConfig = referralConfig.value,
-                                paymentRecordDocId = event.paymentRecordDocId,
-                                baseAmountInr = event.baseAmountInr.coerceAtLeast(1)
-                            )
-                            res.onSuccess { (updatedProfile, wasQueued) ->
-                                _userProfile.value = updatedProfile
-                                runCatching {
-                                    CachedSessionStore(appContext).saveVerifiedSession(
-                                        uid = currentUserId,
-                                        deviceId = updatedProfile.activeDeviceId.ifBlank { DeviceUtils.getConsistentDeviceId(appContext) },
-                                        profile = updatedProfile
-                                    )
-                                }
-                                // Commission preview strictly on Base Plan Price excluding GST
-                                val paidBase = if (event.baseAmountInr > 0) event.baseAmountInr else matchedPlan.priceInr
-                                val refBonus = referralConfig.value.calculateCommissionInr(paidBase, matchedPlan.priceInr)
-                                val commPercent = referralConfig.value.effectiveCommissionPercent
-                                val msg = if (wasQueued) {
-                                    "Backup plan queued and ready."
-                                } else {
-                                    "Your Ad-Free Studio is now active."
-                                }
-                                _toastMessage.value = msg
-                                _lastPaymentReceipt.value = PaymentCheckoutReceipt(
-                                    success = true,
-                                    subscriptionId = event.subscriptionId,
-                                    paymentId = event.paymentId,
-                                    planId = matchedPlan.id,
-                                    planName = matchedPlan.name,
-                                    baseAmountInr = event.baseAmountInr,
-                                    gstAmountInr = event.gstAmountInr,
-                                    totalAmountInr = event.totalAmountInr,
-                                    queued = wasQueued,
-                                    mode = resolvedMode,
-                                    message = msg,
-                                    promoCode = appliedPromo,
-                                    discountAmountInr = appliedPromoDiscount,
-                                    gstEnabled = cfgSnap.gstEnabled && cfgSnap.effectiveGstPercent > 0,
-                                    gstPercent = cfgSnap.effectiveGstPercent,
-                                    gstOffLabel = cfgSnap.effectiveGstOffLabel,
-                                    aiCreditsGranted = matchedPlan.effectiveAiCredits,
-                                    durationDays = matchedPlan.durationDays
-                                )
-                            }.onFailure { err ->
-                                val errMsg = err.localizedMessage.orEmpty()
-                                val failMsg = if (errMsg.contains("Only 2 plans are allowed", ignoreCase = true)) {
-                                    UserProfile.MAX_PLANS_LIMIT_MESSAGE
-                                } else {
-                                    "Your payment was received, but activation is still syncing. Retry now or report it for quick verification."
-                                }
-                                _errorBanner.value = failMsg
-                                _lastPaymentReceipt.value = PaymentCheckoutReceipt(
-                                    success = false,
-                                    subscriptionId = event.subscriptionId,
-                                    paymentId = event.paymentId,
-                                    planId = matchedPlan.id,
-                                    planName = matchedPlan.name,
-                                    baseAmountInr = event.baseAmountInr,
-                                    gstAmountInr = event.gstAmountInr,
-                                    totalAmountInr = event.totalAmountInr,
-                                    queued = event.isQueuedPurchase,
-                                    mode = resolvedMode,
-                                    message = failMsg
-                                )
-                            }
-                        } finally {
-                            _isProcessingCommerce.value = false
-                        }
-                    }
-
-                    is RazorpayCheckoutEvent.Failure -> {
-                        pendingSubscriptionPromoCode = ""
-                        pendingSubscriptionPromoDiscount = 0
-                        val resolvedMode = plansConfig.value.effectiveMode
-                        val note = if (event.isCancelled) {
-                            if (event.message.contains("cancel", ignoreCase = true)) {
-                                event.message
-                            } else {
-                                "Cancelled by user: ${event.message}"
-                            }
-                        } else {
-                            event.message
-                        }
-                        if (event.paymentRecordDocId.isNotBlank()) {
-                            commerceRepository.markPaymentRecordFailed(
-                                paymentRecordDocId = event.paymentRecordDocId,
-                                reason = note
-                            )
-                        }
-                        val prefix = if (event.isCancelled) "Payment cancelled" else "Payment not completed"
-                        val failText = "$prefix (${event.subscriptionId.ifBlank { "checkout" }}): ${event.message}"
-                        _errorBanner.value = failText
-                        if (event.subscriptionId.isNotBlank()) {
-                            _lastPaymentReceipt.value = PaymentCheckoutReceipt(
-                                success = false,
-                                subscriptionId = event.subscriptionId,
-                                paymentId = "",
-                                planId = event.planId,
-                                planName = event.planName,
-                                baseAmountInr = event.baseAmountInr,
-                                gstAmountInr = event.gstAmountInr,
-                                totalAmountInr = event.totalAmountInr,
-                                queued = event.isQueuedPurchase,
-                                mode = resolvedMode,
-                                message = event.message,
-                                cancelled = event.isCancelled
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     fun dismissPaymentReceipt() {
         _lastPaymentReceipt.value = null
     }
 
     fun retryPendingActivation(receipt: PaymentCheckoutReceipt) {
-        val currentProfile = _userProfile.value ?: return
-        val cleanPayId = receipt.paymentId.trim()
-        if (cleanPayId.isBlank()) {
-            _toastMessage.value = "No completed payment found to retry. Please try again."
-            return
-        }
-        val matchedPlan = plansConfig.value.plans.firstOrNull { it.id == receipt.planId }
-            ?: com.example.data.model.defaultSubscriptionPlans(0).firstOrNull { it.id == receipt.planId }
-            ?: return
         viewModelScope.launch {
             _isProcessingCommerce.value = true
             try {
-                val res = commerceRepository.activateOrQueueSubscriptionPlan(
-                    profile = currentProfile,
-                    plan = matchedPlan,
-                    paymentId = cleanPayId,
-                    subscriptionId = receipt.subscriptionId,
-                    totalPaidInr = receipt.totalAmountInr.coerceAtLeast(matchedPlan.priceInr),
-                    referralConfig = referralConfig.value,
-                    baseAmountInr = receipt.baseAmountInr.coerceAtLeast(matchedPlan.priceInr)
+                com.example.core.BillingVerificationManager.syncAndRecoverPurchases(
+                    context = appContext,
+                    uid = currentUserId,
+                    profile = _userProfile.value,
+                    availablePlans = plansConfig.value.plans
                 )
-                res.onSuccess { (updatedProfile, wasQueued) ->
-                    _userProfile.value = updatedProfile
-                    val okMsg = if (wasQueued) "Backup plan queued and ready." else "Your Ad-Free Studio is now active."
+                val freshProfile = firestoreRepository.getUserProfileOnce(currentUserId).getOrNull()
+                if (freshProfile != null) {
+                    _userProfile.value = freshProfile
+                    EntitlementCache.updateFromProfile(appContext, currentUserId, freshProfile)
+                    _adEligibilityState.value = AdGateManager.resolveEligibility(freshProfile, initialCachedEntitlement)
+                }
+                val nowActive = freshProfile?.hasActivePaidPlan() == true
+                if (nowActive) {
+                    val okMsg = "Your Ad-Free Studio is active."
                     _toastMessage.value = okMsg
                     _errorBanner.value = null
-                    _lastPaymentReceipt.value = receipt.copy(
-                        success = true,
-                        queued = wasQueued,
-                        message = okMsg
-                    )
-                }.onFailure { err ->
-                    val clean = err.localizedMessage.orEmpty()
-                    val friendly = if (clean.contains("Only 2 plans are allowed", ignoreCase = true)) {
-                        UserProfile.MAX_PLANS_LIMIT_MESSAGE
-                    } else {
-                        "Your payment is still syncing. Please wait a moment or tap Report Pending Issue."
-                    }
-                    _toastMessage.value = friendly
+                    _lastPaymentReceipt.value = receipt.copy(success = true, queued = false, message = okMsg)
+                } else {
+                    _toastMessage.value = "Still verifying Google Play purchase. Try again in a few seconds."
                 }
             } finally {
                 _isProcessingCommerce.value = false
@@ -1032,188 +826,29 @@ class MinesafMainViewModel(
         _toastMessage.value = msg
     }
 
-    // --- Subscriptions (+ GST), In-App Razorpay SDK Checkout, Payment Ledger & Pending Reports ---
     fun launchPlanCheckout(
         activity: Activity?,
         plan: SubscriptionPlanConfig,
         promoCode: String = "",
-        promoDiscountInr: Int = 0
+        @Suppress("UNUSED_PARAMETER") promoDiscountInr: Int = 0
     ) {
-        val act = activity
-        if (act == null) {
-            _errorBanner.value = "Unable to open in-app Razorpay checkout right now."
-            return
-        }
-        val profile = _userProfile.value
-        if (profile == null) {
-            _errorBanner.value = "Loading creator profile... please try again."
-            return
-        }
-        // STRICT 2-PLAN LIMIT GUARD (1 Active Plan + 1 Backup Plan max per account)
-        if (profile.hasReachedMaxPlanLimit()) {
-            _errorBanner.value = UserProfile.MAX_PLANS_LIMIT_MESSAGE
-            _toastMessage.value = UserProfile.MAX_PLANS_LIMIT_MESSAGE
-            return
-        }
-        val cfg = plansConfig.value
-        if (!cfg.razorpayEnabled) {
-            _errorBanner.value = "Subscriptions checkout is temporarily paused by Admin."
-            return
-        }
-        if (!cfg.hasValidRazorpayKey) {
-            _errorBanner.value = "Razorpay API Key ID is not configured yet. Connect your Razorpay Key ID & Secret in the Admin Panel first."
-            return
-        }
-        val effectiveGst = cfg.effectiveGstPercent
-        val safeDiscount = promoDiscountInr.coerceIn(0, (plan.priceInr - 1).coerceAtLeast(0))
-        val discountedBase = (plan.priceInr - safeDiscount).coerceAtLeast(1)
-        var resolvedBase = discountedBase
-        var resolvedGst = kotlin.math.round((discountedBase * effectiveGst) / 100.0).toInt()
-        var resolvedTotal = (resolvedBase + resolvedGst).coerceAtLeast(1)
-        pendingSubscriptionPromoCode = if (safeDiscount > 0) promoCode.trim().uppercase() else ""
-        pendingSubscriptionPromoDiscount = safeDiscount
-        val providersCfg = apiProvidersConfig.value
-
+        val act = activity ?: return
+        val profile = _userProfile.value ?: return
         viewModelScope.launch {
             _isProcessingCommerce.value = true
             _errorBanner.value = null
-            _checkoutStatusLabel.value = "Checking plan limit & preparing Razorpay checkout..."
+            _checkoutStatusLabel.value = "Opening Google Play AutoPay..."
             try {
-                // Verify live server profile before launching payment so a user with 1 Active + 1 Backup plan is never charged for a 3rd plan
-                val liveProfile = firestoreRepository.getUserProfileOnce(currentUserId).getOrNull() ?: profile
-                _userProfile.value = liveProfile
-                if (liveProfile.hasReachedMaxPlanLimit()) {
-                    _errorBanner.value = UserProfile.MAX_PLANS_LIMIT_MESSAGE
-                    _toastMessage.value = UserProfile.MAX_PLANS_LIMIT_MESSAGE
-                    return@launch
-                }
-                val isQueued = liveProfile.hasActivePaidPlan()
-                val subId = DeviceUtils.generateSubscriptionId()
-                var effectiveKeyId = RazorpayCheckoutBridge.sanitizeKeyId(cfg.razorpayKeyId)
-                var effectiveMode = RazorpayCheckoutBridge.resolveModeForKey(effectiveKeyId, cfg.effectiveMode)
-                var razorpayOrderId = ""
-                var preCreatedDocId = ""
-
-                // 1. If Server Backend URL is configured, try creating an official Razorpay Order; fall back cleanly to direct SDK if unavailable
-                if (providersCfg.hasValidHttpsBackend) {
-                    _checkoutStatusLabel.value = "Creating secure Razorpay Order..."
-                    val idToken = runCatching {
-                        Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
-                    }.getOrNull().orEmpty()
-                    if (idToken.isNotBlank()) {
-                        val orderRes = runCatching {
-                            serverAiApiService.createRazorpayOrder(
-                                backendBaseUrl = providersCfg.backendBaseUrl,
-                                firebaseIdToken = idToken,
-                                planId = plan.id,
-                                subscriptionId = subId,
-                                amountInr = resolvedTotal
-                            )
-                        }.getOrNull()
-                        if (orderRes != null && orderRes.isSuccess) {
-                            val order = orderRes.getOrThrow()
-                            razorpayOrderId = order.orderId
-                            if (order.keyId.isNotBlank()) {
-                                effectiveKeyId = RazorpayCheckoutBridge.sanitizeKeyId(order.keyId)
-                                effectiveMode = RazorpayCheckoutBridge.resolveModeForKey(effectiveKeyId, order.mode)
-                            }
-                            if (order.amountInr >= 1) {
-                                resolvedTotal = order.amountInr
-                                resolvedBase = order.baseAmountInr
-                                resolvedGst = order.gstAmountInr
-                            }
-                            preCreatedDocId = order.paymentRecordDocId
-                        }
-                    }
-                }
-
-                // 2. Preflight verify Razorpay Key ID (+ Order ID) without false-blocking valid keys
-                _checkoutStatusLabel.value = "Verifying Razorpay gateway connection..."
-                val preflight = RazorpayCheckoutBridge.preflightCheck(
-                    keyId = effectiveKeyId,
-                    amountPaise = resolvedTotal.toLong() * 100L,
-                    orderId = razorpayOrderId
-                )
-                if (!preflight.ok) {
-                    if (preCreatedDocId.isNotBlank()) {
-                        commerceRepository.markPaymentRecordFailed(preCreatedDocId, preflight.errorMessage)
-                    } else {
-                        commerceRepository.createInitiatedPaymentRecord(
-                            profile = profile,
-                            subscriptionId = subId,
-                            plan = plan,
-                            baseAmountInr = resolvedBase,
-                            gstAmountInr = resolvedGst,
-                            totalPaidInr = resolvedTotal,
-                            mode = effectiveMode,
-                            verificationMethod = "razorpay_sdk",
-                            queued = isQueued,
-                            initialStatus = "failed",
-                            orderId = razorpayOrderId,
-                            adminNote = preflight.errorMessage
-                        )
-                    }
-                    _errorBanner.value = preflight.errorMessage
-                    _lastPaymentReceipt.value = PaymentCheckoutReceipt(
-                        success = false,
-                        subscriptionId = subId,
-                        paymentId = "",
-                        planId = plan.id,
-                        planName = plan.name,
-                        baseAmountInr = resolvedBase,
-                        gstAmountInr = resolvedGst,
-                        totalAmountInr = resolvedTotal,
-                        queued = isQueued,
-                        mode = effectiveMode,
-                        message = preflight.errorMessage
-                    )
-                    return@launch
-                }
-
-                // 3. Record initiated ledger entry (or reuse server-created record docId)
-                val recDocId = if (preCreatedDocId.isNotBlank()) {
-                    preCreatedDocId
-                } else {
-                    commerceRepository.createInitiatedPaymentRecord(
-                        profile = profile,
-                        subscriptionId = subId,
-                        plan = plan,
-                        baseAmountInr = resolvedBase,
-                        gstAmountInr = resolvedGst,
-                        totalPaidInr = resolvedTotal,
-                        mode = effectiveMode,
-                        verificationMethod = "razorpay_sdk",
-                        queued = isQueued,
-                        initialStatus = "initiated",
-                        orderId = razorpayOrderId,
-                        promoCode = pendingSubscriptionPromoCode,
-                        discountAmountInr = pendingSubscriptionPromoDiscount,
-                        gstEnabled = cfg.gstEnabled && effectiveGst > 0,
-                        gstPercent = effectiveGst,
-                        gstOffLabel = cfg.effectiveGstOffLabel
-                    ).getOrNull().orEmpty()
-                }
-
-                _checkoutStatusLabel.value = "Launching in-app Razorpay Checkout..."
-                val launchRes = RazorpayCheckoutBridge.launchSubscriptionCheckout(
+                val res = com.example.core.BillingVerificationManager.launchSubscriptionPurchase(
                     activity = act,
-                    razorpayKeyId = effectiveKeyId,
-                    subscriptionId = subId,
-                    paymentRecordDocId = recDocId,
-                    planId = plan.id,
-                    planName = plan.name,
-                    baseAmountInr = resolvedBase,
-                    gstAmountInr = resolvedGst,
-                    totalAmountInr = resolvedTotal,
+                    uid = currentUserId,
                     userEmail = profile.email,
-                    userName = profile.fullName,
-                    isQueuedPurchase = isQueued,
-                    razorpayOrderId = razorpayOrderId
+                    plan = plan,
+                    isTrialEligible = trialEligibility.value.eligible,
+                    appliedPromoCode = promoCode.trim().uppercase()
                 )
-                launchRes.onFailure { err ->
-                    val msg = err.localizedMessage ?: "Razorpay checkout could not be launched."
-                    if (recDocId.isNotBlank()) commerceRepository.markPaymentRecordFailed(recDocId, msg)
-                    _errorBanner.value = msg
+                if (!res.launched) {
+                    _errorBanner.value = res.message
                 }
             } finally {
                 _checkoutStatusLabel.value = null
@@ -1222,70 +857,17 @@ class MinesafMainViewModel(
         }
     }
 
-    private val _lastSubmittedSubscriptionReport = MutableStateFlow<PendingSubscriptionReport?>(null)
-    val lastSubmittedSubscriptionReport: StateFlow<PendingSubscriptionReport?> = _lastSubmittedSubscriptionReport.asStateFlow()
-
-    private val _pendingReportSubmitError = MutableStateFlow<String?>(null)
-    val pendingReportSubmitError: StateFlow<String?> = _pendingReportSubmitError.asStateFlow()
-
-    fun clearPendingSubscriptionReportDialogState() {
-        _lastSubmittedSubscriptionReport.value = null
-        _pendingReportSubmitError.value = null
-    }
-
-    fun submitPendingSubscriptionReport(
-        plan: SubscriptionPlanConfig,
-        amountPaidInr: Int,
-        paymentReference: String,
-        whatsappNumber: String,
-        issueNote: String,
-        subscriptionId: String = "",
-        paymentStatus: String = "pending",
-        onSuccess: (PendingSubscriptionReport) -> Unit = {}
-    ) {
-        val currentProfile = _userProfile.value ?: UserProfile(
-            userId = currentUserId,
-            email = Firebase.auth.currentUser?.email.orEmpty(),
-            firstName = Firebase.auth.currentUser?.displayName.orEmpty().ifBlank { "Creator" }
-        )
-        val whatsappError = com.example.data.model.validateReportWhatsappNumber(whatsappNumber)
-        if (whatsappError != null) {
-            _pendingReportSubmitError.value = whatsappError
-            return
-        }
-        val cleanWhatsapp = com.example.data.model.normalizeReportWhatsappNumber(whatsappNumber)
-        viewModelScope.launch {
-            _isProcessingCommerce.value = true
-            _pendingReportSubmitError.value = null
-            _errorBanner.value = null
-            try {
-                commerceRepository.submitPendingSubscriptionReport(
-                    profile = currentProfile,
-                    plan = plan,
-                    amountPaidInr = amountPaidInr,
-                    paymentReference = paymentReference,
-                    whatsappNumber = cleanWhatsapp,
-                    issueNote = issueNote,
-                    subscriptionId = subscriptionId,
-                    paymentStatus = paymentStatus
-                ).onSuccess { savedReport ->
-                    _lastSubmittedSubscriptionReport.value = savedReport
-                    _pendingReportSubmitError.value = null
-                    _toastMessage.value = "Report Submitted (#${savedReport.id.take(8).uppercase()}) • WhatsApp: $cleanWhatsapp"
-                    onSuccess(savedReport)
-                }.onFailure { err ->
-                    val errMsg = err.localizedMessage ?: "Could not submit report. Please check your connection and tap Retry."
-                    _pendingReportSubmitError.value = errMsg
-                }
-            } finally {
-                _isProcessingCommerce.value = false
-            }
-        }
-    }
-
     fun dismissNewUserReferralPopup() {
         sessionStore.dismissNewUserReferralPopupPermanently(currentUserId)
         _showNewUserReferralPopup.value = false
+        if (currentUserId.isNotBlank()) {
+            viewModelScope.launch {
+                firestoreRepository.updateUserOnboardingFlags(
+                    uid = currentUserId,
+                    hasDismissedReferralPrompt = true
+                )
+            }
+        }
     }
 
     fun isWithinSevenDaysOfAccountCreation(profile: UserProfile? = _userProfile.value): Boolean {
@@ -1650,6 +1232,7 @@ class MinesafMainViewModel(
                     }
                 }
             } finally {
+                com.example.core.FastAudioCompressor.cleanupTempFiles(emptyList())
                 _studioState.update {
                     it.copy(
                         isExtractingVideo = false,
@@ -1765,6 +1348,7 @@ class MinesafMainViewModel(
                     )
                 }
             } finally {
+                com.example.core.FastAudioCompressor.cleanupTempFiles(emptyList())
                 _studioState.update {
                     it.copy(
                         isExtractingAudio = false,
@@ -1857,8 +1441,9 @@ class MinesafMainViewModel(
 
     fun fetchYouTubeLink(rawUrl: String) {
         val cleanUrl = rawUrl.trim()
-        if (!com.example.core.YouTubeLinkFetcher.isValidYouTubeUrl(cleanUrl)) {
-            _toastMessage.value = "Please paste a valid YouTube video link."
+        val platform = com.example.core.UniversalMediaExtractor.detectPlatform(cleanUrl)
+        if (cleanUrl.isBlank() || platform == com.example.core.MediaPlatform.UNKNOWN) {
+            _toastMessage.value = "Paste a valid video link (YouTube, Instagram, Facebook, Snapchat, TikTok, or X)."
             return
         }
         activeMediaJob?.cancel()
@@ -1870,31 +1455,55 @@ class MinesafMainViewModel(
                     isFetchingYouTube = true,
                     youtubeFetchStep = 1,
                     youtubeFetchProgress = 0.14f,
-                    youtubeFetchStage = "Verifying YouTube link...",
-                    youtubeSourceLabel = "YouTube Link",
+                    youtubeFetchStage = "Detected ${platform.label} — extracting...",
+                    youtubeSourceLabel = platform.label,
                     mediaExtractFailed = false,
                     mediaExtractError = null,
                     mediaNeedsSpeechPermission = false
                 )
             }
             try {
-                val res = com.example.core.YouTubeLinkFetcher.fetchVideoContext(
+                val res = com.example.core.UniversalMediaExtractor.extractFromUrl(
+                    context = appContext,
                     rawUrl = cleanUrl,
-                    onStep = { step, progress, subtitle ->
+                    preferredLanguage = _studioState.value.inputLanguage,
+                    onProgress = { update ->
+                        val (step, progress, label) = when (update) {
+                            is com.example.core.ExtractionProgressUpdate.Detecting ->
+                                Triple(1, 0.22f, update.label)
+                            is com.example.core.ExtractionProgressUpdate.RunningEngine ->
+                                Triple(2, 0.52f, update.detail)
+                            is com.example.core.ExtractionProgressUpdate.Transcribing ->
+                                Triple(2, 0.74f, update.detail)
+                            com.example.core.ExtractionProgressUpdate.Formatting ->
+                                Triple(3, 0.92f, "Preparing script editor...")
+                        }
                         _studioState.update {
                             it.copy(
                                 youtubeFetchStep = step,
                                 youtubeFetchProgress = progress,
-                                youtubeFetchStage = subtitle
+                                youtubeFetchStage = label
                             )
                         }
                     }
                 )
-                res.onSuccess { outcome ->
+                res.onSuccess { extracted ->
+                    val scriptBody = extracted.cleanScript.ifBlank { extracted.fullTranscript }.trim()
+                    if (scriptBody.length < 15) {
+                        val fallbackMsg = "Couldn't fetch transcript for this link — tap Audio/Video/Mic to transcribe directly."
+                        _studioState.update {
+                            it.copy(
+                                mediaExtractFailed = true,
+                                mediaExtractError = fallbackMsg
+                            )
+                        }
+                        _toastMessage.value = fallbackMsg
+                        return@onSuccess
+                    }
                     _studioState.update {
                         it.copy(
-                            scriptText = outcome.transcriptOrContext.take(com.example.core.OnDeviceVideoTranscriber.MAX_SCRIPT_CHARS),
-                            scriptSourceType = outcome.sourceLabel,
+                            scriptText = scriptBody.take(com.example.core.OnDeviceVideoTranscriber.MAX_SCRIPT_CHARS),
+                            scriptSourceType = "${extracted.platform.label} (${extracted.engineLabel})",
                             youtubeFetchStep = 3,
                             youtubeFetchProgress = 1f,
                             youtubeFetchStage = "Ready to edit!",
@@ -1903,10 +1512,11 @@ class MinesafMainViewModel(
                         )
                     }
                     delay(280)
-                    _toastMessage.value = "${outcome.sourceLabel} loaded into script editor!"
+                    _toastMessage.value = "${extracted.platform.label} transcript loaded into script editor!"
                 }.onFailure { err ->
                     val reason = err.localizedMessage?.trim().orEmpty()
-                        .ifBlank { "Could not fetch YouTube link. Paste your script directly." }
+                        .takeIf { it.isNotBlank() && !it.contains("YouTube link", ignoreCase = true) }
+                        ?: "Couldn't fetch transcript for this link — tap Audio/Video/Mic to transcribe directly."
                     _studioState.update {
                         it.copy(
                             mediaExtractFailed = true,
@@ -2056,7 +1666,7 @@ class MinesafMainViewModel(
             return
         }
         val ctrl = studioControls.value
-        if (ctrl.maintenanceMode && !_adminState.value.isAdmin) {
+        if (!ctrl.isFromCache && ctrl.maintenanceMode && !_adminState.value.isAdmin) {
             _errorBanner.value = ctrl.maintenanceMessage
             return
         }
@@ -3937,6 +3547,8 @@ class MinesafMainViewModel(
         age: Int,
         uniqueUserId: String,
         youtubeHandle: String,
+        phoneNumber: String? = null,
+        customPhotoUrl: String? = null,
         onComplete: () -> Unit
     ) {
         val current = _userProfile.value ?: return
@@ -3947,7 +3559,9 @@ class MinesafMainViewModel(
                 age = age,
                 uniqueUserId = uniqueUserId,
                 youtubeHandle = youtubeHandle,
-                syncEnabled = current.syncEnabled
+                syncEnabled = current.syncEnabled,
+                phoneNumber = phoneNumber,
+                customPhotoUrl = customPhotoUrl
             ).onSuccess {
                 _toastMessage.value = "Profile updated everywhere!"
                 onComplete()

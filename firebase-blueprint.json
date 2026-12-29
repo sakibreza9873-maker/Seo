@@ -45,9 +45,20 @@
         },
         "lastPaymentId": { "type": "string", "description": "Most recent Razorpay payment ID applied to this account." },
         "activeSubscriptionId": { "type": "string", "description": "Unique Minesaf Subscription ID (e.g. MSUB-20261129-A1B2C3) for the active paid plan." },
+        "isSubscribed": { "type": "boolean", "description": "Server-verified active subscription flag." },
+        "isTrialActive": { "type": "boolean", "description": "Whether the current subscription is in its introductory trial period." },
+        "hasUsedTrial": { "type": "boolean", "description": "Persistent flag synced from trial_usage/{emailHash}." },
+        "subscriptionStatus": { "type": "string", "description": "Lifecycle status (free, trial_active, active, autopay_active, expired, cancelled, paused, pending)." },
+        "activePlanId": { "type": "string" },
+        "activePlanName": { "type": "string" },
+        "planValidityDays": { "type": "integer" },
+        "activeGateway": { "type": "string", "enum": ["google_play", "razorpay", ""] },
+        "razorpaySubscriptionId": { "type": "string" },
+        "expiresAtMillis": { "type": "integer" },
+        "cancelAtCycleEnd": { "type": "boolean" },
         "totalPaidInr": { "type": "integer", "description": "Cumulative lifetime INR paid across successful Razorpay subscriptions." },
         "successfulPaymentsCount": { "type": "integer", "description": "Total number of verified successful subscription payments." },
-        "referralCode": { "type": "string", "description": "Unique auto-generated short referral code (fsqnovXXXX or msrXXXX)." },
+        "referralCode": { "type": "string", "description": "Unique auto-generated short referral code (SKRXXXXXX or legacy fsqnovXXXX/msrXXXX)." },
         "referredByCode": { "type": "string", "description": "Referral code entered at sign-up or manually before first claim." },
         "referredByUid": { "type": "string", "description": "UID of the referrer whose code was claimed." },
         "referralBlocked": { "type": "boolean", "description": "Admin per-user block flag for the Referral section." },
@@ -61,6 +72,9 @@
         "teamAccessActive": { "type": "boolean" },
         "teamAccessId": { "type": "string" },
         "teamSecretCode": { "type": "string" },
+        "hasCompletedOnboarding": { "type": "boolean", "description": "Whether the creator completed onboarding." },
+        "hasSeenAppGuide": { "type": "boolean", "description": "Whether the creator completed or dismissed the app guide." },
+        "hasDismissedReferralPrompt": { "type": "boolean", "description": "Whether the creator claimed or skipped the welcome referral prompt." },
         "activeDeviceId": { "type": "string", "description": "Currently active single-session device identifier." },
         "boundDeviceName": { "type": "string", "description": "Human-readable bound device model name." },
         "blocked": { "type": "boolean", "description": "Admin moderation block flag." },
@@ -466,6 +480,31 @@
         }
       },
       "description": "Public safe UI metadata only for signed-in app clients. Strictly excludes prompts and API keys."
+    },
+    "/trial_usage/{emailHash}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "emailHash": { "type": "string" },
+          "email": { "type": "string" },
+          "usedTrialPlanId": { "type": "string" },
+          "firstTrialUsedAtMillis": { "type": "integer" },
+          "gateway": { "type": "string", "enum": ["google_play", "razorpay"] },
+          "subscriptionId": { "type": "string" },
+          "lastUid": { "type": "string" }
+        }
+      },
+      "description": "Server-only trial lock ledger keyed by SHA-256 of lowercase email. Blocks duplicate trials across delete/reinstall/different plans."
+    },
+    "/webhook_events/{eventId}": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "provider": { "type": "string", "enum": ["razorpay", "google_play"] },
+          "receivedAtMillis": { "type": "integer" }
+        }
+      },
+      "description": "Server-only webhook idempotency ledger for Razorpay & Play RTDN webhooks."
     }
   }
 }

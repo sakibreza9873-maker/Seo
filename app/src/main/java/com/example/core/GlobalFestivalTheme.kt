@@ -41,7 +41,8 @@ data class FestivalThemeConfig(
     val endDate: String = "",
     val popupEnabled: Boolean = false,
     val popupTitle: String = "",
-    val popupMessage: String = ""
+    val popupMessage: String = "",
+    val updatedAtMillis: Long = 0L
 ) {
     companion object {
         fun fromSnapshot(snap: DocumentSnapshot): FestivalThemeConfig {
@@ -49,6 +50,9 @@ data class FestivalThemeConfig(
             val safeMode = if (rawMode in listOf("off", "selected_users", "all_users")) rawMode else "off"
             val versionNum = snap.get("theme_version") as? Number
             val opacityNum = snap.get("canvas_bg_opacity") as? Number
+            val updatedMs = snap.getTimestamp("updatedAt")?.toDate()?.time
+                ?: snap.getTimestamp("updated_at")?.toDate()?.time
+                ?: 0L
             @Suppress("UNCHECKED_CAST")
             val rawTargets = snap.get("target_user_ids") as? List<Any?>
             val targets = rawTargets
@@ -60,7 +64,7 @@ data class FestivalThemeConfig(
                 isActive = snap.getBoolean("is_active") == true,
                 themeVersion = (versionNum?.toInt() ?: 0).coerceIn(0, 1_000_000),
                 festivalId = snap.getString("festival_id").orEmpty().trim().take(80),
-                canvasBgUrl = snap.getString("canvas_bg_url").orEmpty().trim().take(400_000),
+                canvasBgUrl = snap.getString("canvas_bg_url").orEmpty().trim().take(800_000),
                 canvasBgOpacity = (opacityNum?.toFloat() ?: 0.40f).coerceIn(0.15f, 1.0f),
                 audienceMode = safeMode,
                 targetUserIds = targets,
@@ -68,7 +72,8 @@ data class FestivalThemeConfig(
                 endDate = snap.getString("end_date").orEmpty().trim(),
                 popupEnabled = snap.getBoolean("popup_enabled") == true,
                 popupTitle = snap.getString("popup_title").orEmpty().trim().take(120),
-                popupMessage = snap.getString("popup_message").orEmpty().trim().take(600)
+                popupMessage = snap.getString("popup_message").orEmpty().trim().take(600),
+                updatedAtMillis = updatedMs
             )
         }
     }
@@ -143,7 +148,7 @@ object FestivalThemeEligibility {
         val trimmed = rawUrl.trim()
         if (trimmed.isEmpty()) return false
         if (isDataImageUrl(trimmed)) {
-            return trimmed.length <= 400_000
+            return trimmed.length <= 800_000
         }
         if (trimmed.length > 1000) return false
         return try {
@@ -198,6 +203,8 @@ object FestivalThemeManager {
     private const val KEY_VERSION = "theme_version"
     private const val KEY_FESTIVAL_ID = "festival_id"
     private const val KEY_LOCAL_PATH = "local_image_path"
+    private const val KEY_CACHED_URL = "cached_canvas_bg_url"
+    private const val KEY_UPDATED_AT_MS = "cached_updated_at_ms"
     private const val KEY_OPACITY = "canvas_bg_opacity"
     private const val KEY_START_DATE = "start_date"
     private const val KEY_END_DATE = "end_date"
@@ -357,25 +364,32 @@ object FestivalThemeManager {
 
         val p = prefs(context)
         val cachedVersion = p.getInt(KEY_VERSION, -1)
+        val cachedUrl = p.getString(KEY_CACHED_URL, null).orEmpty()
+        val cachedUpdatedMs = p.getLong(KEY_UPDATED_AT_MS, 0L)
         val cachedPath = p.getString(KEY_LOCAL_PATH, null)
         val cachedFile = cachedPath?.let { File(it) }
         val hasValidCachedFile = cachedFile != null && cachedFile.exists() && cachedFile.length() > 0L
 
-        if (cachedVersion == config.themeVersion && hasValidCachedFile) {
+        val isExactSameMedia = cachedVersion == config.themeVersion &&
+            cachedUrl == config.canvasBgUrl &&
+            (config.updatedAtMillis <= 0L || config.updatedAtMillis <= cachedUpdatedMs)
+
+        if (isExactSameMedia && hasValidCachedFile) {
             persistMetadata(p, config, cachedFile!!.absolutePath)
             publishActiveState(p, config, cachedFile.absolutePath)
             return
         }
 
-        // Download fresh WebP only when theme_version changes (or cache file is missing)
+        // Download fresh WebP whenever theme_version, canvasBgUrl, or updatedAt changes
+        val cacheSuffix = ((config.canvasBgUrl + "|" + config.updatedAtMillis).hashCode().toUInt().toString(16))
         scope.launch {
-            val downloaded = downloadThemeImage(context, config.canvasBgUrl, config.themeVersion)
+            val downloaded = downloadThemeImage(context, config.canvasBgUrl, config.themeVersion, cacheSuffix)
             if (downloaded != null && downloaded.exists() && downloaded.length() > 0L) {
                 deleteStaleCachedImages(context, keepFileName = downloaded.name)
                 persistMetadata(p, config, downloaded.absolutePath)
                 publishActiveState(p, config, downloaded.absolutePath)
-            } else if (hasValidCachedFile) {
-                // Keep prior valid cached image if offline download fails transiently
+            } else if (hasValidCachedFile && cachedUrl == config.canvasBgUrl) {
+                // Keep prior valid cached image only if URL didn't change and offline download failed transiently
                 publishActiveState(p, config, cachedFile!!.absolutePath)
             }
         }
@@ -387,6 +401,8 @@ object FestivalThemeManager {
             .putInt(KEY_VERSION, config.themeVersion)
             .putString(KEY_FESTIVAL_ID, config.festivalId)
             .putString(KEY_LOCAL_PATH, localPath)
+            .putString(KEY_CACHED_URL, config.canvasBgUrl)
+            .putLong(KEY_UPDATED_AT_MS, config.updatedAtMillis)
             .putFloat(KEY_OPACITY, config.canvasBgOpacity)
             .putString(KEY_START_DATE, config.startDate)
             .putString(KEY_END_DATE, config.endDate)
@@ -418,6 +434,8 @@ object FestivalThemeManager {
             .putInt(KEY_VERSION, 0)
             .remove(KEY_FESTIVAL_ID)
             .remove(KEY_LOCAL_PATH)
+            .remove(KEY_CACHED_URL)
+            .remove(KEY_UPDATED_AT_MS)
             .remove(KEY_START_DATE)
             .remove(KEY_END_DATE)
             .putBoolean(KEY_POPUP_ENABLED, false)
@@ -440,12 +458,12 @@ object FestivalThemeManager {
         }
     }
 
-    private fun decodeAndCacheBase64Image(context: Context, dataUrl: String, version: Int): File? {
+    private fun decodeAndCacheBase64Image(context: Context, dataUrl: String, version: Int, cacheSuffix: String): File? {
         val commaIdx = dataUrl.indexOf(',')
         if (commaIdx <= 0 || commaIdx >= dataUrl.length - 1) return null
         val targetDir = cacheDir(context)
-        val tmpFile = File(targetDir, "theme_v${version}.tmp")
-        val finalFile = File(targetDir, "theme_v${version}.webp")
+        val tmpFile = File(targetDir, "theme_v${version}_${cacheSuffix}.tmp")
+        val finalFile = File(targetDir, "theme_v${version}_${cacheSuffix}.webp")
         return try {
             val base64Part = dataUrl.substring(commaIdx + 1).trim()
             val bytes = Base64.decode(base64Part, Base64.DEFAULT)
@@ -466,14 +484,14 @@ object FestivalThemeManager {
         }
     }
 
-    private fun downloadThemeImage(context: Context, rawUrl: String, version: Int): File? {
+    private fun downloadThemeImage(context: Context, rawUrl: String, version: Int, cacheSuffix: String): File? {
         if (!FestivalThemeEligibility.isAllowedThemeImageUrl(rawUrl)) return null
         if (FestivalThemeEligibility.isDataImageUrl(rawUrl)) {
-            return decodeAndCacheBase64Image(context, rawUrl, version)
+            return decodeAndCacheBase64Image(context, rawUrl, version, cacheSuffix)
         }
         val targetDir = cacheDir(context)
-        val tmpFile = File(targetDir, "theme_v${version}.tmp")
-        val finalFile = File(targetDir, "theme_v${version}.webp")
+        val tmpFile = File(targetDir, "theme_v${version}_${cacheSuffix}.tmp")
+        val finalFile = File(targetDir, "theme_v${version}_${cacheSuffix}.webp")
         return try {
             val request = Request.Builder()
                 .url(rawUrl)

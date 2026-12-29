@@ -9,26 +9,26 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +52,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.BuildConfig
+import com.example.core.AdEligibilityState
 import com.example.core.AdPlacement
+import com.example.core.MinesafAdManager
 import com.example.data.model.AdsConfig
 import com.example.ui.theme.LocalMinesafDarkTheme
 import com.example.ui.theme.minesafGlassBorderBrush
@@ -62,6 +68,8 @@ import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.LoadAdError
+import com.google.android.gms.ads.nativead.AdChoicesView
+import com.google.android.gms.ads.nativead.MediaView
 import com.google.android.gms.ads.nativead.NativeAd
 import com.google.android.gms.ads.nativead.NativeAdOptions
 import com.google.android.gms.ads.nativead.NativeAdView
@@ -103,13 +111,15 @@ fun MinesafBannerAd(
     placement: AdPlacement,
     adsConfig: AdsConfig,
     isAdFree: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    eligibilityState: AdEligibilityState = MinesafAdManager.adEligibilityState
 ) {
-    if (isAdFree || !adsConfig.adsEnabled || !adsConfig.bannerEnabled) return
+    if (isAdFree || eligibilityState != AdEligibilityState.SHOW_ADS || !adsConfig.adsEnabled || !adsConfig.bannerEnabled) return
 
     val context = LocalContext.current
     val unitId = remember(adsConfig.bannerAdUnitId) {
-        adsConfig.bannerAdUnitId.trim().ifBlank { AdsConfig.TEST_BANNER_AD_UNIT_ID }
+        if (BuildConfig.DEBUG) AdsConfig.TEST_BANNER_AD_UNIT_ID
+        else adsConfig.bannerAdUnitId.trim().ifBlank { AdsConfig.TEST_BANNER_AD_UNIT_ID }
     }
     var adLoaded by remember(unitId, placement) { mutableStateOf(false) }
 
@@ -133,8 +143,19 @@ fun MinesafBannerAd(
         }.getOrNull()
     }
 
-    DisposableEffect(adView) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(adView, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> runCatching { adView?.pause() }
+                Lifecycle.Event.ON_RESUME -> runCatching { adView?.resume() }
+                Lifecycle.Event.ON_DESTROY -> runCatching { adView?.destroy() }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             runCatching { adView?.destroy() }
         }
     }
@@ -167,9 +188,191 @@ fun MinesafBannerAd(
 }
 
 /**
- * Clean, cached AdMob Native Ad card designed to blend respectfully into Minesaf's Classic card layout.
- * - Uses [MinesafNativeAdCache] keyed by [slotKey] to avoid re-loading ads on LazyColumn scroll.
- * - Renders nothing for paid Ad-Free subscribers or when Native Ads are disabled in Admin Panel.
+ * Policy-safe Anchored Adaptive Banner Ad for compact tool screens (Timestamp Check, Upload Reminder,
+ * Feed Preview, Media Extractor, etc.).
+ * - Keeps the AdMob AdView strictly isolated inside its own labeled "Advertisement" card.
+ * - Places the "Go Ad-Free →" upgrade card completely OUTSIDE with 16.dp separation so it can
+ *   never be mistaken for part of the ad or trigger accidental clicks.
+ */
+@Composable
+fun MinesafAdaptiveBannerAd(
+    slotKey: String,
+    adsConfig: AdsConfig,
+    isAdFree: Boolean,
+    modifier: Modifier = Modifier,
+    eligibilityState: AdEligibilityState = MinesafAdManager.adEligibilityState,
+    onRemoveAdsClick: (() -> Unit)? = null
+) {
+    if (isAdFree || eligibilityState != AdEligibilityState.SHOW_ADS || !adsConfig.adsEnabled || !adsConfig.bannerEnabled) return
+
+    val context = LocalContext.current
+    val unitId = remember(adsConfig.bannerAdUnitId) {
+        if (BuildConfig.DEBUG) AdsConfig.TEST_BANNER_AD_UNIT_ID
+        else adsConfig.bannerAdUnitId.trim().ifBlank { AdsConfig.TEST_BANNER_AD_UNIT_ID }
+    }
+    val scheme = MaterialTheme.colorScheme
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(0.dp)
+    ) {
+        // Strictly isolated Advertisement container
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = scheme.surface,
+            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.7f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("adaptive_banner_card_$slotKey")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.Start,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = scheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = "Advertisement",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = scheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val widthDp = maxWidth.value.toInt().coerceAtLeast(280)
+                    val adaptiveSize = remember(context, widthDp) {
+                        AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp)
+                    }
+                    val adView = remember(context, unitId, slotKey, widthDp) {
+                        runCatching {
+                            AdView(context).apply {
+                                setAdSize(adaptiveSize)
+                                adUnitId = unitId
+                                adListener = object : AdListener() {
+                                    override fun onAdFailedToLoad(error: LoadAdError) {
+                                        Log.w("MinesafAdaptiveBanner", "Banner ($slotKey) load failed: ${error.message}")
+                                    }
+                                }
+                                loadAd(AdRequest.Builder().build())
+                            }
+                        }.getOrNull()
+                    }
+                    val lifecycleOwner = LocalLifecycleOwner.current
+                    DisposableEffect(adView, lifecycleOwner) {
+                        val observer = LifecycleEventObserver { _, event ->
+                            when (event) {
+                                Lifecycle.Event.ON_PAUSE -> runCatching { adView?.pause() }
+                                Lifecycle.Event.ON_RESUME -> runCatching { adView?.resume() }
+                                Lifecycle.Event.ON_DESTROY -> runCatching { adView?.destroy() }
+                                else -> Unit
+                            }
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose {
+                            lifecycleOwner.lifecycle.removeObserver(observer)
+                            runCatching { adView?.destroy() }
+                        }
+                    }
+                    if (adView != null) {
+                        AndroidView(
+                            factory = { adView },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .wrapContentHeight()
+                        )
+                    }
+                }
+            }
+        }
+
+        // Completely separate Go Ad-Free upgrade card (>= 16.dp outside the ad container)
+        if (onRemoveAdsClick != null) {
+            Spacer(Modifier.height(16.dp))
+            GoAdFreeStandaloneCard(
+                slotKey = slotKey,
+                onClick = onRemoveAdsClick
+            )
+        }
+    }
+}
+
+@Composable
+private fun GoAdFreeStandaloneCard(
+    slotKey: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = scheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.28f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag("go_ad_free_row_$slotKey")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.WorkspacePremium,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "Go Ad-Free →",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = scheme.primary
+                )
+            }
+            Text(
+                text = "Upgrade to Pro for 100% ad-free tools & higher daily AI limits",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = scheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+/**
+ * Policy-hardened, cached AdMob Native Ad card.
+ * - Explicitly registers adChoicesView, headlineView, bodyView, iconView, mediaView, and callToActionView.
+ * - Calls nativeAdView.setNativeAd(ad) LAST after all asset views are assigned and populated.
+ * - Places the "Go Ad-Free →" card completely OUTSIDE the ad view container with 16.dp spacing.
  */
 @Composable
 fun MinesafNativeAdCard(
@@ -177,18 +380,20 @@ fun MinesafNativeAdCard(
     adsConfig: AdsConfig,
     isAdFree: Boolean,
     modifier: Modifier = Modifier,
+    eligibilityState: AdEligibilityState = MinesafAdManager.adEligibilityState,
     onRemoveAdsClick: (() -> Unit)? = null
 ) {
-    if (isAdFree || !adsConfig.adsEnabled || !adsConfig.nativeEnabled) {
-        LaunchedEffect(isAdFree) {
-            if (isAdFree) MinesafNativeAdCache.clearAll()
+    if (isAdFree || eligibilityState != AdEligibilityState.SHOW_ADS || !adsConfig.adsEnabled || !adsConfig.nativeEnabled) {
+        LaunchedEffect(isAdFree, eligibilityState) {
+            if (isAdFree || eligibilityState == AdEligibilityState.HIDE_ADS) MinesafNativeAdCache.clearAll()
         }
         return
     }
 
     val context = LocalContext.current
     val unitId = remember(adsConfig.nativeAdUnitId) {
-        adsConfig.nativeAdUnitId.trim().ifBlank { AdsConfig.TEST_NATIVE_AD_UNIT_ID }
+        if (BuildConfig.DEBUG) AdsConfig.TEST_NATIVE_AD_UNIT_ID
+        else adsConfig.nativeAdUnitId.trim().ifBlank { AdsConfig.TEST_NATIVE_AD_UNIT_ID }
     }
     val cacheKey = remember(slotKey, unitId) { "${slotKey}_$unitId" }
     var nativeAd by remember(cacheKey) { mutableStateOf(MinesafNativeAdCache.get(cacheKey)) }
@@ -227,89 +432,25 @@ fun MinesafNativeAdCard(
     val badgeBgColor = scheme.primaryContainer.toArgb()
     val badgeFgColor = scheme.onPrimaryContainer.toArgb()
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = scheme.surface,
-        tonalElevation = 1.dp,
-        shadowElevation = 4.dp,
-        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.7f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("native_ad_card_$slotKey")
+    Column(
+        modifier = modifier.fillMaxWidth()
     ) {
-        Column(
+        // Strictly isolated Native Ad container — NO app promo buttons inside
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = scheme.surface,
+            tonalElevation = 1.dp,
+            shadowElevation = 3.dp,
+            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.7f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .testTag("native_ad_card_$slotKey")
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = scheme.secondaryContainer
-                ) {
-                    Text(
-                        text = "Sponsored",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = scheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-
-                if (onRemoveAdsClick != null) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = scheme.primaryContainer.copy(alpha = 0.75f),
-                        border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.30f)),
-                        modifier = Modifier
-                            .heightIn(min = 32.dp)
-                            .clickable(role = Role.Button, onClick = onRemoveAdsClick)
-                            .testTag("remove_ads_btn_$slotKey")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.WorkspacePremium,
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Remove Ads",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = scheme.primary
-                            )
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "Go Ad-Free in Plans",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Box(modifier = Modifier.fillMaxWidth()) {
                 AndroidView(
                     factory = { ctx ->
                         createClassicNativeAdView(
@@ -329,52 +470,15 @@ fun MinesafNativeAdCard(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+        }
 
-            if (onRemoveAdsClick != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = scheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clickable(role = Role.Button, onClick = onRemoveAdsClick)
-                        .testTag("go_ad_free_row_$slotKey")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.WorkspacePremium,
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = "Go Ad-Free →",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = scheme.primary
-                            )
-                        }
-                        Text(
-                            text = "Go Pro for 100% ad-free tools & higher daily AI limits",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            color = scheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
+        // Completely separate Go Ad-Free card outside NativeAdView (>= 16.dp spacing)
+        if (onRemoveAdsClick != null) {
+            Spacer(Modifier.height(16.dp))
+            GoAdFreeStandaloneCard(
+                slotKey = slotKey,
+                onClick = onRemoveAdsClick
+            )
         }
     }
 }
@@ -403,15 +507,56 @@ private fun createClassicNativeAdView(
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
         setBackgroundColor(surfaceColor)
+        clipChildren = true
+        clipToPadding = true
     }
 
     val container = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        layoutParams = ViewGroup.LayoutParams(
+        layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
     }
+
+    // Attribution + AdChoices row inside NativeAdView bounds
+    val attrRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            bottomMargin = dpToPx(context, 6)
+        }
+    }
+
+    val adBadge = TextView(context).apply {
+        text = "Ad"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+        setTypeface(typeface, Typeface.BOLD)
+        setTextColor(badgeFgColor)
+        background = GradientDrawable().apply {
+            setColor(badgeBgColor)
+            cornerRadius = dpToPx(context, 4).toFloat()
+        }
+        setPadding(dpToPx(context, 6), dpToPx(context, 2), dpToPx(context, 6), dpToPx(context, 2))
+    }
+
+    val spacer = android.view.View(context).apply {
+        layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+    }
+
+    val adChoicesView = AdChoicesView(context).apply {
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    attrRow.addView(adBadge)
+    attrRow.addView(spacer)
+    attrRow.addView(adChoicesView)
 
     val topRow = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -435,36 +580,12 @@ private fun createClassicNativeAdView(
         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
     }
 
-    val headlineRow = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-    }
-
-    val adBadge = TextView(context).apply {
-        text = "Ad"
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-        setTypeface(typeface, Typeface.BOLD)
-        setTextColor(badgeFgColor)
-        background = GradientDrawable().apply {
-            setColor(badgeBgColor)
-            cornerRadius = dpToPx(context, 4).toFloat()
-        }
-        setPadding(dpToPx(context, 5), dpToPx(context, 1), dpToPx(context, 5), dpToPx(context, 1))
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply {
-            marginEnd = dpToPx(context, 6)
-        }
-    }
-
     val headlineView = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         setTypeface(typeface, Typeface.BOLD)
         setTextColor(onSurfaceColor)
-        maxLines = 1
+        maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
-        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
     }
 
     val advertiserView = TextView(context).apply {
@@ -474,9 +595,7 @@ private fun createClassicNativeAdView(
         ellipsize = TextUtils.TruncateAt.END
     }
 
-    headlineRow.addView(adBadge)
-    headlineRow.addView(headlineView)
-    textCol.addView(headlineRow)
+    textCol.addView(headlineView)
     textCol.addView(advertiserView)
 
     topRow.addView(iconView)
@@ -495,6 +614,16 @@ private fun createClassicNativeAdView(
         }
     }
 
+    val mediaView = MediaView(context).apply {
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dpToPx(context, 160)
+        ).apply {
+            topMargin = dpToPx(context, 8)
+        }
+        visibility = android.view.View.GONE
+    }
+
     val ctaButton = Button(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         isAllCaps = false
@@ -504,25 +633,29 @@ private fun createClassicNativeAdView(
             setColor(primaryColor)
             cornerRadius = dpToPx(context, 8).toFloat()
         }
-        minHeight = dpToPx(context, 42)
-        minimumHeight = dpToPx(context, 42)
+        minHeight = dpToPx(context, 44)
+        minimumHeight = dpToPx(context, 44)
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            topMargin = dpToPx(context, 8)
+            topMargin = dpToPx(context, 10)
         }
     }
 
+    container.addView(attrRow)
     container.addView(topRow)
     container.addView(bodyView)
+    container.addView(mediaView)
     container.addView(ctaButton)
     root.addView(container)
 
+    root.adChoicesView = adChoicesView
     root.iconView = iconView
     root.headlineView = headlineView
     root.advertiserView = advertiserView
     root.bodyView = bodyView
+    root.mediaView = mediaView
     root.callToActionView = ctaButton
 
     return root
@@ -549,10 +682,66 @@ private fun bindNativeAdView(adView: NativeAdView, ad: NativeAd) {
             visibility = android.view.View.GONE
         }
     }
+    adView.mediaView?.apply {
+        val mc = ad.mediaContent
+        if (mc != null && (mc.hasVideoContent() || mc.mainImage != null)) {
+            mediaContent = mc
+            visibility = android.view.View.VISIBLE
+        } else {
+            visibility = android.view.View.GONE
+        }
+    }
     (adView.callToActionView as? Button)?.apply {
         val cta = ad.callToAction.orEmpty()
         text = cta.ifBlank { "Learn More" }
         visibility = if (cta.isBlank()) android.view.View.GONE else android.view.View.VISIBLE
     }
+    // CRITICAL AdMob requirement: call setNativeAd LAST after all assets are populated
     adView.setNativeAd(ad)
 }
+
+/**
+ * Smart space-aware AdMob slot using [BoxWithConstraints].
+ * - Strictly renders nothing while eligibility is CHECKING or HIDE_ADS (Pro / Trial / Gifted users).
+ * - Renders [MinesafNativeAdCard] (Mint Breeze styled card) when the slot has >= 300.dp width and >= 260.dp height.
+ * - Falls back to [MinesafAdaptiveBannerAd] in compact or constrained slots so ads never overlap controls, inputs, or bottom navigation.
+ */
+@Composable
+fun MinesafSpaceAwareAd(
+    slotKey: String,
+    adsConfig: AdsConfig,
+    isAdFree: Boolean,
+    eligibilityState: AdEligibilityState,
+    modifier: Modifier = Modifier,
+    preferCompactBanner: Boolean = false,
+    onRemoveAdsClick: (() -> Unit)? = null
+) {
+    if (isAdFree || eligibilityState != AdEligibilityState.SHOW_ADS || !adsConfig.adsEnabled) return
+
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth()
+    ) {
+        val useNativeCard = !preferCompactBanner &&
+            maxWidth >= 300.dp &&
+            maxHeight >= 260.dp &&
+            adsConfig.nativeEnabled
+
+        if (useNativeCard) {
+            MinesafNativeAdCard(
+                slotKey = slotKey,
+                adsConfig = adsConfig,
+                isAdFree = isAdFree,
+                eligibilityState = eligibilityState
+            )
+        } else if (adsConfig.bannerEnabled) {
+            MinesafAdaptiveBannerAd(
+                slotKey = slotKey,
+                adsConfig = adsConfig,
+                isAdFree = isAdFree,
+                eligibilityState = eligibilityState,
+                onRemoveAdsClick = onRemoveAdsClick
+            )
+        }
+    }
+}
+

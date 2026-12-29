@@ -63,10 +63,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.BillingVerificationManager
+import com.example.core.SupportSettingsManager
+import kotlinx.coroutines.launch
 import com.example.data.model.SubscriptionPlanConfig
 import com.example.data.model.UserProfile
-import com.example.data.model.defaultSubscriptionPlans
 import com.example.ui.components.NeuSegmentItem
 import com.example.ui.components.SKRIPZO_FLOATING_NAV_SCROLL_CLEARANCE
 import com.example.ui.components.SkripzoLightSystemBarsEffect
@@ -75,6 +78,7 @@ import com.example.ui.components.SkripzoNeuCanvasBackground
 import com.example.ui.components.SkripzoNeuCard
 import com.example.ui.components.SkripzoNeuSegmentedBar
 import com.example.ui.components.SkripzoNeuTokens
+import com.example.ui.components.SkripzoSecureWindowEffect
 import com.example.ui.components.skripzoNeuShadow
 import com.example.ui.theme.rememberSkripzoReducedMotion
 import com.example.viewmodel.MinesafMainViewModel
@@ -91,6 +95,7 @@ fun PlansScreen(
     onConsumeInitialReferralCode: () -> Unit = {}
 ) {
     SkripzoLightSystemBarsEffect()
+    SkripzoSecureWindowEffect(enabled = true)
 
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -107,10 +112,15 @@ fun PlansScreen(
     val isProcessing by viewModel.isProcessingCommerce.collectAsStateWithLifecycle()
     val lastReceipt by viewModel.lastPaymentReceipt.collectAsStateWithLifecycle()
     val isAdFree by viewModel.isAdFreeUser.collectAsStateWithLifecycle()
-    val pendingReportSubmitError by viewModel.pendingReportSubmitError.collectAsStateWithLifecycle()
+    val liveSupportEmail by SupportSettingsManager.supportEmail.collectAsStateWithLifecycle()
+    val billingConfig by BillingVerificationManager.billingConfig.collectAsStateWithLifecycle()
+    val billingTransactions by BillingVerificationManager.transactions.collectAsStateWithLifecycle()
+    val isBillingBusy by BillingVerificationManager.isBusy.collectAsStateWithLifecycle()
+    val trialEligibility by viewModel.trialEligibility.collectAsStateWithLifecycle()
+    val checkoutScope = rememberCoroutineScope()
 
     var activeTab by rememberSaveable { mutableStateOf(TAB_PLANS) }
-    var selectedPlanId by rememberSaveable { mutableStateOf("plan_3m") }
+    var selectedPlanId by rememberSaveable { mutableStateOf("") }
     var checkoutPlan by remember { mutableStateOf<SubscriptionPlanConfig?>(null) }
     var prefilledReferralCode by rememberSaveable { mutableStateOf("") }
 
@@ -124,21 +134,23 @@ fun PlansScreen(
     }
 
     var showReportSheet by remember { mutableStateOf(false) }
-    var reportInitialPlanId by remember { mutableStateOf("") }
-    var reportInitialPaymentRef by remember { mutableStateOf("") }
-    var reportInitialSubId by remember { mutableStateOf("") }
 
+    val currentUid = profile?.userId.orEmpty().ifBlank { profile?.id.orEmpty() }
+    val currentEmail = profile?.email.orEmpty()
     val effectiveGst = plansConfig.effectiveGstPercent
     val gstEnabled = plansConfig.gstEnabled && effectiveGst > 0
     val gstOffLabel = plansConfig.effectiveGstOffLabel
-    val enabledPlans = remember(plansConfig.plans, effectiveGst) {
-        val list = plansConfig.plans.filter { it.enabled }
-        if (list.isNotEmpty()) list else defaultSubscriptionPlans(effectiveGst)
+    val enabledPlans = remember(plansConfig.plans, currentUid, currentEmail, billingConfig) {
+        plansConfig.plans.filter {
+            it.enabled && billingConfig.isTargetAudienceAllowed(it.targetAudience, it.allowedUsers, currentUid, currentEmail)
+        }
     }
 
     LaunchedEffect(enabledPlans) {
-        if (enabledPlans.none { it.id == selectedPlanId }) {
-            selectedPlanId = (enabledPlans.firstOrNull { it.id == "plan_3m" } ?: enabledPlans.first()).id
+        if (enabledPlans.isNotEmpty() && enabledPlans.none { it.id == selectedPlanId }) {
+            selectedPlanId = (enabledPlans.firstOrNull { it.hasValidIntroTrial } ?: enabledPlans.first()).id
+        } else if (enabledPlans.isEmpty()) {
+            selectedPlanId = ""
         }
     }
 
@@ -156,7 +168,7 @@ fun PlansScreen(
         }
     }
 
-    val selectedPlan = enabledPlans.firstOrNull { it.id == selectedPlanId } ?: enabledPlans.first()
+    val selectedPlan = enabledPlans.firstOrNull { it.id == selectedPlanId } ?: enabledPlans.firstOrNull()
     val hasReachedMaxPlans = profile?.hasReachedMaxPlanLimit() == true
 
     val segments = remember(studioControls.referralSectionEnabled) {
@@ -186,33 +198,42 @@ fun PlansScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Plans",
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.4).sp
-                    ),
-                    color = scheme.onSurface,
-                    modifier = Modifier.testTag("plans_screen_title")
-                )
+                val festivalActive = com.example.ui.components.LocalGlobalFestivalThemeState.current.isFestivalActive
+                Box(
+                    modifier = Modifier.then(
+                        if (festivalActive) {
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(scheme.surface.copy(alpha = 0.88f))
+                                .border(1.dp, scheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 14.dp, vertical = 4.dp)
+                        } else Modifier
+                    )
+                ) {
+                    Text(
+                        text = "Plans",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.4).sp
+                        ),
+                        color = scheme.onSurface,
+                        modifier = Modifier.testTag("plans_screen_title")
+                    )
+                }
 
                 // Circular raised "?" Help button (>=48dp touch target)
                 Box(
                     modifier = Modifier
                         .size(48.dp)
                         .semantics {
-                            contentDescription = "Payment Help & Report Issue"
+                            contentDescription = "Pro Benefits and Subscription Guide"
                         }
                         .clickable(
                             role = Role.Button,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) {
-                            reportInitialPlanId = selectedPlan.id
-                            reportInitialPaymentRef = ""
-                            reportInitialSubId = ""
-                            viewModel.clearPendingSubscriptionReportDialogState()
                             showReportSheet = true
                         }
                         .testTag("plans_help_btn"),
@@ -312,17 +333,12 @@ fun PlansScreen(
                             PlansHistoryTab(
                                 profile = profile,
                                 paymentRecords = visiblePaymentRecords,
+                                billingTransactions = billingTransactions,
                                 rewards = referralRewards,
                                 withdrawals = withdrawalRequests,
                                 commissionPercent = referralConfig.effectiveCommissionPercent,
+                                supportEmail = liveSupportEmail,
                                 onClearSubscriptions = { viewModel.clearPaymentHistory() },
-                                onOpenReportSheet = {
-                                    reportInitialPlanId = selectedPlan.id
-                                    reportInitialPaymentRef = ""
-                                    reportInitialSubId = ""
-                                    viewModel.clearPendingSubscriptionReportDialogState()
-                                    showReportSheet = true
-                                },
                                 onToast = { viewModel.showToast(it) }
                             )
                         }
@@ -334,16 +350,18 @@ fun PlansScreen(
                                 hasReachedMaxPlans = hasReachedMaxPlans,
                                 plans = enabledPlans,
                                 selectedPlan = selectedPlan,
+                                trialEligibility = trialEligibility,
                                 gstEnabled = gstEnabled,
                                 effectiveGst = effectiveGst,
                                 gstOffLabel = gstOffLabel,
                                 reducedMotion = reducedMotion,
                                 onSelectPlan = { selectedPlanId = it.id },
                                 onContinueToPayment = {
+                                    val chosen = selectedPlan ?: return@PlansMainTabContent
                                     if (hasReachedMaxPlans) {
                                         viewModel.showToast("Max 2 plans active (1 Active + 1 Backup).")
                                     } else {
-                                        checkoutPlan = selectedPlan
+                                        checkoutPlan = chosen
                                     }
                                 }
                             )
@@ -354,23 +372,40 @@ fun PlansScreen(
         }
     }
 
-    // Secure Checkout Bottom Sheet with Promo Code + Dynamic GST / GST-OFF Gift Engine
+    // Secure Checkout Bottom Sheet (Google Play AutoPay-Only + Introductory Trial Disclosure)
     checkoutPlan?.let { planToBuy ->
         PlansSecureCheckoutSheet(
             plan = planToBuy,
+            profile = profile,
+            trialEligibility = trialEligibility,
+            billingConfig = billingConfig,
             gstEnabled = gstEnabled,
             gstPercent = effectiveGst,
+            globalTaxMode = plansConfig.taxMode.ifBlank { billingConfig.taxMode },
             gstOffLabel = gstOffLabel,
-            uid = profile?.userId.orEmpty().ifBlank { profile?.id.orEmpty() },
-            isProcessing = isProcessing,
-            onPay = { promoCode, promoDiscountInr ->
+            uid = currentUid,
+            isProcessing = isProcessing || isBillingBusy,
+            onPayGooglePlay = { promoCode, finalAmountInr, useTrial ->
                 val hostActivity = context.findHostActivity()
                 if (hostActivity == null) {
-                    viewModel.showToast("Unable to open checkout. Please restart the app and try again.")
+                    viewModel.showToast("Unable to open Google Play checkout. Please restart the app.")
                     return@PlansSecureCheckoutSheet
                 }
                 checkoutPlan = null
-                viewModel.launchPlanCheckout(hostActivity, planToBuy, promoCode, promoDiscountInr)
+                checkoutScope.launch {
+                    val result = BillingVerificationManager.launchSubscriptionPurchase(
+                        activity = hostActivity,
+                        uid = currentUid,
+                        userEmail = currentEmail,
+                        plan = planToBuy,
+                        isTrialEligible = useTrial,
+                        appliedPromoCode = promoCode,
+                        expectedFinalAmountInr = finalAmountInr
+                    )
+                    if (!result.launched) {
+                        viewModel.showToast(result.message)
+                    }
+                }
             },
             onDismiss = { checkoutPlan = null }
         )
@@ -381,7 +416,7 @@ fun PlansScreen(
     if (receipt != null) {
         if (receipt.success) {
             val matchedPlan = enabledPlans.firstOrNull { it.id == receipt.planId }
-            val fallbackExpiry = System.currentTimeMillis() + ((matchedPlan?.durationDays ?: 90) * 86_400_000L)
+            val fallbackExpiry = System.currentTimeMillis() + ((matchedPlan?.durationDays ?: 30) * 86_400_000L)
             val validUntilMs = if (!receipt.queued) {
                 profile?.planExpiresAt?.toDate()?.time?.takeIf { it > 0L } ?: fallbackExpiry
             } else {
@@ -408,47 +443,32 @@ fun PlansScreen(
                 isRetrying = isProcessing,
                 onRetryActivation = { viewModel.retryPendingActivation(receipt) },
                 onReportIssue = {
-                    reportInitialPlanId = receipt.planId
-                    reportInitialPaymentRef = receipt.paymentId
-                    reportInitialSubId = receipt.subscriptionId
                     viewModel.dismissPaymentReceipt()
-                    viewModel.clearPendingSubscriptionReportDialogState()
-                    showReportSheet = true
+                    activeTab = TAB_HISTORY
+                    viewModel.showToast("Tap the Report icon on this order in History to email support directly.")
                 },
                 onDismiss = { viewModel.dismissPaymentReceipt() }
             )
         }
     }
 
-    // Report Payment Issue Bottom Sheet
+    // Pro Benefits & Subscription Guide Sheet (replaces removed Report Payment Issue inbox)
     if (showReportSheet) {
-        PlansReportIssueSheet(
+        ProBenefitsGuideSheet(
             plans = enabledPlans,
-            gstPercent = effectiveGst,
-            initialPlanId = reportInitialPlanId,
-            initialPaymentRef = reportInitialPaymentRef,
-            initialSubscriptionId = reportInitialSubId,
-            isSubmitting = isProcessing,
-            submitError = pendingReportSubmitError,
-            onSubmit = { plan, amountPaid, ref, whatsapp, note, subId, statusKey ->
-                viewModel.submitPendingSubscriptionReport(
-                    plan = plan,
-                    amountPaidInr = amountPaid,
-                    paymentReference = ref,
-                    whatsappNumber = whatsapp,
-                    issueNote = note,
-                    subscriptionId = subId,
-                    paymentStatus = statusKey,
-                    onSuccess = {
-                        showReportSheet = false
-                        viewModel.clearPendingSubscriptionReportDialogState()
-                    }
-                )
+            supportEmail = liveSupportEmail,
+            onRestorePurchases = {
+                checkoutScope.launch {
+                    val summary = BillingVerificationManager.syncAndRecoverPurchases(
+                        context = context,
+                        uid = currentUid,
+                        profile = profile,
+                        availablePlans = enabledPlans
+                    )
+                    viewModel.showToast(summary.message)
+                }
             },
-            onDismiss = {
-                showReportSheet = false
-                viewModel.clearPendingSubscriptionReportDialogState()
-            }
+            onDismiss = { showReportSheet = false }
         )
     }
 }
@@ -459,7 +479,8 @@ private fun PlansMainTabContent(
     isAdFree: Boolean,
     hasReachedMaxPlans: Boolean,
     plans: List<SubscriptionPlanConfig>,
-    selectedPlan: SubscriptionPlanConfig,
+    selectedPlan: SubscriptionPlanConfig?,
+    trialEligibility: com.example.data.model.TrialEligibilityState,
     gstEnabled: Boolean,
     effectiveGst: Int,
     gstOffLabel: String,
@@ -471,13 +492,13 @@ private fun PlansMainTabContent(
     val bannerText = if (!gstEnabled) {
         gstOffLabel.ifBlank { "GST FREE — Special Gift From SKRIPZO!" }
     } else if (isAdFree) {
-        val activeName = profile?.planName?.ifBlank { "Ad-Free Pro" } ?: "Ad-Free Pro"
-        "Active: $activeName • 100% Ad-Free Studio"
+        val activeName = profile?.activePlanName?.ifBlank { profile.planName }?.ifBlank { "Ad-Free Pro" } ?: "Ad-Free Pro"
+        if (profile?.isTrialActive == true) "Trial Active: $activeName • 100% Ad-Free Studio" else "Active: $activeName • 100% Ad-Free Studio"
     } else {
-        "100% Ad-Free Studio • Full-Screen Tools • Extra AI Credits"
+        "100% Ad-Free Studio • Full-Screen Tools • AutoPay Subscriptions"
     }
 
-    // 1. Compact GST / Offer Banner Pill (Matching Pro Channel Review)
+    // 1. Compact GST / Offer Banner Pill
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = scheme.primaryContainer,
@@ -495,6 +516,37 @@ private fun PlansMainTabContent(
             color = scheme.primary,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
         )
+    }
+
+    if (plans.isEmpty() || selectedPlan == null) {
+        SkripzoNeuCard(
+            cornerRadius = 24.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("plans_empty_state_card")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "No Active Plans Right Now",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "Subscription plans are configured dynamically from the server. Please check back shortly.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+        return
     }
 
     // 2. Sleek Single-Row Horizontal Plan Pills ("Choose Your Plan")
@@ -517,6 +569,10 @@ private fun PlansMainTabContent(
             items(plans, key = { it.id }) { plan ->
                 val isSelected = plan.id == selectedPlan.id
                 val pillName = shortPlanPillLabel(plan)
+                val pillCanUseTrial = plan.hasValidIntroTrial &&
+                    !(profile?.hasUsedTrial == true) &&
+                    (!trialEligibility.checked || trialEligibility.eligible)
+                val pillPriceLabel = if (pillCanUseTrial) "₹${plan.trialPriceInr} Trial" else "₹${plan.effectiveRecurringPriceInr}"
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = if (isSelected) scheme.primary else scheme.surface,
@@ -546,7 +602,7 @@ private fun PlansMainTabContent(
                             maxLines = 1
                         )
                         Text(
-                            text = "₹${plan.priceInr}",
+                            text = pillPriceLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -559,7 +615,7 @@ private fun PlansMainTabContent(
             }
         }
 
-        // 3. Single Focused Plan Details Card (Exact Pro Channel Review split layout)
+        // 3. Single Focused Plan Details Card
         AnimatedContent(
             targetState = selectedPlan,
             transitionSpec = {
@@ -571,8 +627,33 @@ private fun PlansMainTabContent(
             },
             label = "selected_plan_detail"
         ) { plan ->
-            val creditsCount = plan.effectiveAiCredits
             val speedLabel = plan.processingTier.ifBlank { "Priority Speed" }
+            val canUseTrial = plan.hasValidIntroTrial &&
+                !(profile?.hasUsedTrial == true) &&
+                (!trialEligibility.checked || trialEligibility.eligible)
+            val contextForPlay = LocalContext.current
+            var playPricing by remember(plan.id, canUseTrial) {
+                mutableStateOf<com.example.data.model.PlayOfferPricingInfo?>(null)
+            }
+            LaunchedEffect(plan.id, canUseTrial, plan.googlePlayProductId) {
+                if (plan.googlePlayEnabled && plan.googlePlayProductId.isNotBlank()) {
+                    playPricing = BillingVerificationManager.queryPlayOfferPricing(contextForPlay, plan, canUseTrial)
+                } else {
+                    playPricing = null
+                }
+            }
+            val recurringLabel = playPricing?.baseFormattedPrice?.ifBlank { "₹${plan.effectiveRecurringPriceInr}" }
+                ?: "₹${plan.effectiveRecurringPriceInr}"
+            val trialLabel = playPricing?.trialFormattedPrice?.ifBlank { "₹${plan.trialPriceInr}" }
+                ?: "₹${plan.trialPriceInr}"
+            val days = plan.validityDays
+            val dailyCr = plan.dailyCredits
+            val monthlyCr = plan.monthlyCredits
+            val validitySubtitle = if (canUseTrial) {
+                "Then $recurringLabel every $days days automatically • Cancel anytime"
+            } else {
+                "AutoPay • Renews every $days days • Cancel anytime"
+            }
 
             SkripzoNeuCard(
                 cornerRadius = 24.dp,
@@ -587,7 +668,24 @@ private fun PlansMainTabContent(
                         .animateContentSize(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Top Row (Left: Title, Validity, AI Credits Pill | Right: Price + GST Pill)
+                    if (canUseTrial) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = scheme.primaryContainer,
+                            border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.35f))
+                        ) {
+                            Text(
+                                text = "${plan.trialDays}-Day Trial • AutoPay",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 11.5.sp
+                                ),
+                                color = scheme.primary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -608,7 +706,7 @@ private fun PlansMainTabContent(
                                 color = scheme.onSurface
                             )
                             Text(
-                                text = "Valid for ${plan.durationDays} days • Instant Activation",
+                                text = validitySubtitle,
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontWeight = FontWeight.SemiBold
                                 ),
@@ -619,7 +717,7 @@ private fun PlansMainTabContent(
                                 color = scheme.primaryContainer.copy(alpha = 0.65f)
                             ) {
                                 Text(
-                                    text = "$creditsCount AI Credits • $speedLabel",
+                                    text = "$days days validity • $dailyCr/day ($monthlyCr/month)",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.SemiBold
                                     ),
@@ -627,36 +725,52 @@ private fun PlansMainTabContent(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
+                            if (speedLabel.isNotBlank()) {
+                                Text(
+                                    text = "$speedLabel processing speed",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant
+                                )
+                            }
                         }
 
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = "₹${plan.priceInr}",
+                                text = if (canUseTrial) trialLabel else recurringLabel,
                                 style = MaterialTheme.typography.headlineSmall.copy(
                                     fontWeight = FontWeight.ExtraBold
                                 ),
                                 color = scheme.primary
                             )
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (gstEnabled) scheme.surfaceVariant else scheme.primaryContainer
-                            ) {
-                                Text(
-                                    text = if (gstEnabled) "+ $effectiveGst% GST" else "GST Free",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.5.sp
-                                    ),
-                                    color = if (gstEnabled) scheme.onSurfaceVariant else scheme.primary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
+                            Text(
+                                text = if (canUseTrial) "due today" else "/ $days days",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = scheme.onSurfaceVariant
+                            )
+                            if (!canUseTrial && gstEnabled) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = scheme.surfaceVariant,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "+ $effectiveGst% GST",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp
+                                        ),
+                                        color = scheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
                         }
                     }
 
                     HorizontalDivider(color = SkripzoNeuTokens.Divider)
 
-                    // Benefits & What You Get Section
                     Text(
                         text = "Benefits & What You Get",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -689,7 +803,6 @@ private fun PlansMainTabContent(
                         }
                     }
 
-                    // Primary CTA cleanly inside the card
                     if (hasReachedMaxPlans) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -737,7 +850,11 @@ private fun PlansMainTabContent(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Continue to Checkout",
+                                    text = if (canUseTrial) {
+                                        "Start ${plan.trialDays}-Day Trial for $trialLabel"
+                                    } else {
+                                        "Subscribe Now • $recurringLabel"
+                                    },
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold
@@ -798,16 +915,14 @@ private fun PlansMainTabContent(
             }
             HorizontalDivider(color = SkripzoNeuTokens.Divider)
             PlanCompareRow("Ads", "With Ads", "100% Ad-Free")
-            PlanCompareRow("AI Credits", "3 / day", "${selectedPlan.effectiveAiCredits} Credits")
+            PlanCompareRow("AI Credits", "3 daily", "${selectedPlan.effectiveAiCredits} Credits")
             PlanCompareRow("Speed", "Standard", selectedPlan.processingTier.ifBlank { "Priority" })
         }
     }
 }
 
-private fun shortPlanPillLabel(plan: SubscriptionPlanConfig): String = when {
-    plan.id == "plan_starter" || plan.name.contains("Starter", ignoreCase = true) -> "Starter"
-    else -> shortDurationLabel(plan)
-}
+private fun shortPlanPillLabel(plan: SubscriptionPlanConfig): String =
+    shortDurationLabel(plan)
 
 @Composable
 private fun PlanCompareRow(label: String, freeValue: String, paidValue: String) {

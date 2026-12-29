@@ -16,8 +16,13 @@ android {
     applicationId = "com.minesaf.in"
     minSdk = 24
     targetSdk = 36
-    versionCode = 53
-    versionName = "2.31.0"
+    versionCode = 66
+    versionName = "2.44.0"
+
+    // Anti-Tamper certificate allowlist (set official uppercase hex digests without colons for Play Store releases)
+    // Generate via: keytool -list -v -keystore <your-upload-key.jks>  and  Play Console -> App Integrity -> App Signing Key
+    buildConfigField("String", "UPLOAD_CERT_SHA256", "\"\"")
+    buildConfigField("String", "PLAY_SIGNING_CERT_SHA256", "\"\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -112,9 +117,11 @@ dependencies {
   // implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
-  // implementation(libs.firebase.ai)
+  implementation(libs.firebase.ai)
   implementation(libs.firebase.firestore)
+  implementation(libs.firebase.functions)
   implementation(libs.firebase.auth)
+  implementation(libs.firebase.messaging)
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)
@@ -125,8 +132,8 @@ dependencies {
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
-  // Razorpay Checkout SDK for live subscription plans (+ GST) & plan queueing
-  implementation("com.razorpay:checkout:1.6.41")
+  // Google Play Billing Library (SUBS AutoPay only)
+  implementation(libs.billing.ktx)
   // Google Mobile Ads SDK (AdMob) for ad-supported free tier (skipped for paid ad-free subscribers)
   implementation(libs.play.services.ads)
   // Google Drive thumbnail sync removed — keep commented out to minimize APK size

@@ -1,0 +1,23 @@
+{
+  "name": "skripzo-cloud-functions",
+  "version": "1.0.0",
+  "description": "SKRIPZO Admin Console Cloud Functions v2 (User Delete, Block/Unblock, Filtered Transaction Purge, Live FCM + In-App Notifications)",
+  "main": "lib/index.js",
+  "scripts": {
+    "build": "tsc",
+    "lint": "tsc --noEmit",
+    "serve": "npm run build && firebase emulators:start --only functions",
+    "deploy": "firebase deploy --only functions"
+  },
+  "engines": {
+    "node": "22"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.2",
+    "firebase-functions": "^6.2.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  },
+  "private": true
+}

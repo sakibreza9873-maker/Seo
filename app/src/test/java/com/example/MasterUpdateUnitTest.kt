@@ -6,8 +6,6 @@ import com.example.core.PromoValidationResult
 import com.example.core.ToolAccessDecision
 import com.example.core.ToolAccessEvaluator
 import com.example.core.UploadStreakCalculator
-import com.example.data.model.ChannelReviewGstCalculator
-import com.example.data.model.ChannelReviewTaxConfig
 import com.example.data.model.PromoCode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,51 +53,6 @@ class MasterUpdateUnitTest {
     }
 
     @Test
-    fun gstCalculator_returnsZeroGstWhenDisabled() {
-        val breakdown = ChannelReviewGstCalculator.calculate(
-            basePrice = 999.0,
-            taxConfig = ChannelReviewTaxConfig(
-                gstEnabled = false,
-                gstPercent = 18.0,
-                gstOffLabel = "GST FREE — Special Gift From SKRIPZO!"
-            )
-        )
-        assertEquals(999, breakdown.basePrice)
-        assertFalse(breakdown.gstEnabled)
-        assertEquals(0, breakdown.gstAmount)
-        assertEquals(999, breakdown.totalPayable)
-        assertEquals("GST FREE — Special Gift From SKRIPZO!", breakdown.gstOffLabel)
-    }
-
-    @Test
-    fun gstCalculator_computesGstWhenEnabled() {
-        val breakdown = ChannelReviewGstCalculator.calculate(
-            basePrice = 1000.0,
-            taxConfig = ChannelReviewTaxConfig(gstEnabled = true, gstPercent = 18.0)
-        )
-        assertEquals(1000, breakdown.basePrice)
-        assertTrue(breakdown.gstEnabled)
-        assertEquals(180, breakdown.gstAmount)
-        assertEquals(1180, breakdown.totalPayable)
-    }
-
-    @Test
-    fun gstCalculator_appliesPromoDiscountBeforeGst() {
-        val breakdown = ChannelReviewGstCalculator.calculate(
-            basePrice = 1000.0,
-            taxConfig = ChannelReviewTaxConfig(gstEnabled = true, gstPercent = 18.0),
-            promoDiscountAmount = 200,
-            appliedPromoCode = "SAVE200"
-        )
-        assertEquals(1000, breakdown.basePrice)
-        assertEquals(200, breakdown.promoDiscount)
-        assertEquals("SAVE200", breakdown.promoCode)
-        // GST on 800 taxable = 144 -> total 944
-        assertEquals(144, breakdown.gstAmount)
-        assertEquals(944, breakdown.totalPayable)
-    }
-
-    @Test
     fun promoCodeEvaluator_validatesPercentAndFlatDiscounts() {
         val now = 1_700_000_000_000L
         val percentPromo = PromoCode(
@@ -114,7 +67,7 @@ class MasterUpdateUnitTest {
             expiresAtMillis = now + 86_400_000L,
             active = true
         )
-        val pRes = PromoCodeEvaluator.evaluate(percentPromo, PromoCodeEvaluator.SCOPE_CHANNEL_REVIEWS, 1000, userUsedCount = 0, nowMillis = now)
+        val pRes = PromoCodeEvaluator.evaluate(percentPromo, PromoCodeEvaluator.SCOPE_APP_SUBSCRIPTIONS, 1000, userUsedCount = 0, nowMillis = now)
         assertTrue(pRes is PromoValidationResult.Valid)
         pRes as PromoValidationResult.Valid
         assertEquals(200, pRes.discountAmountInr)
@@ -129,13 +82,13 @@ class MasterUpdateUnitTest {
     }
 
     @Test
-    fun promoCodeEvaluator_rejectsInvalidScopeExpiryMinOrderAndCaps() {
+    fun promoCodeEvaluator_rejectsInvalidExpiryMinOrderAndCaps() {
         val now = 1_700_000_000_000L
         val base = PromoCode(
             code = "VIP50",
             discountType = "flat",
             discountValue = 50.0,
-            scope = PromoCodeEvaluator.SCOPE_CHANNEL_REVIEWS,
+            scope = PromoCodeEvaluator.SCOPE_APP_SUBSCRIPTIONS,
             minOrderValue = 500.0,
             maxTotalUses = 5,
             maxUsesPerUser = 1,
@@ -143,12 +96,11 @@ class MasterUpdateUnitTest {
             expiresAtMillis = now + 60_000L,
             active = true
         )
-        assertTrue(PromoCodeEvaluator.evaluate(base, PromoCodeEvaluator.SCOPE_APP_SUBSCRIPTIONS, 999, nowMillis = now) is PromoValidationResult.Invalid)
-        assertTrue(PromoCodeEvaluator.evaluate(base.copy(expiresAtMillis = now - 1), PromoCodeEvaluator.SCOPE_CHANNEL_REVIEWS, 999, nowMillis = now) is PromoValidationResult.Invalid)
-        assertTrue(PromoCodeEvaluator.evaluate(base, PromoCodeEvaluator.SCOPE_CHANNEL_REVIEWS, 299, nowMillis = now) is PromoValidationResult.Invalid)
-        assertTrue(PromoCodeEvaluator.evaluate(base.copy(usedCount = 5), PromoCodeEvaluator.SCOPE_CHANNEL_REVIEWS, 999, nowMillis = now) is PromoValidationResult.Invalid)
-        assertTrue(PromoCodeEvaluator.evaluate(base, PromoCodeEvaluator.SCOPE_CHANNEL_REVIEWS, 999, userUsedCount = 1, nowMillis = now) is PromoValidationResult.Invalid)
-        assertTrue(PromoCodeEvaluator.evaluate(base.copy(active = false), PromoCodeEvaluator.SCOPE_CHANNEL_REVIEWS, 999, nowMillis = now) is PromoValidationResult.Invalid)
+        assertTrue(PromoCodeEvaluator.evaluate(base.copy(expiresAtMillis = now - 1), PromoCodeEvaluator.SCOPE_APP_SUBSCRIPTIONS, 999, nowMillis = now) is PromoValidationResult.Invalid)
+        assertTrue(PromoCodeEvaluator.evaluate(base, PromoCodeEvaluator.SCOPE_APP_SUBSCRIPTIONS, 299, nowMillis = now) is PromoValidationResult.Invalid)
+        assertTrue(PromoCodeEvaluator.evaluate(base.copy(usedCount = 5), PromoCodeEvaluator.SCOPE_APP_SUBSCRIPTIONS, 999, nowMillis = now) is PromoValidationResult.Invalid)
+        assertTrue(PromoCodeEvaluator.evaluate(base, PromoCodeEvaluator.SCOPE_APP_SUBSCRIPTIONS, 999, userUsedCount = 1, nowMillis = now) is PromoValidationResult.Invalid)
+        assertTrue(PromoCodeEvaluator.evaluate(base.copy(active = false), PromoCodeEvaluator.SCOPE_APP_SUBSCRIPTIONS, 999, nowMillis = now) is PromoValidationResult.Invalid)
     }
 
     @Test

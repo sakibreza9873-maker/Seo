@@ -141,6 +141,33 @@ fun ConfigureSkripzoDialogWindow(lightNavIcons: Boolean = true) {
 }
 
 /**
+ * Enables [WindowManager.LayoutParams.FLAG_SECURE] while sensitive payment, plan, or review
+ * screens are mounted, restoring the host window's prior secure state on dispose.
+ */
+@Composable
+fun SkripzoSecureWindowEffect(enabled: Boolean = true) {
+    val view = LocalView.current
+    val dialogWindow = (view.parent as? DialogWindowProvider)?.window
+    val activityWindow = remember(view) { view.context.findHostActivity()?.window }
+    val targetWindow = dialogWindow ?: activityWindow
+
+    DisposableEffect(targetWindow, enabled) {
+        val window = targetWindow
+        if (window == null || !enabled) {
+            return@DisposableEffect onDispose {}
+        }
+        val wasAlreadySecure =
+            (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {
+            if (!wasAlreadySecure) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+    }
+}
+
+/**
  * Reactive inset state for BOTH Dialog-based sheets and Material3 ModalBottomSheets.
  *
  * Watches native View layout changes on both the sheet view AND the host Activity's decorView

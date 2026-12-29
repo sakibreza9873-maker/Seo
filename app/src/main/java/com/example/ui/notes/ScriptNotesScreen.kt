@@ -99,6 +99,8 @@ fun ScriptNotesWorkspace(
     notes: List<ScriptNoteEntity>,
     ownerUid: String,
     defaultLanguage: String = "English",
+    unreadNotificationCount: Int = 0,
+    onOpenNotifications: () -> Unit = {},
     onUpsertNote: (ScriptNoteEntity) -> Unit,
     onTogglePin: (String, Boolean) -> Unit,
     onSetArchived: (String, Boolean) -> Unit,
@@ -110,6 +112,7 @@ fun ScriptNotesWorkspace(
     onClose: () -> Unit
 ) {
     var editingNoteId by rememberSaveable { mutableStateOf<String?>(null) }
+    var autoStartDictationForId by rememberSaveable { mutableStateOf<String?>(null) }
     var extrasRefreshKey by remember { mutableIntStateOf(0) }
 
     DisposableEffect(Unit) {
@@ -128,16 +131,20 @@ fun ScriptNotesWorkspace(
             NoteAudioAndDictationManager.releaseAll(discardActiveMemoRecording = false)
             SkripzoTtsManager.stop()
             extrasRefreshKey++
+            autoStartDictationForId = null
             editingNoteId = null
         }
         ScriptNoteEditorPane(
             initialNote = activeNote,
             defaultLanguage = defaultLanguage,
+            autoStartDictation = activeNote.id == autoStartDictationForId,
+            onConsumedAutoStartDictation = { autoStartDictationForId = null },
             onSave = onUpsertNote,
             onTogglePin = { pinned -> onTogglePin(activeNote.id, pinned) },
             onMoveToTrash = {
                 onSetArchived(activeNote.id, true)
                 extrasRefreshKey++
+                autoStartDictationForId = null
                 editingNoteId = null
             },
             onSendToTeleprompter = { title, body ->
@@ -150,31 +157,40 @@ fun ScriptNotesWorkspace(
                 NoteAudioAndDictationManager.releaseAll(discardActiveMemoRecording = false)
                 SkripzoTtsManager.stop()
                 extrasRefreshKey++
+                autoStartDictationForId = null
                 editingNoteId = null
             }
         )
     } else {
         BackHandler(onBack = onClose)
+        val createDraft: (Boolean) -> Unit = { startVoice ->
+            val now = System.currentTimeMillis()
+            val newId = "note_${UUID.randomUUID().toString().take(10)}"
+            val draft = ScriptNoteEntity(
+                id = newId,
+                ownerUid = ownerUid,
+                title = "",
+                body = "",
+                tagLabel = "Note",
+                colorHex = "#0F9D6E",
+                createdAtMillis = now,
+                updatedAtMillis = now
+            )
+            onUpsertNote(draft)
+            autoStartDictationForId = if (startVoice) newId else null
+            editingNoteId = newId
+        }
         ScriptNotesListPane(
             notes = notes,
             extrasRefreshKey = extrasRefreshKey,
-            onCreateNewNote = {
-                val now = System.currentTimeMillis()
-                val newId = "note_${UUID.randomUUID().toString().take(10)}"
-                val draft = ScriptNoteEntity(
-                    id = newId,
-                    ownerUid = ownerUid,
-                    title = "",
-                    body = "",
-                    tagLabel = "Note",
-                    colorHex = "#0F9D6E",
-                    createdAtMillis = now,
-                    updatedAtMillis = now
-                )
-                onUpsertNote(draft)
-                editingNoteId = newId
+            unreadNotificationCount = unreadNotificationCount,
+            onOpenNotifications = onOpenNotifications,
+            onCreateNewNote = { createDraft(false) },
+            onCreateVoiceNote = { createDraft(true) },
+            onOpenNote = { note ->
+                autoStartDictationForId = null
+                editingNoteId = note.id
             },
-            onOpenNote = { note -> editingNoteId = note.id },
             onTogglePin = onTogglePin,
             onRestoreFromTrash = { note ->
                 onSetArchived(note.id, false)
@@ -192,6 +208,8 @@ fun ScriptNotesWorkspace(
 private fun ScriptNoteEditorPane(
     initialNote: ScriptNoteEntity,
     defaultLanguage: String,
+    autoStartDictation: Boolean = false,
+    onConsumedAutoStartDictation: () -> Unit = {},
     onSave: (ScriptNoteEntity) -> Unit,
     onTogglePin: (Boolean) -> Unit,
     onMoveToTrash: () -> Unit,
@@ -371,6 +389,14 @@ private fun ScriptNoteEditorPane(
         } else {
             pendingAudioAction = action
             showMicRationale = true
+        }
+    }
+
+    LaunchedEffect(initialNote.id, autoStartDictation) {
+        if (autoStartDictation) {
+            onConsumedAutoStartDictation()
+            delay(180L)
+            requestAudioAction(PendingAudioAction.DICTATION)
         }
     }
 

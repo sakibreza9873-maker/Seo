@@ -13,6 +13,7 @@ import com.example.data.model.ScriptAnalysisResult
 import com.example.data.remote.ServerAiApiService
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.google.firebase.functions.functions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
@@ -56,17 +57,36 @@ data class ChatRefinementResponse(
 )
 
 class MinesafAiRepository(
-    private val serverApi: ServerAiApiService = ServerAiApiService()
+    @Suppress("UNUSED_PARAMETER") private val serverApi: ServerAiApiService = ServerAiApiService()
 ) {
 
     companion object {
         private const val TAG = "MinesafAiRepo"
+        private const val FUNCTIONS_REGION = "us-central1"
     }
 
-    private suspend fun fetchFirebaseIdToken(): String? {
-        return runCatching {
-            Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
-        }.getOrNull()
+    private suspend fun callGenerateAiContent(payload: Map<String, Any?>): Map<String, Any?>? {
+        if (Firebase.auth.currentUser == null) return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val res = Firebase.functions(FUNCTIONS_REGION)
+                    .getHttpsCallable("generateAiContent")
+                    .call(payload)
+                    .await()
+                @Suppress("UNCHECKED_CAST")
+                res.getData() as? Map<String, Any?>
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                Log.w(TAG, "Cloud generateAiContent fallback to local: ${err.message}")
+            }.getOrNull()
+        }
+    }
+
+    private fun Any?.asStringList(): List<String> {
+        val rawList = this as? List<*> ?: return emptyList()
+        return rawList.mapNotNull { item ->
+            item?.toString()?.trim()?.takeIf { it.isNotBlank() }
+        }
     }
 
     suspend fun generateSeoAssets(
@@ -90,9 +110,9 @@ class MinesafAiRepository(
         tasteCacheStore: com.example.data.local.TasteCacheStore? = null,
         bypassCache: Boolean = false,
         lastTriggerAtMillis: Long = 0L,
-        @Suppress("UNUSED_PARAMETER") apiProvidersConfig: ApiProvidersConfig = ApiProvidersConfig()
+        apiProvidersConfig: ApiProvidersConfig = ApiProvidersConfig()
     ): Result<SeoBundleResponse> = withContext(Dispatchers.Default) {
-        CoreEngine.runPipeline(
+        val localResult = CoreEngine.runPipeline(
             rawScript = script,
             platform = platform,
             inputLanguage = inputLanguage,
@@ -114,6 +134,67 @@ class MinesafAiRepository(
             bypassCache = bypassCache,
             lastTriggerAtMillis = lastTriggerAtMillis
         ).map { it.response }
+
+        val localBundle = localResult.getOrElse { return@withContext localResult }
+
+        if (apiProvidersConfig.useServerTextApi && Firebase.auth.currentUser != null) {
+            val cloudResp = callGenerateAiContent(
+                hashMapOf(
+                    "moduleId" to engine.id,
+                    "mode" to "seo_bundle",
+                    "script" to script,
+                    "platform" to platform.label,
+                    "inputLanguage" to inputLanguage,
+                    "outputLanguage" to outputLanguage,
+                    "includeTitle" to includeTitle,
+                    "includeDescription" to includeDescription,
+                    "includeHashtags" to includeHashtags,
+                    "hashtagCount" to hashtagCount,
+                    "includeKeywords" to includeKeywords,
+                    "includePoll" to includePoll,
+                    "brandContext" to brandContext
+                )
+            )
+            if (cloudResp?.get("usedCloudAi") == true) {
+                @Suppress("UNCHECKED_CAST")
+                val parsed = cloudResp["parsedJson"] as? Map<String, Any?>
+                if (parsed != null) {
+                    val cloudTitles = parsed["titles"].asStringList()
+                    val cloudDescription = (parsed["description"] as? String).orEmpty().trim()
+                    val cloudHashtags = parsed["hashtags"].asStringList()
+                        .map { if (it.startsWith("#")) it else "#$it" }
+                    val cloudKeywords = parsed["keywords"].asStringList()
+                    val cloudHooks = parsed["openingHooks"].asStringList()
+                    val cloudBeats = parsed["shortsBeats"].asStringList()
+                    val cloudScore = (parsed["qualityScore"] as? Number)?.toInt()?.coerceIn(60, 99)
+                    val cloudNote = (parsed["syncBadgeNote"] as? String).orEmpty().trim()
+                    @Suppress("UNCHECKED_CAST")
+                    val pollMap = parsed["communityPoll"] as? Map<String, Any?>
+                    val cloudPoll = pollMap?.let { pm ->
+                        val q = (pm["question"] as? String).orEmpty().trim()
+                        val opts = pm["options"].asStringList()
+                        if (q.isNotBlank() && opts.size >= 2) {
+                            CommunityPollDraft(question = q, options = opts.take(4))
+                        } else null
+                    }
+                    return@withContext Result.success(
+                        localBundle.copy(
+                            titles = if (includeTitle && cloudTitles.isNotEmpty()) cloudTitles else localBundle.titles,
+                            description = if (includeDescription && cloudDescription.isNotBlank()) cloudDescription else localBundle.description,
+                            hashtags = if (includeHashtags && cloudHashtags.isNotEmpty()) cloudHashtags else localBundle.hashtags,
+                            keywords = if (includeKeywords && cloudKeywords.isNotEmpty()) cloudKeywords else localBundle.keywords,
+                            qualityScore = cloudScore ?: localBundle.qualityScore,
+                            syncBadgeNote = cloudNote.ifBlank { localBundle.syncBadgeNote },
+                            hookIqOpeningHooks = cloudHooks.ifEmpty { localBundle.hookIqOpeningHooks },
+                            cutIqShortsBeats = cloudBeats.ifEmpty { localBundle.cutIqShortsBeats },
+                            communityPoll = if (includePoll) (cloudPoll ?: localBundle.communityPoll) else localBundle.communityPoll
+                        )
+                    )
+                }
+            }
+        }
+
+        Result.success(localBundle)
     }
 
     suspend fun editTextAssetWithChat(
@@ -135,79 +216,69 @@ class MinesafAiRepository(
             return@withContext Result.success(polite)
         }
 
-        // 2. Dynamic Model-Matched Routing: use the exact selected engine's Model Manager config
-        if (apiProvidersConfig.useServerTextApi && apiProvidersConfig.hasValidHttpsBackend) {
-            val token = fetchFirebaseIdToken()
-            if (!token.isNullOrBlank()) {
-                val moduleSlug = when (engine.id.trim().lowercase()) {
-                    "msr_seo" -> "rankiq"
-                    "msr_hook" -> "hookiq"
-                    "msr_shorts" -> "cutiq"
-                    "msr_verify" -> "scaniq"
-                    else -> engine.id.trim().lowercase().ifBlank { "rankiq" }
+        // 2. Server-side Cloud Function proxy (zero client API keys)
+        if (apiProvidersConfig.useServerTextApi && Firebase.auth.currentUser != null) {
+            val historyText = if (conversationHistory.isNotEmpty()) {
+                conversationHistory.takeLast(6).joinToString("\n") { (role, text) ->
+                    "$role: ${text.take(280)}"
                 }
-                val proxyUrl = apiProvidersConfig.backendBaseUrl.trim().trimEnd('/') + "/api/ai/model-proxy"
-                val historyText = if (conversationHistory.isNotEmpty()) {
-                    conversationHistory.takeLast(6).joinToString("\n") { (role, text) ->
-                        "$role: ${text.take(280)}"
-                    }
-                } else ""
-                val composedPrompt = buildString {
-                    appendLine("Task: Refine ONLY the creator's ${target.label} in $outputLanguage.")
-                    appendLine("Return concise, ready-to-use output with no markdown fluff. If out of scope (e.g., generating images/files), politely explain what you can help with instead.")
-                    if (currentValue.isNotBlank()) {
-                        appendLine("Current ${target.label}: ${currentValue.take(1200)}")
-                    }
-                    if (scriptContext.isNotBlank()) {
-                        appendLine("Script Context: ${scriptContext.take(1200)}")
-                    }
-                    if (historyText.isNotBlank()) {
-                        appendLine("Recent Conversation:\n$historyText")
-                    }
-                    appendLine("Creator Request: $instruction")
+            } else ""
+            val composedPrompt = buildString {
+                appendLine("Task: Refine ONLY the creator's ${target.label} in $outputLanguage.")
+                appendLine("Return concise, ready-to-use output with no markdown fluff. If out of scope (e.g., generating images/files), politely explain what you can help with instead.")
+                if (currentValue.isNotBlank()) {
+                    appendLine("Current ${target.label}: ${currentValue.take(1200)}")
                 }
+                if (scriptContext.isNotBlank()) {
+                    appendLine("Script Context: ${scriptContext.take(1200)}")
+                }
+                if (historyText.isNotBlank()) {
+                    appendLine("Recent Conversation:\n$historyText")
+                }
+                appendLine("Creator Request: $instruction")
+            }
 
-                val remoteRes = serverApi.generateViaModelProxy(
-                    proxyEndpointUrl = proxyUrl,
-                    firebaseIdToken = token,
-                    moduleId = moduleSlug,
-                    userInput = composedPrompt,
-                    language = outputLanguage
+            val cloudResp = callGenerateAiContent(
+                hashMapOf(
+                    "moduleId" to engine.id,
+                    "mode" to "chat_refine",
+                    "userInput" to composedPrompt,
+                    "outputLanguage" to outputLanguage
                 )
-                if (remoteRes.isSuccess) {
-                    val replyText = remoteRes.getOrNull()?.text.orEmpty().trim()
-                    if (replyText.isNotBlank()) {
-                        val cleanedLines = replyText.lines()
-                            .map { it.trim().removePrefix("- ").removePrefix("* ").replace(Regex("""^\d+[.)]\s*"""), "").trim() }
-                            .filter { it.isNotBlank() }
-                        val proposed = when (target) {
-                            EditTarget.TITLE -> cleanedLines.take(5)
-                            EditTarget.HASHTAGS -> Regex("""#[A-Za-z0-9_]+""").findAll(replyText).map { it.value }.distinct().toList().ifEmpty { cleanedLines.take(15) }
-                            EditTarget.KEYWORDS -> replyText.split(",", "\n").map { it.trim() }.filter { it.isNotBlank() }.distinct().take(25)
-                            EditTarget.DESCRIPTION, EditTarget.COMMENT, EditTarget.SCRIPT -> listOf(replyText)
-                            EditTarget.POLL -> listOf(replyText)
-                        }
-                        val preview = when (target) {
-                            EditTarget.TITLE -> proposed.take(3).mapIndexed { i, t -> "${i + 1}. $t" }.joinToString("\n")
-                            EditTarget.HASHTAGS -> proposed.joinToString(" ")
-                            EditTarget.KEYWORDS -> proposed.joinToString(", ")
-                            else -> replyText
-                        }
-                        return@withContext Result.success(
-                            ChatRefinementResponse(
-                                reply = "Here is an updated ${target.label} from ${engine.displayName}. Tap Copy or Save / Apply below.",
-                                previewHeadline = "Refined ${target.label}",
-                                previewBody = preview,
-                                proposedItems = proposed,
-                                applyKind = "replace_target"
-                            )
-                        )
+            )
+            if (cloudResp?.get("usedCloudAi") == true) {
+                val replyText = (cloudResp["text"] as? String).orEmpty().trim()
+                if (replyText.isNotBlank()) {
+                    val cleanedLines = replyText.lines()
+                        .map { it.trim().removePrefix("- ").removePrefix("* ").replace(Regex("""^\d+[.)]\s*"""), "").trim() }
+                        .filter { it.isNotBlank() }
+                    val proposed = when (target) {
+                        EditTarget.TITLE -> cleanedLines.take(5)
+                        EditTarget.HASHTAGS -> Regex("""#[A-Za-z0-9_]+""").findAll(replyText).map { it.value }.distinct().toList().ifEmpty { cleanedLines.take(15) }
+                        EditTarget.KEYWORDS -> replyText.split(",", "\n").map { it.trim() }.filter { it.isNotBlank() }.distinct().take(25)
+                        EditTarget.DESCRIPTION, EditTarget.COMMENT, EditTarget.SCRIPT -> listOf(replyText)
+                        EditTarget.POLL -> listOf(replyText)
                     }
+                    val preview = when (target) {
+                        EditTarget.TITLE -> proposed.take(3).mapIndexed { i, t -> "${i + 1}. $t" }.joinToString("\n")
+                        EditTarget.HASHTAGS -> proposed.joinToString(" ")
+                        EditTarget.KEYWORDS -> proposed.joinToString(", ")
+                        else -> replyText
+                    }
+                    return@withContext Result.success(
+                        ChatRefinementResponse(
+                            reply = "Here is an updated ${target.label} from ${engine.displayName}. Tap Copy or Save / Apply below.",
+                            previewHeadline = "Refined ${target.label}",
+                            previewBody = preview,
+                            proposedItems = proposed,
+                            applyKind = "replace_target"
+                        )
+                    )
                 }
             }
         }
 
-        // 3. Seamless fallback to Built-in Local Logic when offline or no API key is configured
+        // 3. Seamless fallback to Built-in Local Logic when offline or no remote key is configured
         LocalMetadataGenerator.editTextAssetLocally(
             target = target,
             currentValue = currentValue,
@@ -230,28 +301,50 @@ class MinesafAiRepository(
         targetLanguage: String,
         apiProvidersConfig: ApiProvidersConfig = ApiProvidersConfig()
     ): Result<SeoBundleResponse> = withContext(Dispatchers.Default) {
-        if (apiProvidersConfig.useServerTextApi && apiProvidersConfig.hasValidHttpsBackend) {
-            val token = fetchFirebaseIdToken()
-            if (!token.isNullOrBlank()) {
-                val serverTrans = serverApi.translateAssets(
-                    backendBaseUrl = apiProvidersConfig.backendBaseUrl,
-                    firebaseIdToken = token,
-                    titles = titles,
-                    description = description,
-                    hashtags = hashtags,
-                    keywords = keywords,
-                    targetLanguage = targetLanguage
+        val combinedSource = buildString {
+            if (titles.isNotEmpty()) appendLine("Titles:\n${titles.joinToString("\n")}")
+            if (description.isNotBlank()) appendLine("Description:\n$description")
+            if (hashtags.isNotEmpty()) appendLine("Hashtags:\n${hashtags.joinToString(" ")}")
+            if (keywords.isNotEmpty()) appendLine("Keywords:\n${keywords.joinToString(", ")}")
+        }.trim().ifBlank { "Creator Video Script" }
+
+        if (apiProvidersConfig.useServerTextApi && Firebase.auth.currentUser != null) {
+            val cloudResp = callGenerateAiContent(
+                hashMapOf(
+                    "moduleId" to "rankiq",
+                    "mode" to "translate",
+                    "userInput" to combinedSource,
+                    "targetLanguage" to targetLanguage,
+                    "outputLanguage" to targetLanguage
                 )
-                if (serverTrans.isSuccess) return@withContext serverTrans
+            )
+            if (cloudResp?.get("usedCloudAi") == true) {
+                @Suppress("UNCHECKED_CAST")
+                val parsed = cloudResp["parsedJson"] as? Map<String, Any?>
+                if (parsed != null) {
+                    val t = parsed["titles"].asStringList().ifEmpty { titles }
+                    val d = (parsed["description"] as? String).orEmpty().trim().ifBlank { description }
+                    val h = parsed["hashtags"].asStringList()
+                        .map { if (it.startsWith("#")) it else "#$it" }
+                        .ifEmpty { hashtags }
+                    val k = parsed["keywords"].asStringList().ifEmpty { keywords }
+                    val note = (parsed["syncBadgeNote"] as? String).orEmpty().trim()
+                        .ifBlank { "Adapted to $targetLanguage." }
+                    return@withContext Result.success(
+                        SeoBundleResponse(
+                            titles = t,
+                            description = d,
+                            hashtags = h,
+                            keywords = k,
+                            qualityScore = 95,
+                            syncBadgeNote = note
+                        )
+                    )
+                }
             }
         }
-        try {
-            val combinedSource = buildString {
-                if (titles.isNotEmpty()) appendLine(titles.joinToString("\n"))
-                if (description.isNotBlank()) appendLine(description)
-                if (keywords.isNotEmpty()) appendLine(keywords.joinToString(", "))
-            }.trim().ifBlank { "Creator Video Script" }
 
+        try {
             LocalMetadataGenerator.generateSeoAssets(
                 script = combinedSource,
                 platform = PlatformPreset.YOUTUBE_LONG,

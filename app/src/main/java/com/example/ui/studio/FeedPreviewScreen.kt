@@ -463,10 +463,10 @@ fun FeedPreviewScreen(
                     }
                 }
                 if (!isSubscribed && adsConfig.adsEnabled) {
-                    MinesafNativeAdCard(
+                    com.example.ui.components.MinesafAdaptiveBannerAd(
                         slotKey = "feed_preview",
                         adsConfig = adsConfig,
-                        isAdFree = false,
+                        isAdFree = isSubscribed,
                         onRemoveAdsClick = onOpenPlans
                     )
                 }

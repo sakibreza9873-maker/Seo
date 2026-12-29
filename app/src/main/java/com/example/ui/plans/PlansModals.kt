@@ -71,9 +71,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.core.SubscriptionInvoiceData
 import com.example.core.SubscriptionInvoiceGenerator
 import com.example.data.model.PaymentCheckoutReceipt
+import com.example.data.model.PlayOfferPricingInfo
 import com.example.data.model.SubscriptionPlanConfig
+import com.example.data.model.TrialEligibilityState
 import com.example.data.model.UserProfile
-import com.example.data.model.defaultSubscriptionPlans
 import com.example.ui.components.NeuSegmentItem
 import com.example.ui.components.SkripzoNeuButton
 import com.example.ui.components.SkripzoNeuSegmentedBar
@@ -84,11 +85,12 @@ import java.util.Date
 import java.util.Locale
 
 internal fun shortDurationLabel(plan: SubscriptionPlanConfig): String = when {
-    plan.id == "plan_15d" || plan.durationDays in 1..20 -> "15 Days"
-    plan.id == "plan_1m" || plan.durationDays in 21..50 -> "1 Month"
-    plan.id == "plan_3m" || plan.durationDays in 51..180 -> "3 Months"
-    plan.id == "plan_1y" || plan.durationDays > 180 -> "1 Year"
-    else -> "${plan.durationDays} Days"
+    plan.durationDays > 0 -> if (plan.durationDays == 1) "1 Day" else "${plan.durationDays} Days"
+    plan.id == "plan_15d" -> "15 Days"
+    plan.id == "plan_1m" -> "30 Days"
+    plan.id == "plan_3m" -> "90 Days"
+    plan.id == "plan_1y" -> "365 Days"
+    else -> "30 Days"
 }
 
 /**
@@ -98,12 +100,16 @@ internal fun shortDurationLabel(plan: SubscriptionPlanConfig): String = when {
 @Composable
 internal fun PlansSecureCheckoutSheet(
     plan: SubscriptionPlanConfig,
+    profile: UserProfile?,
+    trialEligibility: TrialEligibilityState,
+    billingConfig: com.example.data.model.BillingEnvironmentConfig,
     gstEnabled: Boolean,
     gstPercent: Int,
+    globalTaxMode: String = "add_gst",
     gstOffLabel: String,
     uid: String,
     isProcessing: Boolean,
-    onPay: (promoCode: String, promoDiscountInr: Int) -> Unit,
+    onPayGooglePlay: (promoCode: String, finalAmountInr: Int, useTrial: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -114,18 +120,50 @@ internal fun PlansSecureCheckoutSheet(
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    val showGooglePlay = billingConfig.googlePlayEnabled && plan.googlePlayEnabled
+    val canUseTrial = plan.hasValidIntroTrial &&
+        !(profile?.hasUsedTrial == true) &&
+        (!trialEligibility.checked || trialEligibility.eligible)
+
+    var playOfferPricing by remember(plan.id, canUseTrial, billingConfig.isGlobalTestMode) {
+        mutableStateOf<PlayOfferPricingInfo?>(null)
+    }
+    androidx.compose.runtime.LaunchedEffect(plan.id, canUseTrial, showGooglePlay, billingConfig.isGlobalTestMode) {
+        if (showGooglePlay && !billingConfig.isGlobalTestMode) {
+            playOfferPricing = com.example.core.BillingVerificationManager
+                .queryPlayOfferPricing(context, plan, canUseTrial)
+        } else {
+            playOfferPricing = null
+        }
+    }
+
     var promoInput by remember { mutableStateOf("") }
     var appliedPromoCode by remember { mutableStateOf("") }
     var appliedPromoDiscount by remember { mutableStateOf(0) }
     var promoStatusMsg by remember { mutableStateOf("") }
     var promoIsError by remember { mutableStateOf(false) }
 
-    val basePrice = plan.priceInr
+    val durationText = shortDurationLabel(plan)
+    val basePrice = plan.effectiveRecurringPriceInr
     val safeDiscount = appliedPromoDiscount.coerceIn(0, (basePrice - 1).coerceAtLeast(0))
     val taxableBase = (basePrice - safeDiscount).coerceAtLeast(1)
     val effectiveGst = if (gstEnabled) gstPercent.coerceIn(0, 30) else 0
-    val gstAmount = kotlin.math.round((taxableBase * effectiveGst) / 100.0).toInt()
-    val totalAmount = (taxableBase + gstAmount).coerceAtLeast(1)
+    val isTaxInclusive = plan.isTaxInclusive(globalTaxMode.ifBlank { billingConfig.taxMode })
+    val gstAmount = if (effectiveGst > 0) {
+        if (isTaxInclusive) {
+            kotlin.math.round(taxableBase - (taxableBase / (1.0 + effectiveGst / 100.0))).toInt()
+        } else {
+            kotlin.math.round((taxableBase * effectiveGst) / 100.0).toInt()
+        }
+    } else 0
+    val totalAmount = if (isTaxInclusive) taxableBase else (taxableBase + gstAmount).coerceAtLeast(1)
+    val dueTodayInr = if (canUseTrial) plan.trialFeeInr else totalAmount
+    val playBasePriceLabel = playOfferPricing?.baseFormattedPrice?.ifBlank { "₹$totalAmount" } ?: "₹$totalAmount"
+    val playButtonPriceLabel = if (canUseTrial) {
+        playOfferPricing?.trialFormattedPrice?.ifBlank { "₹${plan.trialFeeInr}" } ?: "₹${plan.trialFeeInr}"
+    } else {
+        playBasePriceLabel
+    }
 
     val applyPromo: (String) -> Unit = { codeToTry ->
         scope.launch {
@@ -141,7 +179,11 @@ internal fun PlansSecureCheckoutSheet(
                     appliedPromoDiscount = res.discountAmountInr
                     promoInput = res.promo.code
                     promoIsError = false
-                    promoStatusMsg = "${res.promo.code} applied! You save ₹${res.discountAmountInr}."
+                    promoStatusMsg = if (showGooglePlay && plan.promoOfferId.isBlank()) {
+                        "${res.promo.code} noted. Google Play applies store-configured offer pricing at checkout."
+                    } else {
+                        "${res.promo.code} applied! You save ₹${res.discountAmountInr}."
+                    }
                 }
                 is com.example.core.PromoValidationResult.Invalid -> {
                     appliedPromoCode = ""
@@ -162,8 +204,9 @@ internal fun PlansSecureCheckoutSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Header: Emerald lock + "Secure Checkout" | Circular close X
             Row(
@@ -220,6 +263,45 @@ internal fun PlansSecureCheckoutSheet(
                 }
             }
 
+            // Introductory Trial / AutoPay Disclosure Card (No One-Time toggle — AutoPay Subscription only)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = SkripzoNeuTokens.MintAccentSoft,
+                border = BorderStroke(1.dp, SkripzoNeuTokens.MintRing),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("checkout_autopay_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = if (canUseTrial) {
+                            "Introductory Trial • ₹${plan.trialFeeInr} for ${plan.trialDays} Days"
+                        } else {
+                            "AutoPay Subscription • $durationText"
+                        },
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = SkripzoNeuTokens.EmeraldActive
+                    )
+                    Text(
+                        text = when {
+                            canUseTrial -> "Pay ₹${plan.trialFeeInr} today, then auto-renews at ₹$totalAmount every $durationText. Cancel anytime in Account."
+                            profile?.hasUsedTrial == true && plan.hasValidIntroTrial -> "Introductory trial already used on this email. Standard AutoPay rate applies; cancel anytime."
+                            else -> "Auto-renews every $durationText via UPI/Card/Play Mandate. Cancel anytime in Account."
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                        color = SkripzoNeuTokens.InkSecondary
+                    )
+                }
+            }
+
             // Live Promo Pills (show_live only)
             if (livePromos.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -231,13 +313,15 @@ internal fun PlansSecureCheckoutSheet(
                             shape = RoundedCornerShape(999.dp),
                             color = if (selected) SkripzoNeuTokens.EmeraldActive else SkripzoNeuTokens.MintAccentSoft,
                             border = BorderStroke(1.dp, if (selected) SkripzoNeuTokens.EmeraldActive else SkripzoNeuTokens.MintRing),
-                            modifier = Modifier.clickable { applyPromo(p.code) }
+                            modifier = Modifier
+                                .heightIn(min = 40.dp)
+                                .clickable { applyPromo(p.code) }
                         ) {
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = if (selected) MaterialTheme.colorScheme.onPrimary else SkripzoNeuTokens.EmeraldActive,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                             )
                         }
                     }
@@ -286,8 +370,8 @@ internal fun PlansSecureCheckoutSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
@@ -299,20 +383,41 @@ internal fun PlansSecureCheckoutSheet(
                             color = SkripzoNeuTokens.InkPrimary
                         )
                         Text(
-                            text = "${plan.durationDays} Days • 100% Ad-Free Studio",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                            text = "${plan.durationDays} Days • ${plan.effectiveAiCredits} AI Credits • 100% Ad-Free",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
                             color = SkripzoNeuTokens.InkSecondary
                         )
                     }
 
                     HorizontalDivider(color = SkripzoNeuTokens.Divider)
 
-                    SummaryPriceRow(label = "Base Plan Price", value = "₹$basePrice")
+                    SummaryPriceRow(
+                        label = if (canUseTrial) "Recurring Plan Price (After Trial)" else "Base Plan Price",
+                        value = "₹$basePrice"
+                    )
+                    if (canUseTrial) {
+                        SummaryPriceRow(
+                            label = "Introductory Trial (${plan.trialDays} Days)",
+                            value = "₹${plan.trialFeeInr}",
+                            boldValue = true
+                        )
+                    }
                     if (safeDiscount > 0) {
-                        SummaryPriceRow(label = "Promo Discount ($appliedPromoCode)", value = "-₹$safeDiscount")
+                        SummaryPriceRow(
+                            label = if (showGooglePlay && plan.promoOfferId.isBlank()) {
+                                "Promo ($appliedPromoCode • Play Offer)"
+                            } else {
+                                "Promo Discount ($appliedPromoCode)"
+                            },
+                            value = "-₹$safeDiscount"
+                        )
                     }
                     if (gstEnabled && effectiveGst > 0) {
-                        SummaryPriceRow(label = "GST ($effectiveGst%)", value = "₹$gstAmount")
+                        if (isTaxInclusive) {
+                            SummaryPriceRow(label = "GST ($effectiveGst% Included)", value = "Incl. ₹$gstAmount")
+                        } else {
+                            SummaryPriceRow(label = "GST ($effectiveGst%)", value = "₹$gstAmount")
+                        }
                     } else {
                         SummaryPriceRow(label = "GST", value = "₹0")
                         Surface(
@@ -338,7 +443,7 @@ internal fun PlansSecureCheckoutSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Final Payable Amount",
+                            text = if (canUseTrial) "Due Today (Trial)" else "Final Payable Amount",
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold
@@ -346,7 +451,7 @@ internal fun PlansSecureCheckoutSheet(
                             color = SkripzoNeuTokens.InkPrimary
                         )
                         Text(
-                            text = "₹$totalAmount",
+                            text = "₹$dueTodayInr",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold
@@ -357,53 +462,86 @@ internal fun PlansSecureCheckoutSheet(
                 }
             }
 
-            // Large raised emerald CTA button
-            SkripzoNeuButton(
-                onClick = { onPay(appliedPromoCode, safeDiscount) },
-                enabled = !isProcessing,
-                isAccent = true,
-                height = 54.dp,
-                cornerRadius = 16.dp,
-                modifier = Modifier.testTag("checkout_pay_btn")
-            ) {
-                if (isProcessing) {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.2.dp,
-                        modifier = Modifier.size(22.dp)
-                    )
-                } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+            // Google Play AutoPay Payment Button
+            if (showGooglePlay) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SkripzoNeuButton(
+                        onClick = { onPayGooglePlay(appliedPromoCode, dueTodayInr, canUseTrial) },
+                        enabled = !isProcessing,
+                        isAccent = true,
+                        height = 54.dp,
+                        cornerRadius = 16.dp,
+                        modifier = Modifier.testTag("checkout_pay_google_play_btn")
                     ) {
-                        PlansShieldCheckIcon(
-                            shieldColor = MaterialTheme.colorScheme.onPrimary,
-                            checkColor = SkripzoNeuTokens.EmeraldActive,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = "Pay ₹$totalAmount Securely",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
+                        if (isProcessing) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.2.dp,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            ) {
+                                PlansShieldCheckIcon(
+                                    shieldColor = MaterialTheme.colorScheme.onPrimary,
+                                    checkColor = SkripzoNeuTokens.EmeraldActive,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = if (canUseTrial) {
+                                        "Start Trial on Google Play • $playButtonPriceLabel"
+                                    } else {
+                                        "Subscribe on Google Play • $playButtonPriceLabel"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
+                    Text(
+                        text = if (canUseTrial) {
+                            "Then $playBasePriceLabel every $durationText • Cancel anytime"
+                        } else if (!billingConfig.isGlobalTestMode && playOfferPricing != null) {
+                            "Auto-renews at $playBasePriceLabel every $durationText • Cancel anytime"
+                        } else {
+                            "AutoPay • Cancel anytime on Google Play"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = SkripzoNeuTokens.InkSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 
+            if (!showGooglePlay) {
+                Text(
+                    text = "Google Play Billing is temporarily paused. Please check back shortly.",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
             Text(
-                text = "Instant activation • Secured by Razorpay",
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                text = "AutoPay Subscription • Secured by Google Play Billing",
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
                 color = SkripzoNeuTokens.InkMuted,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
             com.example.ui.components.SkripzoBrandingMicroFooter(
                 text = com.example.ui.components.SKRIPZO_FOOTER_BRANDING,
-                topSpacing = 16.dp,
+                topSpacing = 8.dp,
                 bottomPadding = 16.dp,
                 tag = "checkout_micro_footer"
             )
@@ -899,17 +1037,18 @@ internal fun PlansReportIssueSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val selectablePlans = remember(plans) {
-        val list = if (plans.size >= 4) plans.take(4) else defaultSubscriptionPlans(gstPercent)
-        list
+    val selectablePlans = remember(plans) { plans.take(4) }
+
+    if (selectablePlans.isEmpty()) {
+        onDismiss()
+        return
     }
 
     var statusKey by rememberSaveable { mutableStateOf("pending") }
     var selectedPlanId by rememberSaveable(initialPlanId) {
         mutableStateOf(
             selectablePlans.firstOrNull { it.id == initialPlanId }?.id
-                ?: selectablePlans.firstOrNull()?.id
-                ?: "plan_15d"
+                ?: selectablePlans.first().id
         )
     }
     val selectedPlan = selectablePlans.firstOrNull { it.id == selectedPlanId } ?: selectablePlans.first()

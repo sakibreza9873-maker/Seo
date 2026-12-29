@@ -850,7 +850,11 @@ fun PendingSubscriptionReportDialog(
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val availablePlans = remember(plans) { plans.ifEmpty { com.example.data.model.defaultSubscriptionPlans(gstPercent) } }
+    val availablePlans = remember(plans) { plans }
+    if (availablePlans.isEmpty()) {
+        onDismiss()
+        return
+    }
     var selectedPlan by remember(availablePlans) { mutableStateOf(availablePlans.first()) }
     var amountPaidText by remember(selectedPlan, gstPercent) {
         mutableStateOf(selectedPlan.totalWithGstInr(gstPercent).toString())
@@ -1111,8 +1115,8 @@ fun PendingSubscriptionReportDialog(
                 OutlinedTextField(
                     value = paymentRef,
                     onValueChange = { paymentRef = it.trim().take(80) },
-                    label = { Text("UTR / Razorpay Payment ID (Optional)") },
-                    placeholder = { Text("pay_... or 12-digit UPI UTR if available") },
+                    label = { Text("Google Play Order ID / Reference (Optional)") },
+                    placeholder = { Text("GPA.xxxx-xxxx-xxxx-xxxxx if available") },
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier

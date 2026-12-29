@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -64,6 +65,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,14 +81,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.AdPlacement
-import com.example.core.MediaExtractorEngine
-import com.example.core.MediaExtractorPlatform
-import com.example.core.MediaExtractorRemoteConfig
-import com.example.core.MediaExtractorResult
-import com.example.core.MediaExtractorStepUpdate
+import com.example.core.ExtractionProgressUpdate
+import com.example.core.MediaPlatform
 import com.example.core.MinesafAdManager
+import com.example.core.UniversalExtractionResult
+import com.example.core.UniversalMediaExtractor
 import com.example.data.model.AdsConfig
 import com.example.ui.components.AiToolInfoTooltipButton
 import com.example.ui.components.MinesafNativeAdCard
@@ -100,7 +100,7 @@ import com.example.ui.components.SkripzoNeuTokens
 import com.example.ui.components.skripzoNeuShadow
 import kotlinx.coroutines.launch
 
-private const val TAB_RAW = "raw"
+private const val TAB_FULL = "full"
 private const val TAB_CLEAN = "clean"
 
 @Composable
@@ -122,20 +122,16 @@ fun MediaExtractorScreen(
     val scope = rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
 
-    val remoteConfigFlow = remember(context) { MediaExtractorEngine.observeRemoteConfig(context) }
-    val remoteConfig by remoteConfigFlow.collectAsStateWithLifecycle(initialValue = MediaExtractorRemoteConfig())
-
     var urlInput by rememberSaveable { mutableStateOf("") }
     var isExtracting by remember { mutableStateOf(false) }
-    var activeStepIndex by remember { mutableIntStateOf(0) } // 1, 2, 3
-    var activeStepDetail by remember { mutableStateOf("") }
+    val progressSteps = remember { mutableStateListOf<String>() }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var result by remember { mutableStateOf<MediaExtractorResult?>(null) }
-    var selectedTab by rememberSaveable { mutableStateOf(TAB_CLEAN) }
+    var result by remember { mutableStateOf<UniversalExtractionResult?>(null) }
+    var selectedTab by rememberSaveable { mutableStateOf(TAB_FULL) }
     var showTimestamps by rememberSaveable { mutableStateOf(false) }
     var actionCount by remember { mutableIntStateOf(0) }
 
-    val detectedPlatform = remember(urlInput) { MediaExtractorEngine.detectPlatform(urlInput) }
+    val detectedPlatform = remember(urlInput) { UniversalMediaExtractor.detectPlatform(urlInput) }
 
     val maybeShowInterstitial: () -> Unit = {
         if (!isSubscribed && adsConfig.adsEnabled && activity != null) {
@@ -149,20 +145,15 @@ fun MediaExtractorScreen(
         }
     }
 
-    val handleStepUpdate: (MediaExtractorStepUpdate) -> Unit = { update ->
-        when (update) {
-            MediaExtractorStepUpdate.Detecting -> {
-                activeStepIndex = 1
-                activeStepDetail = "Detecting video link..."
-            }
-            is MediaExtractorStepUpdate.Extracting -> {
-                activeStepIndex = 2
-                activeStepDetail = update.detail
-            }
-            MediaExtractorStepUpdate.Formatting -> {
-                activeStepIndex = 3
-                activeStepDetail = "Formatting clean script..."
-            }
+    val recordStep: (ExtractionProgressUpdate) -> Unit = { update ->
+        val text = when (update) {
+            is ExtractionProgressUpdate.Detecting -> update.label
+            is ExtractionProgressUpdate.RunningEngine -> update.detail
+            is ExtractionProgressUpdate.Transcribing -> update.detail
+            ExtractionProgressUpdate.Formatting -> "Formatting clean script..."
+        }
+        if (progressSteps.lastOrNull() != text) {
+            progressSteps.add(text)
         }
     }
 
@@ -170,48 +161,49 @@ fun MediaExtractorScreen(
         if (!isExtracting) {
             errorMessage = null
             result = null
+            progressSteps.clear()
             isExtracting = true
             scope.launch {
-                val res = MediaExtractorEngine.extractFromUrl(
+                val res = UniversalMediaExtractor.extractFromUrl(
+                    context = context,
                     rawUrl = urlInput,
                     preferredLanguage = preferredLanguage,
-                    remoteConfig = remoteConfig,
-                    onStep = handleStepUpdate
+                    onProgress = recordStep
                 )
                 isExtracting = false
                 res.onSuccess { extracted ->
                     result = extracted
-                    selectedTab = TAB_CLEAN
-                    onToast("Script extracted (${extracted.sourceLabel})")
+                    selectedTab = TAB_FULL
+                    onToast("${extracted.platform.label} script ready")
                     maybeShowInterstitial()
                 }.onFailure { err ->
-                    errorMessage = err.message ?: "Could not extract script from this link."
+                    errorMessage = err.message ?: "Could not extract spoken script from this link."
                 }
             }
         }
     }
 
-    val runLocalUriExtraction: (android.net.Uri) -> Unit = { uri ->
+    val runLocalUriExtraction: (Uri) -> Unit = { uri ->
         if (!isExtracting) {
             errorMessage = null
             result = null
+            progressSteps.clear()
             isExtracting = true
             scope.launch {
-                val res = MediaExtractorEngine.extractFromLocalFile(
+                val res = UniversalMediaExtractor.extractFromLocalFile(
                     context = context,
                     uri = uri,
                     preferredLanguage = preferredLanguage,
-                    remoteConfig = remoteConfig,
-                    onStep = handleStepUpdate
+                    onProgress = recordStep
                 )
                 isExtracting = false
                 res.onSuccess { extracted ->
                     result = extracted
-                    selectedTab = TAB_CLEAN
-                    onToast("Script extracted (${extracted.sourceLabel})")
+                    selectedTab = TAB_FULL
+                    onToast("Phone clip transcribed in-app")
                     maybeShowInterstitial()
                 }.onFailure { err ->
-                    errorMessage = err.message ?: "Could not extract script from this file."
+                    errorMessage = err.message ?: "Could not transcribe selected video or audio file."
                 }
             }
         }
@@ -229,10 +221,10 @@ fun MediaExtractorScreen(
         if (selectedTab == TAB_CLEAN) {
             r.cleanScript
         } else {
-            if (showTimestamps && r.segments.isNotEmpty()) {
-                r.segments.joinToString("\n") { "[${it.formattedTimestamp()}] ${it.text}" }
+            if (showTimestamps && r.timestampedLines.isNotEmpty()) {
+                r.timestampedLines.joinToString("\n") { "[${it.formattedTimestamp()}] ${it.text}" }
             } else {
-                r.rawTranscript
+                r.fullTranscript
             }
         }
     }
@@ -254,7 +246,7 @@ fun MediaExtractorScreen(
                 .widthIn(max = 600.dp)
                 .align(Alignment.TopCenter)
         ) {
-            // Top bar
+            // Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -290,16 +282,16 @@ fun MediaExtractorScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "YouTube, Shorts, Reels & uploads",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                        text = "YouTube, Instagram, Facebook & Snapchat",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 AiToolInfoTooltipButton(
-                    title = "Media Extractor",
-                    tip = "Layer 1 pulls instant YouTube captions on-device. Layer 2 uses the self-hosted SKRIPZO Whisper engine for Reels & no-caption videos.\nTip: If a Reel is private, download it and use Gallery Upload below.",
+                    title = "Universal Media Extractor",
+                    tip = "100% in-app extraction with zero external servers.\n• YouTube/Shorts: Innertube ANDROID → iOS → In-App Browser\n• Instagram/Facebook/Snapchat: Browser Sniffer → Audio Transcription\n• Private/locked clips: Upload Video / Audio from Phone.",
                     compactCircle = true
                 )
                 if (urlInput.isNotBlank() || result != null) {
@@ -315,6 +307,7 @@ fun MediaExtractorScreen(
                                 urlInput = ""
                                 result = null
                                 errorMessage = null
+                                progressSteps.clear()
                                 onToast("Cleared")
                             }
                             .testTag("media_extractor_clear_btn"),
@@ -338,7 +331,7 @@ fun MediaExtractorScreen(
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Input & Platform Detection Card
+                // Universal Link Input Card
                 SkripzoNeuCard(cornerRadius = 22.dp) {
                     Column(
                         modifier = Modifier
@@ -358,14 +351,14 @@ fun MediaExtractorScreen(
                             )
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = if (detectedPlatform != MediaExtractorPlatform.UNKNOWN) {
+                                color = if (detectedPlatform != MediaPlatform.UNKNOWN) {
                                     scheme.primaryContainer
                                 } else {
                                     scheme.surfaceVariant
                                 },
                                 border = BorderStroke(
                                     1.dp,
-                                    if (detectedPlatform != MediaExtractorPlatform.UNKNOWN) {
+                                    if (detectedPlatform != MediaPlatform.UNKNOWN) {
                                         scheme.primary.copy(alpha = 0.4f)
                                     } else {
                                         scheme.outlineVariant
@@ -376,7 +369,7 @@ fun MediaExtractorScreen(
                                 Text(
                                     text = detectedPlatform.label,
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (detectedPlatform != MediaExtractorPlatform.UNKNOWN) scheme.primary else scheme.onSurfaceVariant,
+                                    color = if (detectedPlatform != MediaPlatform.UNKNOWN) scheme.primary else scheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
@@ -389,7 +382,7 @@ fun MediaExtractorScreen(
                                 errorMessage = null
                             },
                             placeholder = {
-                                Text("https://youtube.com/shorts/... or instagram.com/reel/...")
+                                Text("YouTube, IG Reel, FB Watch, or Snap link...")
                             },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
@@ -422,7 +415,7 @@ fun MediaExtractorScreen(
                             }
                             SkripzoNeuButton(
                                 onClick = runUrlExtraction,
-                                enabled = !isExtracting && detectedPlatform != MediaExtractorPlatform.UNKNOWN,
+                                enabled = !isExtracting && detectedPlatform != MediaPlatform.UNKNOWN,
                                 isAccent = true,
                                 height = 48.dp,
                                 cornerRadius = 14.dp,
@@ -457,16 +450,12 @@ fun MediaExtractorScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (remoteConfig.isConfigured) {
-                                    "Engine: Self-Hosted Ready"
-                                } else {
-                                    "Engine: On-Device YouTube Captions"
-                                },
+                                text = "100% In-App Multi-Engine",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (remoteConfig.isConfigured) scheme.primary else scheme.onSurfaceVariant
+                                color = scheme.primary
                             )
                             Text(
-                                text = "Max 25 MB upload",
+                                text = "No title-only output",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant
                             )
@@ -474,7 +463,7 @@ fun MediaExtractorScreen(
                     }
                 }
 
-                // Layer 3: Local Gallery Video / Audio Upload Card
+                // Engine 3: One-Tap Phone Upload Fallback
                 SkripzoNeuCard(cornerRadius = 18.dp) {
                     Column(
                         modifier = Modifier
@@ -483,7 +472,7 @@ fun MediaExtractorScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Fallback: Upload Local Clip (Private Reels / Audio)",
+                            text = "Private or login-walled video?",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = scheme.onSurface
                         )
@@ -501,32 +490,36 @@ fun MediaExtractorScreen(
                                 height = 48.dp,
                                 cornerRadius = 14.dp,
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .weight(1.35f)
                                     .testTag("media_extractor_pick_video_btn")
                             ) {
                                 Icon(Icons.Outlined.PlayArrow, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Pick Video", fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
+                                Text(
+                                    "Upload Video / Audio from Phone",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = scheme.onSurface,
+                                    fontSize = 12.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            SkripzoNeuButton(
-                                onClick = {
-                                    audioPicker.launch(arrayOf("audio/*"))
-                                },
+                            OutlinedButton(
+                                onClick = { audioPicker.launch(arrayOf("audio/*")) },
                                 enabled = !isExtracting,
-                                height = 48.dp,
-                                cornerRadius = 14.dp,
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
                                     .testTag("media_extractor_pick_audio_btn")
                             ) {
-                                Text("Pick Audio", fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
+                                Text("Audio", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                             }
                         }
                     }
                 }
 
-                // Animated 3-Step Extraction Progress Card
-                AnimatedVisibility(visible = isExtracting) {
+                // Live Step-by-Step Progress Card
+                AnimatedVisibility(visible = isExtracting && progressSteps.isNotEmpty()) {
                     SkripzoNeuCard(cornerRadius = 18.dp) {
                         Column(
                             modifier = Modifier
@@ -534,24 +527,14 @@ fun MediaExtractorScreen(
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            ExtractorStepRow(
-                                stepNumber = 1,
-                                label = "Detecting video link...",
-                                active = activeStepIndex == 1,
-                                completed = activeStepIndex > 1
-                            )
-                            ExtractorStepRow(
-                                stepNumber = 2,
-                                label = if (activeStepIndex == 2 && activeStepDetail.isNotBlank()) activeStepDetail else "Extracting captions / audio...",
-                                active = activeStepIndex == 2,
-                                completed = activeStepIndex > 2
-                            )
-                            ExtractorStepRow(
-                                stepNumber = 3,
-                                label = "Formatting clean script...",
-                                active = activeStepIndex == 3,
-                                completed = activeStepIndex > 3
-                            )
+                            progressSteps.forEachIndexed { idx, label ->
+                                val isCurrent = idx == progressSteps.lastIndex
+                                ExtractorProgressRow(
+                                    label = label,
+                                    active = isCurrent,
+                                    completed = !isCurrent
+                                )
+                            }
                         }
                     }
                 }
@@ -573,7 +556,7 @@ fun MediaExtractorScreen(
                     }
                 }
 
-                // Extracted Output: 2 Clean Tabs (Raw Transcript | Clean Script)
+                // Output Card: Tab 1 (Full Transcript) | Tab 2 (Clean Script)
                 result?.let { extracted ->
                     SkripzoNeuCard(cornerRadius = 22.dp) {
                         Column(
@@ -589,7 +572,8 @@ fun MediaExtractorScreen(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Verified,
@@ -598,29 +582,26 @@ fun MediaExtractorScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
-                                        text = extracted.sourceLabel,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = scheme.primary
+                                        text = "${extracted.platform.label} • ${extracted.detectedLanguage} • ${extracted.engineLabel}",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = scheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Text(
-                                    text = "${extracted.platform.label} • ${extracted.language.uppercase()}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant
-                                )
                             }
 
                             SkripzoNeuSegmentedBar(
                                 items = listOf(
-                                    NeuSegmentItem(TAB_CLEAN, "Clean Script", "extractor_tab_clean"),
-                                    NeuSegmentItem(TAB_RAW, "Raw Transcript", "extractor_tab_raw")
+                                    NeuSegmentItem(TAB_FULL, "Full Transcript", "extractor_tab_full"),
+                                    NeuSegmentItem(TAB_CLEAN, "Clean Script", "extractor_tab_clean")
                                 ),
                                 selectedKey = selectedTab,
                                 onSelect = { selectedTab = it },
                                 reducedMotion = false
                             )
 
-                            if (selectedTab == TAB_RAW && extracted.segments.isNotEmpty()) {
+                            if (selectedTab == TAB_FULL && extracted.timestampedLines.isNotEmpty()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -674,19 +655,19 @@ fun MediaExtractorScreen(
                                 SkripzoNeuButton(
                                     onClick = {
                                         copyToClipboard(
-                                            if (selectedTab == TAB_CLEAN) "Clean Script" else "Raw Transcript",
+                                            if (selectedTab == TAB_CLEAN) "Clean Script" else "Full Script",
                                             activeOutputText
                                         )
                                     },
                                     height = 48.dp,
                                     cornerRadius = 14.dp,
                                     modifier = Modifier
-                                        .weight(0.9f)
+                                        .weight(1.05f)
                                         .testTag("media_extractor_copy_btn")
                                 ) {
                                     Icon(Icons.Outlined.ContentCopy, contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(5.dp))
-                                    Text("Copy", fontWeight = FontWeight.SemiBold, color = scheme.onSurface, fontSize = 13.sp)
+                                    Text("Copy Full Script", fontWeight = FontWeight.SemiBold, color = scheme.onSurface, fontSize = 12.5.sp, maxLines = 1)
                                 }
                                 SkripzoNeuButton(
                                     onClick = {
@@ -697,10 +678,10 @@ fun MediaExtractorScreen(
                                     height = 48.dp,
                                     cornerRadius = 14.dp,
                                     modifier = Modifier
-                                        .weight(1.1f)
+                                        .weight(1f)
                                         .testTag("media_extractor_teleprompter_btn")
                                 ) {
-                                    Text("Teleprompter", fontWeight = FontWeight.Bold, color = scheme.onPrimary, fontSize = 13.sp)
+                                    Text("Teleprompter", fontWeight = FontWeight.Bold, color = scheme.onPrimary, fontSize = 13.sp, maxLines = 1)
                                 }
                             }
 
@@ -721,10 +702,10 @@ fun MediaExtractorScreen(
 
                 // Pro Full-Screen Workspace vs Free Native Ad + Remove Ads
                 if (!isSubscribed && adsConfig.adsEnabled) {
-                    MinesafNativeAdCard(
+                    com.example.ui.components.MinesafAdaptiveBannerAd(
                         slotKey = "media_extractor",
                         adsConfig = adsConfig,
-                        isAdFree = false,
+                        isAdFree = isSubscribed,
                         onRemoveAdsClick = onOpenPlans
                     )
                 }
@@ -736,8 +717,7 @@ fun MediaExtractorScreen(
 }
 
 @Composable
-private fun ExtractorStepRow(
-    stepNumber: Int,
+private fun ExtractorProgressRow(
     label: String,
     active: Boolean,
     completed: Boolean
@@ -768,7 +748,7 @@ private fun ExtractorStepRow(
             )
         }
         Text(
-            text = "$stepNumber. $label",
+            text = label,
             style = MaterialTheme.typography.bodySmall.copy(
                 fontWeight = if (active || completed) FontWeight.SemiBold else FontWeight.Normal
             ),
@@ -777,7 +757,7 @@ private fun ExtractorStepRow(
                 active -> scheme.onSurface
                 else -> scheme.onSurfaceVariant
             },
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
     }

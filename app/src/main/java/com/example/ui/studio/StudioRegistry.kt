@@ -33,7 +33,9 @@ enum class StudioToolIconKind {
     TEXT_CASE_CLEANER,
     UPLOAD_REMINDER,
     FEED_PREVIEW,
-    PRO_CHANNEL_REVIEW
+    SCRIPT_PACE_CHECKER,
+    HOOK_TITLE_ANALYZER,
+    DESC_HASHTAG_BUILDER
 }
 
 sealed interface StudioToolTarget {
@@ -41,7 +43,6 @@ sealed interface StudioToolTarget {
     data object Teleprompter : StudioToolTarget
     data object UploadReminder : StudioToolTarget
     data object FeedPreview : StudioToolTarget
-    data object ProChannelReview : StudioToolTarget
     data class AiModule(val engineId: String?) : StudioToolTarget
     data class UtilitySheet(val toolId: StudioUtilityToolId) : StudioToolTarget
 }
@@ -101,29 +102,17 @@ val STUDIO_TOOLS: List<StudioToolSpec> = listOf(
         target = StudioToolTarget.UploadReminder,
         keywords = listOf("upload", "reminder", "alarm", "schedule", "checklist", "streak", "consistency", "notify")
     ),
-    StudioToolSpec(
-        id = "pro_channel_review",
-        title = "Pro Channel Review",
-        shortSubtitle = "1:1 audit & growth plan",
-        workspaceSubtitle = "Book personal YouTube/IG/FB audit & call",
-        actionLabel = "Book",
-        category = StudioToolCategory.WORKSPACE,
-        tag = "1:1 Audit",
-        iconKind = StudioToolIconKind.PRO_CHANNEL_REVIEW,
-        target = StudioToolTarget.ProChannelReview,
-        keywords = listOf("review", "audit", "channel", "coaching", "call", "meeting", "growth", "pro", "consultation")
-    ),
 
     // --- AI Studio (5) ---
     StudioToolSpec(
         id = "voxiq",
         title = "Media Extractor",
-        shortSubtitle = "Extract script from video or audio",
+        shortSubtitle = "YT, IG, FB, Snap & phone uploads",
         category = StudioToolCategory.AI,
         tag = "Media",
         iconKind = StudioToolIconKind.VOXIQ,
         target = StudioToolTarget.AiModule(null),
-        keywords = listOf("audio", "video", "extract", "transcript", "speech", "upload", "media")
+        keywords = listOf("audio", "video", "extract", "transcript", "speech", "upload", "media", "youtube", "instagram", "reel", "facebook", "snapchat", "spotlight")
     ),
     StudioToolSpec(
         id = "rankiq",
@@ -320,6 +309,37 @@ val STUDIO_TOOLS: List<StudioToolSpec> = listOf(
         iconKind = StudioToolIconKind.SYMBOL_PACK,
         target = StudioToolTarget.UtilitySheet(StudioUtilityToolId.SYMBOL_PACK),
         keywords = listOf("emoji", "symbol", "arrows", "divider", "bullets", "copy", "star", "check")
+    ),
+    // --- 3 New Creator Growth Tools ---
+    StudioToolSpec(
+        id = "script_pace_checker",
+        title = "Script Duration & Pace Checker",
+        shortSubtitle = "Hindi & English WPM, Shorts/Reels fit",
+        category = StudioToolCategory.UTILITY,
+        tag = "New",
+        iconKind = StudioToolIconKind.SCRIPT_PACE_CHECKER,
+        target = StudioToolTarget.UtilitySheet(StudioUtilityToolId.SCRIPT_PACE_CHECKER),
+        keywords = listOf("pace", "duration", "wpm", "hindi", "english", "readability", "shorts", "reels", "timer", "speed")
+    ),
+    StudioToolSpec(
+        id = "hook_title_analyzer",
+        title = "Hook & Title Analyzer",
+        shortSubtitle = "Power words, curiosity & mobile preview",
+        category = StudioToolCategory.UTILITY,
+        tag = "New",
+        iconKind = StudioToolIconKind.HOOK_TITLE_ANALYZER,
+        target = StudioToolTarget.UtilitySheet(StudioUtilityToolId.HOOK_TITLE_ANALYZER),
+        keywords = listOf("hook", "title", "analyzer", "strength", "ctr", "power", "curiosity", "preview", "truncate")
+    ),
+    StudioToolSpec(
+        id = "desc_hashtag_builder",
+        title = "Description & Hashtag Builder",
+        shortSubtitle = "Templates, social links & CTA presets",
+        category = StudioToolCategory.TEMPLATES,
+        tag = "New",
+        iconKind = StudioToolIconKind.DESC_HASHTAG_BUILDER,
+        target = StudioToolTarget.UtilitySheet(StudioUtilityToolId.DESC_HASHTAG_BUILDER),
+        keywords = listOf("description", "hashtag", "builder", "template", "social", "links", "cta", "youtube", "instagram")
     )
 )
 

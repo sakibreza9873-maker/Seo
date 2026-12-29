@@ -81,6 +81,21 @@ enum class StudioUtilityToolId(
         title = "Text Case & Clean",
         subtitle = "Convert case & strip junk",
         badge = "Format"
+    ),
+    SCRIPT_PACE_CHECKER(
+        title = "Script Pace Checker",
+        subtitle = "Hindi & English WPM duration",
+        badge = "New"
+    ),
+    HOOK_TITLE_ANALYZER(
+        title = "Hook & Title Analyzer",
+        subtitle = "CTR score & mobile preview",
+        badge = "New"
+    ),
+    DESC_HASHTAG_BUILDER(
+        title = "Desc & Hashtag Builder",
+        subtitle = "Reusable YT/IG template pack",
+        badge = "New"
     )
 }
 

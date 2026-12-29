@@ -17,18 +17,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.IosShare
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,11 +48,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.unit.sp
+import com.example.core.BillingVerificationManager
 import com.example.core.SubscriptionInvoiceData
 import com.example.core.SubscriptionInvoiceGenerator
+import com.example.core.SupportSettingsManager
+import kotlinx.coroutines.launch
+import com.example.data.model.BillingTransaction
 import com.example.data.model.PaymentRecord
 import com.example.data.model.ReferralReward
 import com.example.data.model.UserProfile
@@ -68,22 +78,40 @@ private enum class HistoryFilterChip(val label: String) {
 internal fun PlansHistoryTab(
     profile: UserProfile?,
     paymentRecords: List<PaymentRecord>,
+    billingTransactions: List<BillingTransaction> = emptyList(),
     rewards: List<ReferralReward>,
     withdrawals: List<WithdrawalRequest>,
     commissionPercent: Int = 10,
+    supportEmail: String = SupportSettingsManager.DEFAULT_SUPPORT_EMAIL,
     onClearSubscriptions: () -> Unit,
-    onOpenReportSheet: () -> Unit,
     onToast: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val historyScope = rememberCoroutineScope()
     var activeFilter by rememberSaveable { mutableStateOf(HistoryFilterChip.SUBSCRIPTIONS) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var pendingEmailRecord by remember { mutableStateOf<Pair<PaymentRecord, String>?>(null) }
+    var phonePromptText by remember { mutableStateOf("") }
+    var phonePromptError by remember { mutableStateOf<String?>(null) }
     val dateFmt = remember { SimpleDateFormat("dd MMM yyyy • hh:mm a", Locale.ENGLISH) }
 
-    val totalPaid = remember(paymentRecords) {
+    // Deduplicate Google Play / Admin Gift transactions not already mirrored in paymentRecords
+    val playOrUnifiedOnlyTx = remember(billingTransactions, paymentRecords) {
+        val recIds = paymentRecords.map { it.paymentId.trim() }.filter { it.isNotBlank() }.toSet()
+        billingTransactions.filter { tx ->
+            tx.isAdminGift ||
+                tx.gateway == BillingTransaction.GATEWAY_GOOGLE_PLAY ||
+                (tx.orderId.isBlank() || tx.orderId !in recIds)
+        }
+    }
+
+    val totalPaid = remember(paymentRecords, playOrUnifiedOnlyTx) {
         paymentRecords
             .filter { it.status.equals("successful", ignoreCase = true) || it.status.isBlank() }
-            .sumOf { it.amountInr }
+            .sumOf { it.amountInr } +
+            playOrUnifiedOnlyTx
+                .filter { it.status.equals(BillingTransaction.STATUS_SUCCESS, ignoreCase = true) }
+                .sumOf { it.amountInr }
     }
     val totalRewards = remember(rewards) {
         rewards.filter { !it.status.equals("cancelled", ignoreCase = true) }.sumOf { it.bonusInr }
@@ -151,7 +179,7 @@ internal fun PlansHistoryTab(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val summaryText = when (activeFilter) {
-                HistoryFilterChip.SUBSCRIPTIONS -> "${paymentRecords.size} Records • Total Paid ₹$totalPaid"
+                HistoryFilterChip.SUBSCRIPTIONS -> "${paymentRecords.size + playOrUnifiedOnlyTx.size} Records • Total Paid ₹$totalPaid"
                 HistoryFilterChip.REWARDS -> "${rewards.size} Records • Total Earned ₹$totalRewards"
                 HistoryFilterChip.PAYOUTS -> "${withdrawals.size} Records • Total ₹$totalPayouts"
             }
@@ -202,15 +230,90 @@ internal fun PlansHistoryTab(
         // 3. Record Cards (no raw MSUB / pay_ IDs!)
         when (activeFilter) {
             HistoryFilterChip.SUBSCRIPTIONS -> {
-                if (paymentRecords.isEmpty()) {
+                if (paymentRecords.isEmpty() && playOrUnifiedOnlyTx.isEmpty()) {
                     EmptyHistoryCard(
                         title = "No subscriptions yet",
-                        subtitle = "Your completed and queued plans will appear here."
+                        subtitle = "Your Google Play subscriptions and gifted plans will appear here."
                     )
                 } else {
+                    playOrUnifiedOnlyTx.forEach { tx ->
+                        val statusLabel = when (tx.status.uppercase()) {
+                            BillingTransaction.STATUS_SUCCESS -> if (tx.isAdminGift) "Active" else "Success"
+                            BillingTransaction.STATUS_REVOKED -> "Revoked"
+                            BillingTransaction.STATUS_FAILED -> "Failed"
+                            BillingTransaction.STATUS_CANCELLED -> "Cancelled"
+                            else -> "Pending"
+                        }
+                        val gatewayBadge = if (tx.isAdminGift) {
+                            buildString {
+                                append("Gifted by Admin")
+                                if (tx.durationDays > 0) append(" • ${tx.durationDays} days")
+                            }
+                        } else {
+                            when {
+                                tx.isTrial -> "Google Play • Trial"
+                                tx.isRenewal -> "Google Play • Renewal"
+                                tx.billingType == BillingTransaction.BILLING_AUTOPAY -> "Google Play • AutoPay"
+                                else -> "Google Play • Subscription"
+                            }
+                        }
+                        val dateLabel = tx.createdAt?.toDate()?.let { dateFmt.format(it) } ?: "Recent"
+                        val detailNote = buildString {
+                            append(gatewayBadge)
+                            if (tx.isAdminGift && tx.note.isNotBlank()) {
+                                append(" • ")
+                                append(tx.note.take(40))
+                            } else if (tx.failureReason.isNotBlank() && (statusLabel == "Failed" || statusLabel == "Cancelled")) {
+                                append(" • ")
+                                append(tx.failureReason.take(40))
+                            }
+                        }
+                        val syntheticRecord = PaymentRecord(
+                            id = tx.txId,
+                            planId = tx.planId,
+                            planName = tx.planName,
+                            amountInr = tx.amountInr.toLong(),
+                            status = statusLabel.lowercase(),
+                            paymentId = tx.orderId.ifBlank { tx.txId },
+                            createdAt = tx.createdAt
+                        )
+                        val isIssueStatus = !tx.isAdminGift && (statusLabel == "Pending" || statusLabel == "Failed")
+                        HistoryRecordCard(
+                            title = tx.planName.ifBlank { if (tx.isAdminGift) "Gifted Plan" else "SKRIPZO Plan" },
+                            dateText = dateLabel,
+                            amountText = if (tx.isAdminGift) "₹0 • Gift" else "₹${tx.amountInr}",
+                            statusLabel = statusLabel,
+                            subtitleNote = detailNote,
+                            showInvoiceActions = false,
+                            showCheckStatusIcon = false,
+                            onCheckStatusClick = {},
+                            showReportIcon = isIssueStatus,
+                            onReportClick = {
+                                val linkedPhone = profile?.primaryPhone?.trim().orEmpty()
+                                    .ifBlank { profile?.backupPhone?.trim().orEmpty() }
+                                if (linkedPhone.isNotBlank()) {
+                                    SupportSettingsManager.launchPaymentSupportEmail(
+                                        context = context,
+                                        profile = profile,
+                                        record = syntheticRecord,
+                                        statusLabel = statusLabel,
+                                        phoneNumber = linkedPhone,
+                                        overrideEmail = supportEmail,
+                                        onToast = onToast
+                                    )
+                                } else {
+                                    phonePromptText = ""
+                                    phonePromptError = null
+                                    pendingEmailRecord = syntheticRecord to statusLabel
+                                }
+                            }
+                        )
+                    }
+
                     paymentRecords.forEach { rec ->
                         val isVerifiedPaid = rec.status.equals("successful", true) || rec.status.isBlank()
                         val statusLabel = when {
+                            rec.status.equals("cancelled", true) -> "Cancelled"
                             rec.status.equals("failed", true) -> "Failed"
                             rec.status.equals("pending", true) || rec.status.equals("initiated", true) -> "Pending"
                             rec.queued -> "Queued"
@@ -220,13 +323,50 @@ internal fun PlansHistoryTab(
                         val invoice = if (isVerifiedPaid) {
                             remember(rec, profile) { SubscriptionInvoiceData.fromPaymentRecord(rec, profile) }
                         } else null
+                        val isIssueStatus = statusLabel == "Pending" || statusLabel == "Failed"
+                        val badgeNote = buildString {
+                            if (rec.verificationMethod.equals("admin_gift", ignoreCase = true) ||
+                                rec.adminNote.contains("Gift", ignoreCase = true)
+                            ) {
+                                append("Gifted by Admin")
+                            } else if (rec.adminNote.contains("AutoPay", ignoreCase = true) ||
+                                rec.verificationMethod.startsWith("play", ignoreCase = true)
+                            ) {
+                                append("Google Play • AutoPay")
+                            } else {
+                                append("Google Play • Subscription")
+                            }
+                            if (isVerifiedPaid && rec.promoCode.isNotBlank()) append(" • Promo: ${rec.promoCode}")
+                        }
                         HistoryRecordCard(
                             title = rec.planName.ifBlank { "SKRIPZO Plan" },
                             dateText = dateLabel,
-                            amountText = "₹${rec.amountInr}",
+                            amountText = if (rec.verificationMethod.equals("admin_gift", ignoreCase = true)) "₹0 • Gift" else "₹${rec.amountInr}",
                             statusLabel = statusLabel,
-                            subtitleNote = if (isVerifiedPaid && rec.promoCode.isNotBlank()) "Promo: ${rec.promoCode}" else "",
-                            showInvoiceActions = isVerifiedPaid,
+                            subtitleNote = badgeNote,
+                            showInvoiceActions = isVerifiedPaid && !rec.verificationMethod.equals("admin_gift", ignoreCase = true),
+                            showCheckStatusIcon = false,
+                            onCheckStatusClick = {},
+                            showReportIcon = isIssueStatus,
+                            onReportClick = {
+                                val linkedPhone = profile?.primaryPhone?.trim().orEmpty()
+                                    .ifBlank { profile?.backupPhone?.trim().orEmpty() }
+                                if (linkedPhone.isNotBlank()) {
+                                    SupportSettingsManager.launchPaymentSupportEmail(
+                                        context = context,
+                                        profile = profile,
+                                        record = rec,
+                                        statusLabel = statusLabel,
+                                        phoneNumber = linkedPhone,
+                                        overrideEmail = supportEmail,
+                                        onToast = onToast
+                                    )
+                                } else {
+                                    phonePromptText = ""
+                                    phonePromptError = null
+                                    pendingEmailRecord = rec to statusLabel
+                                }
+                            },
                             onDownloadPdf = {
                                 if (invoice != null) {
                                     SubscriptionInvoiceGenerator.generateAndSharePdf(context, invoice)
@@ -303,59 +443,88 @@ internal fun PlansHistoryTab(
                 }
             }
         }
+    }
 
-        // 4. Bottom compact Help Strip: "Payment pending or not activated?" + emerald "Report" pill
-        Spacer(Modifier.heightIn(min = 12.dp))
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.dp, SkripzoNeuTokens.Divider),
-            shadowElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Info,
-                    contentDescription = null,
-                    tint = SkripzoNeuTokens.InkSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
+    pendingEmailRecord?.let { (rec, statusLabel) ->
+        AlertDialog(
+            onDismissRequest = { pendingEmailRecord = null },
+            containerColor = SkripzoNeuTokens.CardSurface,
+            titleContentColor = SkripzoNeuTokens.InkPrimary,
+            textContentColor = SkripzoNeuTokens.InkSecondary,
+            shape = RoundedCornerShape(24.dp),
+            title = {
                 Text(
-                    text = "Payment pending or not activated?",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = SkripzoNeuTokens.InkPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    text = "Quick Payment Support",
+                    fontWeight = FontWeight.Bold
                 )
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = SkripzoNeuTokens.EmeraldActive,
-                    modifier = Modifier
-                        .clickable(onClick = onOpenReportSheet)
-                        .testTag("history_report_btn")
-                ) {
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Report",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        text = "Enter your mobile number for quick support",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SkripzoNeuTokens.InkSecondary
+                    )
+                    OutlinedTextField(
+                        value = phonePromptText,
+                        onValueChange = { input ->
+                            phonePromptText = input.filter { it.isDigit() || it == '+' || it == ' ' }.take(15)
+                            phonePromptError = null
+                        },
+                        label = { Text("Mobile Number") },
+                        placeholder = { Text("e.g. 9876543210") },
+                        singleLine = true,
+                        isError = phonePromptError != null,
+                        supportingText = phonePromptError?.let { msg -> { Text(msg) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("history_report_phone_input")
                     )
                 }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val digitsOnly = phonePromptText.filter { it.isDigit() }
+                        if (digitsOnly.length < 10) {
+                            phonePromptError = "Please enter a valid 10-digit mobile number."
+                            return@Button
+                        }
+                        val cleanPhone = phonePromptText.trim()
+                        pendingEmailRecord = null
+                        SupportSettingsManager.launchPaymentSupportEmail(
+                            context = context,
+                            profile = profile,
+                            record = rec,
+                            statusLabel = statusLabel,
+                            phoneNumber = cleanPhone,
+                            overrideEmail = supportEmail,
+                            onToast = onToast
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SkripzoNeuTokens.EmeraldActive),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("history_report_continue_email_btn")
+                ) {
+                    Text(
+                        text = "Continue to Email",
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingEmailRecord = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Cancel", color = SkripzoNeuTokens.InkSecondary)
+                }
             }
-        }
+        )
     }
 
     if (showClearConfirm) {
@@ -397,13 +566,18 @@ private fun HistoryRecordCard(
     statusLabel: String,
     subtitleNote: String = "",
     showInvoiceActions: Boolean = false,
+    showCheckStatusIcon: Boolean = false,
+    onCheckStatusClick: () -> Unit = {},
+    showReportIcon: Boolean = false,
+    onReportClick: () -> Unit = {},
     onDownloadPdf: () -> Unit = {},
     onSavePng: () -> Unit = {}
 ) {
     val (pillBg, pillText) = when (statusLabel) {
-        "Active", "Paid" -> SkripzoNeuTokens.EmeraldActive to MaterialTheme.colorScheme.onPrimary
+        "Active", "Paid", "Success" -> SkripzoNeuTokens.EmeraldActive to MaterialTheme.colorScheme.onPrimary
         "Queued" -> SkripzoNeuTokens.MintAccentSoft to SkripzoNeuTokens.EmeraldDeep
         "Pending" -> SkripzoNeuTokens.WarningBg to SkripzoNeuTokens.WarningInk
+        "Cancelled" -> MaterialTheme.colorScheme.surfaceVariant to SkripzoNeuTokens.InkSecondary
         else -> SkripzoNeuTokens.DangerSoft to SkripzoNeuTokens.Danger
     }
 
@@ -457,33 +631,68 @@ private fun HistoryRecordCard(
                         )
                     }
                 }
-                Spacer(Modifier.width(12.dp))
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = pillBg
+                    if (showCheckStatusIcon) {
+                        IconButton(
+                            onClick = onCheckStatusClick,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("history_item_check_status_icon")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = "Check Payment Status",
+                                tint = SkripzoNeuTokens.EmeraldActive,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    if (showReportIcon) {
+                        IconButton(
+                            onClick = onReportClick,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("history_item_report_icon")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Email,
+                                contentDescription = "Report $statusLabel payment via email",
+                                tint = SkripzoNeuTokens.InkSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = pillBg
+                        ) {
+                            Text(
+                                text = statusLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = pillText,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
+                            )
+                        }
                         Text(
-                            text = statusLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold
+                            text = amountText,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold
                             ),
-                            color = pillText,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
+                            color = SkripzoNeuTokens.InkPrimary
                         )
                     }
-                    Text(
-                        text = amountText,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = SkripzoNeuTokens.InkPrimary
-                    )
                 }
             }
 

@@ -140,7 +140,10 @@ fun FullScreenUtilityToolWorkspace(
             StudioUtilityToolId.TIMESTAMP_VALIDATOR,
             StudioUtilityToolId.BIO_DISCLAIMER_PACK,
             StudioUtilityToolId.KEYWORD_DENSITY,
-            StudioUtilityToolId.TEXT_CASE_CLEANER
+            StudioUtilityToolId.TEXT_CASE_CLEANER,
+            StudioUtilityToolId.SCRIPT_PACE_CHECKER,
+            StudioUtilityToolId.HOOK_TITLE_ANALYZER,
+            StudioUtilityToolId.DESC_HASHTAG_BUILDER
         )
     }
 
@@ -277,7 +280,9 @@ fun FullScreenUtilityToolWorkspace(
                 StudioUtilityToolId.CHAR_LINE_COUNTER,
                 StudioUtilityToolId.TIMESTAMP_VALIDATOR,
                 StudioUtilityToolId.KEYWORD_DENSITY,
-                StudioUtilityToolId.TEXT_CASE_CLEANER
+                StudioUtilityToolId.TEXT_CASE_CLEANER,
+                StudioUtilityToolId.SCRIPT_PACE_CHECKER,
+                StudioUtilityToolId.HOOK_TITLE_ANALYZER
             )
             val expandProWorkspace = isSubscribed && supportsExpandedInput && outputText.isBlank()
             val bodyModifier = if (expandProWorkspace) {
@@ -618,6 +623,30 @@ fun FullScreenUtilityToolWorkspace(
                         expandInput = expandProWorkspace,
                         inputModifier = expandedFieldMod
                     )
+                    StudioUtilityToolId.SCRIPT_PACE_CHECKER -> ScriptPaceCheckerToolView(
+                        input = scriptInput,
+                        onInputChange = { scriptInput = it },
+                        languageLabel = outputLanguage,
+                        onToast = onToast,
+                        expandInput = expandProWorkspace,
+                        inputModifier = expandedFieldMod
+                    )
+                    StudioUtilityToolId.HOOK_TITLE_ANALYZER -> HookTitleAnalyzerToolView(
+                        input = scriptInput,
+                        onInputChange = { scriptInput = it },
+                        languageLabel = outputLanguage,
+                        onCopy = copyWithToast,
+                        onToast = onToast
+                    )
+                    StudioUtilityToolId.DESC_HASHTAG_BUILDER -> DescHashtagBuilderToolView(
+                        onCopy = copyWithToast,
+                        onApplyToCreate = { txt ->
+                            onApplyScriptToCreate(txt)
+                            onClose()
+                        },
+                        recordAction = recordAction,
+                        onToast = onToast
+                    )
                 }
 
                 if (outputText.isNotBlank() && tool != StudioUtilityToolId.HASHTAG_COUNTER) {
@@ -665,10 +694,10 @@ fun FullScreenUtilityToolWorkspace(
                     }
                 }
                 if (!isSubscribed && adsConfig.adsEnabled) {
-                    MinesafNativeAdCard(
+                    com.example.ui.components.MinesafAdaptiveBannerAd(
                         slotKey = "utility_${tool.name.lowercase()}",
                         adsConfig = adsConfig,
-                        isAdFree = false,
+                        isAdFree = isSubscribed,
                         onRemoveAdsClick = onOpenPlans
                     )
                 }

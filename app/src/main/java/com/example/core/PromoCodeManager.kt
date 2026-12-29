@@ -24,11 +24,9 @@ sealed class PromoValidationResult {
 }
 
 /**
- * Pure, unit-testable evaluator shared across Channel Review Checkout, Plans Subscription Checkout,
- * and unit tests.
+ * Pure, unit-testable evaluator shared across Plans Subscription Checkout and unit tests.
  */
 object PromoCodeEvaluator {
-    const val SCOPE_CHANNEL_REVIEWS = "channel_reviews"
     const val SCOPE_APP_SUBSCRIPTIONS = "app_subscriptions"
     const val SCOPE_BOTH = "both"
 
@@ -50,12 +48,7 @@ object PromoCodeEvaluator {
         }
         val pScope = promo.scope.lowercase().trim()
         if (pScope != SCOPE_BOTH && pScope != scope.lowercase().trim()) {
-            val msg = if (pScope == SCOPE_CHANNEL_REVIEWS) {
-                "This code works only for Pro Channel Reviews."
-            } else {
-                "This code works only for App Subscriptions."
-            }
-            return PromoValidationResult.Invalid(msg)
+            return PromoValidationResult.Invalid("This code works only for App Subscriptions.")
         }
         if (promo.expiresAtMillis > 0L && nowMillis > promo.expiresAtMillis) {
             return PromoValidationResult.Invalid("This promo code has expired.")

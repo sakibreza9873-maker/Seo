@@ -711,17 +711,30 @@ internal fun StudioRecessedInputCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = SkripzoNeuTokens.InkPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
+            val festivalActive = com.example.ui.components.LocalGlobalFestivalThemeState.current.isFestivalActive
+            Box(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .then(
+                        if (festivalActive) {
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                        } else Modifier
+                    )
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = SkripzoNeuTokens.InkPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)

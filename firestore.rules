@@ -8,6 +8,15 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Server-only trial lock ledger & webhook idempotency (Admin SDK / Cloud Functions only)
+    match /trial_usage/{emailHash} {
+      allow read, write: if false;
+    }
+
+    match /webhook_events/{eventId} {
+      allow read, write: if false;
+    }
+
     // --- Core Security Primitives ---
     function isSignedIn() {
       return request.auth != null;
@@ -22,15 +31,15 @@ service cloud.firestore {
     }
 
     function isValidReferralCode(code) {
-      return code is string && code.matches('^(msr|fsqnov)[0-9]{4,6}$');
+      return code is string && code.matches('^(SKR[A-Z0-9]{6}|(msr|fsqnov)[0-9]{4,6})$');
     }
 
     function isValidSubscriptionId(subId) {
       return subId is string && subId.size() >= 6 && subId.size() <= 40 && subId.matches('^[A-Z0-9_\\-]+$');
     }
 
-    function isValidRazorpayPaymentId(payId) {
-      return payId is string && payId.size() >= 6 && payId.size() <= 100 && payId.matches('^pay_[a-zA-Z0-9_\\-]+$');
+    function isValidPaymentId(payId) {
+      return payId is string && payId.size() >= 6 && payId.size() <= 160 && payId.matches('^[a-zA-Z0-9._\\-]+$');
     }
 
     function incoming() {
@@ -44,7 +53,10 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        request.auth.token.email in ['meetfreeblog@gmail.com', 'sakibreza9873@gmail.com']
+        (
+          request.auth.token.email_verified == true &&
+          request.auth.token.email in ['meetfreeblog@gmail.com', 'sakibreza9873@gmail.com']
+        )
       );
     }
 
@@ -186,6 +198,7 @@ service cloud.firestore {
              data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
              data.category in ['general', 'subscription', 'referral', 'withdrawal', 'alert'] &&
              (!('actionUrl' in data) || (data.actionUrl is string && data.actionUrl.size() <= 300)) &&
+             (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 600)) &&
              data.sentBy is string && data.sentBy.size() >= 1 && data.sentBy.size() <= 120 &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
@@ -288,24 +301,6 @@ service cloud.firestore {
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
-    function isValidPendingSubscriptionReport(data) {
-      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 120 &&
-             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
-             (!('whatsappNumber' in data) || (data.whatsappNumber is string && data.whatsappNumber.size() >= 10 && data.whatsappNumber.size() <= 24)) &&
-             (!('paymentStatus' in data) || data.paymentStatus in ['pending', 'failed']) &&
-             isValidId(data.planId) && data.planId.size() <= 60 && data.planId != 'free' &&
-             data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
-             data.amountPaidInr is int && data.amountPaidInr >= 1 && data.amountPaidInr <= 100000 &&
-             data.paymentReference is string && data.paymentReference.size() <= 120 &&
-             (!('subscriptionId' in data) || (data.subscriptionId is string && data.subscriptionId.size() <= 60)) &&
-             data.issueNote is string && data.issueNote.size() >= 3 && data.issueNote.size() <= 800 &&
-             data.status in ['pending', 'resolved', 'rejected'] &&
-             data.adminNote is string && data.adminNote.size() <= 400 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
     function isValidDeviceBinding(data) {
       return data.boundUid is string && data.boundUid.size() >= 1 && data.boundUid.size() <= 128 &&
              data.maskedEmail is string && data.maskedEmail.size() >= 3 && data.maskedEmail.size() <= 120 &&
@@ -346,7 +341,7 @@ service cloud.firestore {
 
     function isValidAppConfig(data, configId) {
       return data.configType == configId &&
-             data.configType in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads', 'studio_controls', 'media_extractor'] &&
+             data.configType in ['models', 'plans', 'plans_help_guide', 'tools_access', 'promo', 'support', 'support_settings', 'cms', 'api_providers', 'transcript_api', 'referral', 'ads', 'studio_controls', 'billing_config'] &&
              data.payload is map &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -356,7 +351,7 @@ service cloud.firestore {
     }
 
     function isValidThemeOrStoryMediaUrl(u, allowEmpty) {
-      return u is string && u.size() <= 400000 &&
+      return u is string && u.size() <= 800000 &&
              ((allowEmpty && u == '') ||
               (u.size() >= 8 && u[0:8] == 'https://') ||
               (u.size() >= 23 && u[0:23] == 'data:image/webp;base64,'));
@@ -409,16 +404,6 @@ service cloud.firestore {
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
-    function isValidRazorpaySecrets(data) {
-      return data.secretType == 'razorpay' &&
-             data.mode in ['test', 'live'] &&
-             data.keyId is string && data.keyId.size() >= 4 && data.keyId.size() <= 120 &&
-             data.keySecret is string && data.keySecret.size() <= 200 &&
-             data.webhookSecret is string && data.webhookSecret.size() <= 200 &&
-             data.updatedBy is string && data.updatedBy.size() <= 120 &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
     function isValidAiProviderSecrets(data) {
       return data.secretType == 'ai_providers' &&
              data.textProvider is string && data.textProvider.size() <= 40 &&
@@ -428,6 +413,14 @@ service cloud.firestore {
              data.extractionProvider is string && data.extractionProvider.size() <= 40 &&
              data.extractionEndpoint is string && data.extractionEndpoint.size() <= 300 &&
              data.extractionApiKey is string && data.extractionApiKey.size() <= 300 &&
+             data.updatedBy is string && data.updatedBy.size() <= 120 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTranscriptApiSecrets(data) {
+      return data.secretType == 'transcript_api' &&
+             data.primary is map &&
+             data.backup is map &&
              data.updatedBy is string && data.updatedBy.size() <= 120 &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -454,7 +447,7 @@ service cloud.firestore {
              data.amountInr is int && data.amountInr >= 0 && data.amountInr <= 1000000 &&
              data.creditsGranted is int && data.creditsGranted >= 0 && data.creditsGranted <= 100000 &&
              data.mode in ['test', 'live'] &&
-             data.verificationMethod in ['server_hmac', 'webhook_hmac', 'razorpay_sdk', 'redirect_checkout', 'admin_override'] &&
+             data.verificationMethod in ['play_billing', 'play_rtdn', 'admin_gift', 'admin_override'] &&
              (!('subscriptionId' in data) || data.subscriptionId == '' || isValidSubscriptionId(data.subscriptionId)) &&
              (!('userName' in data) || (data.userName is string && data.userName.size() <= 80)) &&
              (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 120)) &&
@@ -487,6 +480,9 @@ service cloud.firestore {
              d.activeDeviceId is string && d.activeDeviceId.size() <= 128 &&
              d.boundDeviceName is string && d.boundDeviceName.size() <= 120 &&
              d.blocked is bool && d.syncEnabled is bool &&
+             (!('hasCompletedOnboarding' in d) || d.hasCompletedOnboarding is bool) &&
+             (!('hasSeenAppGuide' in d) || d.hasSeenAppGuide is bool) &&
+             (!('hasDismissedReferralPrompt' in d) || d.hasDismissedReferralPrompt is bool) &&
              d.createdAt is timestamp && d.createdAt <= request.time &&
              d.updatedAt is timestamp && dataOrTimeValid(d.updatedAt);
     }
@@ -497,23 +493,48 @@ service cloud.firestore {
 
     function canSelfUpdateUser(next, prev) {
       let changed = next.diff(prev).affectedKeys();
-      return (!('blocked' in prev) || prev.blocked == false) &&
+      return !changed.hasAny([
+               'hasUsedTrial', 'expiresAtMillis', 'startedAtMillis', 'activePlanId', 'activePlanName',
+               'planValidityDays', 'activeGateway', 'billingSource', 'autoRenewEnabled',
+               'giftNote', 'giftedBy', 'giftedAtMillis', 'subscriptionStatus',
+               'activeGooglePlayProductId', 'purchaseToken', 'lastPaymentId',
+               'totalPaidInr', 'successfulPaymentsCount', 'queuedPlans',
+               'aiCredits', 'aiCreditsRemaining', 'referralBalance', 'commissionEarned',
+               'isBlocked', 'blocked', 'blockReason', 'role', 'isAdmin', 'isBlockedFromOrders'
+             ]) &&
+             (!('isSubscribed' in changed) || next.isSubscribed == false) &&
+             (!('isTrialActive' in changed) || next.isTrialActive == false) &&
+             (!('blocked' in prev) || prev.blocked == false) &&
              (!('blocked' in next) || next.blocked == false) &&
+             (!('isBlocked' in prev) || prev.isBlocked == false) &&
+             (!('isBlocked' in next) || next.isBlocked == false) &&
              (!('referralBlocked' in next) || !('referralBlocked' in prev) || next.referralBlocked == prev.referralBlocked) &&
              (
-               changed.hasOnly(['firstName', 'lastName', 'age', 'uniqueUserId', 'youtubeHandle', 'syncEnabled', 'updatedAt']) ||
+               (
+                 changed.hasOnly(['firstName', 'lastName', 'age', 'uniqueUserId', 'youtubeHandle', 'phoneNumber', 'primaryPhone', 'customPhotoUrl', 'syncEnabled', 'updatedAt']) &&
+                 (!('phoneNumber' in next) || (next.phoneNumber is string && next.phoneNumber.size() <= 24)) &&
+                 (!('primaryPhone' in next) || (next.primaryPhone is string && next.primaryPhone.size() <= 24)) &&
+                 (!('customPhotoUrl' in next) || (next.customPhotoUrl is string && next.customPhotoUrl.size() <= 150000))
+               ) ||
                (
                  changed.hasOnly(['dailyFreeCredits', 'paidCredits', 'lastResetDate', 'updatedAt']) &&
-                 next.dailyFreeCredits >= 0 && next.dailyFreeCredits <= 2000 &&
+                 next.dailyFreeCredits >= 0 &&
+                 next.dailyFreeCredits <= (prev.planId == 'free' ? 3 : ('dailyPlanQuota' in prev ? prev.dailyPlanQuota : 2000)) &&
                  next.paidCredits <= prev.paidCredits
                ) ||
                (
-                 changed.hasOnly(['planId', 'planName', 'dailyPlanQuota', 'dailyFreeCredits', 'paidCredits', 'lastResetDate', 'planExpiresAt', 'paidCreditsExpiresAt', 'queuedPlans', 'activeSubscriptionId', 'updatedAt']) &&
+                 changed.hasOnly([
+                   'planId', 'planName', 'dailyPlanQuota', 'dailyFreeCredits', 'paidCredits',
+                   'lastResetDate', 'planExpiresAt', 'paidCreditsExpiresAt',
+                   'isSubscribed', 'isTrialActive', 'subscriptionStatus', 'isAutoPay',
+                   'activeSubscriptionId', 'updatedAt'
+                 ]) &&
                  next.paidCredits <= prev.paidCredits &&
-                 (
-                   (next.planId == 'free' && next.dailyFreeCredits <= 3) ||
-                   ('queuedPlans' in prev && prev.queuedPlans.size() >= 1 && next.queuedPlans.size() == prev.queuedPlans.size() - 1 && next.planId == prev.queuedPlans[0].planId && next.dailyFreeCredits <= 2000)
-                 )
+                 next.planId == 'free' &&
+                 next.dailyFreeCredits >= 0 && next.dailyFreeCredits <= 3 &&
+                 (!('isSubscribed' in next) || next.isSubscribed == false) &&
+                 (!('isTrialActive' in next) || next.isTrialActive == false) &&
+                 (!('isAutoPay' in next) || next.isAutoPay == false)
                ) ||
                changed.hasOnly(['activeDeviceId', 'boundDeviceName', 'updatedAt']) ||
                (
@@ -537,16 +558,11 @@ service cloud.firestore {
                  !exists(/databases/$(database)/documents/referral_rewards/$('ref_' + next.referredByUid + '_by_' + request.auth.uid))
                ) ||
                (
-                 changed.hasOnly(['planId', 'planName', 'dailyPlanQuota', 'dailyFreeCredits', 'aiCreditsRemaining', 'isSubscribed', 'subscriptionStatus', 'planExpiresAt', 'subscriptionExpiresAt', 'queuedPlans', 'lastPaymentId', 'activeSubscriptionId', 'totalPaidInr', 'successfulPaymentsCount', 'lastResetDate', 'updatedAt']) &&
-                 'lastPaymentId' in next && isValidRazorpayPaymentId(next.lastPaymentId) &&
-                 (!('lastPaymentId' in prev) || prev.lastPaymentId == '' || prev.lastPaymentId != next.lastPaymentId) &&
-                 next.planId != 'free' && isValidId(next.planId) && next.planId.size() <= 60 &&
-                 next.dailyFreeCredits >= 0 && next.dailyFreeCredits <= 2000 &&
-                 (!('aiCreditsRemaining' in next) || (next.aiCreditsRemaining is int && next.aiCreditsRemaining >= 0 && next.aiCreditsRemaining <= 500000)) &&
-                 (!('activeSubscriptionId' in next) || next.activeSubscriptionId == '' || isValidSubscriptionId(next.activeSubscriptionId)) &&
-                 (!('successfulPaymentsCount' in next) || !('successfulPaymentsCount' in prev) || next.successfulPaymentsCount >= prev.successfulPaymentsCount) &&
-                 (!('totalPaidInr' in next) || !('totalPaidInr' in prev) || (next.totalPaidInr >= prev.totalPaidInr && next.totalPaidInr <= prev.totalPaidInr + 100000)) &&
-                 (!('queuedPlans' in next) || (next.queuedPlans is list && next.queuedPlans.size() <= 1))
+                 changed.hasOnly(['isSubscribed', 'isTrialActive', 'subscriptionStatus', 'isAutoPay', 'updatedAt']) &&
+                 next.isSubscribed == false &&
+                 (!('isTrialActive' in next) || next.isTrialActive == false) &&
+                 next.isAutoPay == false &&
+                 next.subscriptionStatus == 'expired'
                ) ||
                (
                  (!('referralCode' in prev) || prev.referralCode == '') &&
@@ -554,7 +570,8 @@ service cloud.firestore {
                  isValidReferralCode(next.referralCode)
                ) ||
                (
-                 changed.hasOnly(['primaryPhone', 'backupPhone', 'updatedAt']) &&
+                 changed.hasOnly(['phoneNumber', 'primaryPhone', 'backupPhone', 'updatedAt']) &&
+                 (!('phoneNumber' in next) || (next.phoneNumber is string && next.phoneNumber.size() <= 24)) &&
                  (!('primaryPhone' in next) || (next.primaryPhone is string && next.primaryPhone.size() <= 24)) &&
                  (!('backupPhone' in next) || (next.backupPhone is string && next.backupPhone.size() <= 24))
                ) ||
@@ -562,6 +579,17 @@ service cloud.firestore {
                  changed.hasOnly(['uploadStreakCount', 'lastUploadDoneDate', 'updatedAt']) &&
                  (!('uploadStreakCount' in next) || (next.uploadStreakCount is int && next.uploadStreakCount >= 0 && next.uploadStreakCount <= 10000)) &&
                  (!('lastUploadDoneDate' in next) || (next.lastUploadDoneDate is string && next.lastUploadDoneDate.size() <= 16))
+               ) ||
+               (
+                 changed.hasOnly(['fcmToken', 'fcmTokens', 'updatedAt']) &&
+                 (!('fcmToken' in next) || (next.fcmToken is string && next.fcmToken.size() <= 512)) &&
+                 (!('fcmTokens' in next) || (next.fcmTokens is list && next.fcmTokens.size() <= 20))
+               ) ||
+               (
+                 changed.hasOnly(['hasCompletedOnboarding', 'hasSeenAppGuide', 'hasDismissedReferralPrompt', 'updatedAt']) &&
+                 (!('hasCompletedOnboarding' in next) || next.hasCompletedOnboarding is bool) &&
+                 (!('hasSeenAppGuide' in next) || next.hasSeenAppGuide is bool) &&
+                 (!('hasDismissedReferralPrompt' in next) || next.hasDismissedReferralPrompt is bool)
                )
              );
     }
@@ -592,14 +620,26 @@ service cloud.firestore {
                          'teamOwnerName', 'teamOwnerEmail', 'teamMembershipId',
                          'teamCreditLimit', 'teamCreditsUsed', 'teamAccessActive',
                          'teamAccessId', 'teamSecretCode',
-                         'primaryPhone', 'backupPhone',
+                         'primaryPhone', 'backupPhone', 'phoneNumber', 'customPhotoUrl',
                          'uploadStreakCount', 'lastUploadDoneDate',
+                         'billingSource', 'isAutoPay', 'activeGooglePlayProductId', 'purchaseToken',
+                         'fcmToken', 'fcmTokens', 'isBlocked', 'blockReason',
+                         'hasCompletedOnboarding', 'hasSeenAppGuide', 'hasDismissedReferralPrompt',
                          'activeDeviceId', 'boundDeviceName', 'blocked', 'syncEnabled',
                          'createdAt', 'updatedAt'
                        ]) &&
                        incoming().blocked == false &&
+                       (!('isBlocked' in incoming()) || incoming().isBlocked == false) &&
+                       (!('blockReason' in incoming()) || incoming().blockReason == '') &&
+                       !exists(/databases/$(database)/documents/blocked_users/$(request.auth.uid)) &&
                        (!('isBlockedFromOrders' in incoming()) || incoming().isBlockedFromOrders == false) &&
                        (!('isSubscribed' in incoming()) || incoming().isSubscribed == false) &&
+                       (!('isTrialActive' in incoming()) || incoming().isTrialActive == false) &&
+                       (!('hasUsedTrial' in incoming()) || incoming().hasUsedTrial == false) &&
+                       (!('isAutoPay' in incoming()) || incoming().isAutoPay == false) &&
+                       (!('billingSource' in incoming()) || incoming().billingSource == '') &&
+                       (!('activeGooglePlayProductId' in incoming()) || incoming().activeGooglePlayProductId == '') &&
+                       (!('purchaseToken' in incoming()) || incoming().purchaseToken == '') &&
                        (!('referralBlocked' in incoming()) || incoming().referralBlocked == false) &&
                        (!('referredByUid' in incoming()) || incoming().referredByUid == '' || incoming().referredByUid != request.auth.uid) &&
                        (!('referredByCode' in incoming()) || incoming().referredByCode == '' || !('referralCode' in incoming()) || incoming().referredByCode != incoming().referralCode) &&
@@ -650,6 +690,76 @@ service cloud.firestore {
         allow delete: if isSignedIn() && isValidId(userId) && isValidId(deviceId) && (request.auth.uid == userId || isAdmin());
       }
 
+      // --- Subcollection: users/{userId}/transactions/{txId} (Unified Billing Ledger) ---
+      match /transactions/{txId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(txId) && (request.auth.uid == userId || isAdmin());
+        allow list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(txId) &&
+                         (
+                           isAdmin() ||
+                           (
+                             request.auth.uid == userId &&
+                             incoming().status == 'PENDING' &&
+                             incoming().gateway == 'google_play' &&
+                             incoming().type == 'subscription'
+                           )
+                         ) &&
+                         incoming().keys().hasOnly([
+                           'txId', 'type', 'gateway', 'planId', 'planName', 'productId', 'basePlanId', 'billingType',
+                           'amountInr', 'amount', 'status', 'purchaseToken', 'orderDocId', 'orderId', 'promoCode', 'failureReason',
+                           'isTrial', 'trialFeeInr', 'recurringAmountInr', 'gstMode', 'durationDays',
+                           'note', 'giftedBy', 'aiCreditsGranted', 'isRenewal', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().txId is string && incoming().txId.size() >= 1 && incoming().txId.size() <= 120 &&
+                         incoming().status in ['PENDING', 'SUCCESS', 'FAILED', 'CANCELLED', 'REVOKED'] &&
+                         incoming().gateway in ['google_play', 'ADMIN_GIFT'] &&
+                         incoming().type in ['subscription', 'GIFT'] &&
+                         incoming().billingType in ['autopay', 'gift'] &&
+                         incoming().amountInr is int && incoming().amountInr >= 0 && incoming().amountInr <= 1000000 &&
+                         (!('amount' in incoming()) || (incoming().amount is number && incoming().amount >= 0 && incoming().amount <= 1000000)) &&
+                         (!('productId' in incoming()) || (incoming().productId is string && incoming().productId.size() <= 120)) &&
+                         (!('basePlanId' in incoming()) || (incoming().basePlanId is string && incoming().basePlanId.size() <= 120)) &&
+                         (!('purchaseToken' in incoming()) || (incoming().purchaseToken is string && incoming().purchaseToken.size() <= 512)) &&
+                         (!('orderDocId' in incoming()) || (incoming().orderDocId is string && incoming().orderDocId.size() <= 120)) &&
+                         (!('orderId' in incoming()) || (incoming().orderId is string && incoming().orderId.size() <= 120)) &&
+                         (!('promoCode' in incoming()) || (incoming().promoCode is string && incoming().promoCode.size() <= 40)) &&
+                         (!('failureReason' in incoming()) || (incoming().failureReason is string && incoming().failureReason.size() <= 260)) &&
+                         (!('isTrial' in incoming()) || incoming().isTrial is bool) &&
+                         (!('trialFeeInr' in incoming()) || (incoming().trialFeeInr is int && incoming().trialFeeInr >= 0 && incoming().trialFeeInr <= 100000)) &&
+                         (!('recurringAmountInr' in incoming()) || (incoming().recurringAmountInr is int && incoming().recurringAmountInr >= 0 && incoming().recurringAmountInr <= 1000000)) &&
+                         (!('durationDays' in incoming()) || (incoming().durationDays is int && incoming().durationDays >= 1 && incoming().durationDays <= 3650)) &&
+                         (!('aiCreditsGranted' in incoming()) || (incoming().aiCreditsGranted is int && incoming().aiCreditsGranted >= 0 && incoming().aiCreditsGranted <= 100000)) &&
+                         (!('note' in incoming()) || (incoming().note is string && incoming().note.size() <= 400)) &&
+                         (!('giftedBy' in incoming()) || (incoming().giftedBy is string && incoming().giftedBy.size() <= 120)) &&
+                         (!('gstMode' in incoming()) || (incoming().gstMode is string && incoming().gstMode.size() <= 40)) &&
+                         (!('isRenewal' in incoming()) || incoming().isRenewal is bool);
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(txId) &&
+                         (
+                           isAdmin() ||
+                           (
+                             request.auth.uid == userId &&
+                             existing().status == 'PENDING' &&
+                             incoming().status in ['FAILED', 'CANCELLED'] &&
+                             incoming().amountInr == existing().amountInr &&
+                             incoming().gateway == existing().gateway &&
+                             incoming().type == existing().type &&
+                             incoming().txId == existing().txId &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'status', 'failureReason', 'updatedAt'
+                             ])
+                           )
+                         ) &&
+                         (!('failureReason' in incoming()) || (incoming().failureReason is string && incoming().failureReason.size() <= 260));
+
+        allow delete: if isAdmin();
+      }
+
       // --- Subcollection: users/{userId}/credit_logs/{logId} ---
       match /credit_logs/{logId} {
         allow get: if isSignedIn() && isValidId(logId) && (request.auth.uid == userId || isAdmin());
@@ -672,14 +782,8 @@ service cloud.firestore {
                              request.auth.uid == userId &&
                              (
                                incoming().type in ['usage', 'team_usage', 'reset'] ||
-                               (incoming().type in ['plan_upgrade', 'plan_queued'] && isValidRazorpayPaymentId(incoming().paymentId))
+                               (incoming().type in ['plan_upgrade', 'plan_queued'] && isValidPaymentId(incoming().paymentId))
                              )
-                           ) ||
-                           (
-                             request.auth.uid != userId &&
-                             incoming().type == 'referral_reward' &&
-                             isValidRazorpayPaymentId(incoming().paymentId) &&
-                             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.referredByUid == userId
                            )
                          ) &&
                          isValidCreditLog(incoming());
@@ -723,7 +827,7 @@ service cloud.firestore {
                            (
                              request.auth.uid != userId &&
                              incoming().actorUid == request.auth.uid &&
-                             incoming().txType in ['referral_link', 'commission_credit'] &&
+                             incoming().txType == 'referral_link' &&
                              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.referredByUid == userId
                            )
                          );
@@ -780,7 +884,7 @@ service cloud.firestore {
         allow create: if isAdmin() &&
                          isValidId(notifId) &&
                          incoming().keys().hasAll(['title', 'message', 'category', 'read', 'sentBy', 'createdAt']) &&
-                         incoming().keys().hasOnly(['title', 'message', 'category', 'actionUrl', 'read', 'sentBy', 'createdAt']) &&
+                         incoming().keys().hasOnly(['title', 'message', 'category', 'actionUrl', 'imageUrl', 'read', 'sentBy', 'createdAt']) &&
                          incoming().read is bool &&
                          isValidNotification(incoming());
 
@@ -796,6 +900,12 @@ service cloud.firestore {
                          );
 
         allow delete: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+      }
+
+      // --- Subcollection: users/{userId}/referrals/{refId} (Server-Written Commission Ledger) ---
+      match /referrals/{refId} {
+        allow get, list: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+        allow write: if false;
       }
     }
 
@@ -831,11 +941,25 @@ service cloud.firestore {
       allow create: if isAdmin() &&
                        isValidId(notifId) &&
                        incoming().keys().hasAll(['title', 'message', 'category', 'sentBy', 'createdAt']) &&
-                       incoming().keys().hasOnly(['title', 'message', 'category', 'actionUrl', 'sentBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['title', 'message', 'category', 'actionUrl', 'imageUrl', 'sentBy', 'createdAt']) &&
                        isValidNotification(incoming());
 
       allow update: if isAdmin() && isValidId(notifId) && isValidNotification(incoming());
       allow delete: if isAdmin() && isValidId(notifId);
+    }
+
+    // --- Collection: notifications_broadcast/{notifId} (Admin Broadcast & Targeted Push History) ---
+    match /notifications_broadcast/{notifId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // --- Collection: blocked_users/{blockId} (UID or SHA-256 Email Hash Permanent/Active Block Registry) ---
+    match /blocked_users/{blockId} {
+      allow get: if isSignedIn() && isValidId(blockId) && (
+        blockId == request.auth.uid || isAdmin() || blockId.matches('^[a-f0-9]{64}$')
+      );
+      allow list, create, update, delete: if isAdmin();
     }
 
     // --- Collection: referral_codes/{code} ---
@@ -888,25 +1012,11 @@ service cloud.firestore {
                            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.referredByCode == incoming().referrerCode &&
                            !exists(/databases/$(database)/documents/referral_rewards/$('ref_' + incoming().referrerUid + '_by_' + request.auth.uid)) &&
                            (
-                             (
-                               incoming().status == 'in_progress' &&
-                               incoming().planId == '' &&
-                               incoming().paymentId == '' &&
-                               incoming().unlocksAtMillis == 0 &&
-                               incoming().bonusInr <= 500
-                             ) ||
-                             (
-                               incoming().status in ['pending_hold', 'unlocked'] &&
-                               isValidRazorpayPaymentId(incoming().paymentId) &&
-                               ('paidAmountInr' in incoming()) &&
-                               incoming().paidAmountInr >= 1 &&
-                               incoming().paidAmountInr <= 100000 &&
-                               ('commissionPercent' in incoming()) &&
-                               incoming().commissionPercent >= 1 &&
-                               incoming().commissionPercent <= 90 &&
-                               incoming().bonusInr * 100 >= incoming().paidAmountInr * incoming().commissionPercent - 50 &&
-                               incoming().bonusInr * 100 <= incoming().paidAmountInr * incoming().commissionPercent + 100
-                             )
+                             incoming().status == 'in_progress' &&
+                             incoming().planId == '' &&
+                             incoming().paymentId == '' &&
+                             incoming().unlocksAtMillis == 0 &&
+                             incoming().bonusInr == 0
                            )
                          )
                        );
@@ -967,39 +1077,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(requestId);
     }
 
-    // --- Collection: pending_subscription_reports/{reportId} ---
-    match /pending_subscription_reports/{reportId} {
-      allow get: if isSignedIn() && isValidId(reportId) && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
 
-      allow create: if isSignedIn() &&
-                       isValidId(reportId) &&
-                       incoming().userId == request.auth.uid &&
-                       incoming().status == 'pending' &&
-                       incoming().adminNote == '' &&
-                       incoming().keys().hasAll([
-                         'userId', 'userEmail', 'userName', 'planId', 'planName',
-                         'amountPaidInr', 'paymentReference', 'issueNote', 'status',
-                         'adminNote', 'createdAt', 'updatedAt'
-                       ]) &&
-                       incoming().keys().hasOnly([
-                         'userId', 'userEmail', 'userName', 'whatsappNumber', 'paymentStatus',
-                         'planId', 'planName', 'amountPaidInr', 'paymentReference', 'subscriptionId',
-                         'issueNote', 'status', 'adminNote', 'createdAt', 'updatedAt'
-                       ]) &&
-                       isValidPendingSubscriptionReport(incoming());
-
-      allow update: if isAdmin() &&
-                       isValidId(reportId) &&
-                       isValidPendingSubscriptionReport(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly([
-                         'status', 'adminNote', 'updatedAt'
-                       ]);
-
-      allow delete: if isAdmin() && isValidId(reportId);
-    }
 
     // --- Collection: team_memberships/{membershipId} ---
     match /team_memberships/{membershipId} {
@@ -1277,21 +1355,21 @@ service cloud.firestore {
 
     // --- Collection: app_config/{configId} ---
     match /app_config/{configId} {
-      allow get: if isSignedIn() && configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads', 'studio_controls', 'media_extractor'];
+      allow get: if isAdmin() || (isSignedIn() && configId in ['models', 'plans', 'plans_help_guide', 'tools_access', 'promo', 'support', 'support_settings', 'cms', 'api_providers', 'referral', 'ads', 'studio_controls', 'billing_config']);
       allow list: if isAdmin();
 
       allow create: if isAdmin() &&
-                       configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads', 'studio_controls', 'media_extractor'] &&
+                       configId in ['models', 'plans', 'promo', 'support', 'support_settings', 'cms', 'api_providers', 'transcript_api', 'referral', 'ads', 'studio_controls', 'billing_config'] &&
                        incoming().keys().hasAll(['configType', 'payload', 'updatedAt']) &&
                        incoming().keys().hasOnly(['configType', 'payload', 'updatedAt']) &&
                        isValidAppConfig(incoming(), configId);
 
       allow update: if isAdmin() &&
-                       configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads', 'studio_controls', 'media_extractor'] &&
+                       configId in ['models', 'plans', 'promo', 'support', 'support_settings', 'cms', 'api_providers', 'transcript_api', 'referral', 'ads', 'studio_controls', 'billing_config'] &&
                        isValidAppConfig(incoming(), configId) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedAt']);
 
-      allow delete: if isAdmin() && configId in ['models', 'plans', 'promo', 'support', 'cms', 'api_providers', 'referral', 'ads', 'studio_controls', 'media_extractor'];
+      allow delete: if isAdmin() && configId in ['models', 'plans', 'promo', 'support', 'support_settings', 'cms', 'api_providers', 'transcript_api', 'referral', 'ads', 'studio_controls', 'billing_config'];
     }
 
     // --- Collection: app_theme/{themeId} (Remote Festival Theme Engine) ---
@@ -1410,21 +1488,11 @@ service cloud.firestore {
 
     // --- Collection: admin_secrets/{secretId} ---
     match /admin_secrets/{secretId} {
-      allow get: if isAdmin() && secretId in ['razorpay', 'ai_providers'];
+      allow get: if isAdmin() && secretId in ['ai_providers', 'transcript_api'];
       allow list: if isAdmin();
 
       allow create: if isAdmin() &&
                        (
-                         (
-                           secretId == 'razorpay' &&
-                           incoming().keys().hasAll([
-                             'secretType', 'mode', 'keyId', 'keySecret', 'webhookSecret', 'updatedBy', 'updatedAt'
-                           ]) &&
-                           incoming().keys().hasOnly([
-                             'secretType', 'mode', 'keyId', 'keySecret', 'webhookSecret', 'updatedBy', 'updatedAt'
-                           ]) &&
-                           isValidRazorpaySecrets(incoming())
-                         ) ||
                          (
                            secretId == 'ai_providers' &&
                            incoming().keys().hasAll([
@@ -1440,19 +1508,21 @@ service cloud.firestore {
                              'updatedBy', 'updatedAt'
                            ]) &&
                            isValidAiProviderSecrets(incoming())
+                         ) ||
+                         (
+                           secretId == 'transcript_api' &&
+                           incoming().keys().hasAll([
+                             'secretType', 'primary', 'backup', 'updatedBy', 'updatedAt'
+                           ]) &&
+                           incoming().keys().hasOnly([
+                             'secretType', 'primary', 'backup', 'updatedBy', 'updatedAt'
+                           ]) &&
+                           isValidTranscriptApiSecrets(incoming())
                          )
                        );
 
       allow update: if isAdmin() &&
                        (
-                         (
-                           secretId == 'razorpay' &&
-                           isValidRazorpaySecrets(incoming()) &&
-                           incoming().secretType == existing().secretType &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'mode', 'keyId', 'keySecret', 'webhookSecret', 'updatedBy', 'updatedAt'
-                           ])
-                         ) ||
                          (
                            secretId == 'ai_providers' &&
                            isValidAiProviderSecrets(incoming()) &&
@@ -1463,10 +1533,18 @@ service cloud.firestore {
                              'extractionProvider', 'extractionEndpoint', 'extractionApiKey',
                              'updatedBy', 'updatedAt'
                            ])
+                         ) ||
+                         (
+                           secretId == 'transcript_api' &&
+                           isValidTranscriptApiSecrets(incoming()) &&
+                           incoming().secretType == existing().secretType &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'primary', 'backup', 'updatedBy', 'updatedAt'
+                           ])
                          )
                        );
 
-      allow delete: if isAdmin() && secretId in ['razorpay', 'ai_providers'];
+      allow delete: if isAdmin() && secretId in ['ai_providers', 'transcript_api'];
     }
 
     // --- Collection: admin_audit_logs/{logId} ---
@@ -1490,69 +1568,11 @@ service cloud.firestore {
     }
 
     // --- Collection: payment_records/{paymentId} ---
+    // Server/Admin SDK writes verified Google Play Billing & Admin Gift records only.
     match /payment_records/{paymentId} {
       allow get: if isSignedIn() && isValidId(paymentId) && (resource == null || existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
-
-      allow create: if isSignedIn() &&
-                       isValidId(paymentId) &&
-                       incoming().keys().hasAll([
-                         'paymentId', 'orderId', 'userId', 'planId', 'planName',
-                         'amountInr', 'creditsGranted', 'mode', 'verificationMethod', 'createdAt'
-                       ]) &&
-                       incoming().keys().hasOnly([
-                         'paymentId', 'orderId', 'userId', 'userName', 'userEmail', 'userPhone',
-                         'subscriptionId', 'planId', 'planName', 'durationDays',
-                         'baseAmountInr', 'promoCode', 'discountAmountInr',
-                         'gstEnabled', 'gstPercent', 'gstOffLabel',
-                         'gstAmountInr', 'amountInr', 'creditsGranted', 'aiCreditsGranted',
-                         'mode', 'status', 'queued', 'signature', 'verificationMethod',
-                         'adminNote', 'createdAt', 'updatedAt'
-                       ]) &&
-                       isValidPaymentRecord(incoming()) &&
-                       (
-                         isAdmin() ||
-                         (
-                           incoming().userId == request.auth.uid &&
-                           incoming().verificationMethod in ['razorpay_sdk', 'redirect_checkout'] &&
-                           ('subscriptionId' in incoming()) && isValidSubscriptionId(incoming().subscriptionId) &&
-                           ('status' in incoming()) &&
-                           (
-                             incoming().status in ['initiated', 'pending', 'failed'] ||
-                             (incoming().status == 'successful' && isValidRazorpayPaymentId(incoming().paymentId))
-                           )
-                         )
-                       );
-
-      allow update: if isSignedIn() &&
-                       isValidId(paymentId) &&
-                       isValidPaymentRecord(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().amountInr == existing().amountInr &&
-                       incoming().creditsGranted == existing().creditsGranted &&
-                       (
-                         (
-                           isAdmin() &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'status', 'adminNote', 'verificationMethod', 'paymentId', 'orderId', 'queued', 'updatedAt'
-                           ])
-                         ) ||
-                         (
-                           existing().userId == request.auth.uid &&
-                           ('status' in incoming()) &&
-                           incoming().verificationMethod in ['razorpay_sdk', 'redirect_checkout'] &&
-                           (
-                             ((!('status' in existing()) || existing().status in ['initiated', 'pending']) && incoming().status == 'failed') ||
-                             ((!('status' in existing()) || existing().status in ['initiated', 'pending', 'failed']) && incoming().status == 'successful' && isValidRazorpayPaymentId(incoming().paymentId))
-                           ) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'paymentId', 'orderId', 'signature', 'status', 'queued', 'verificationMethod', 'adminNote', 'updatedAt'
-                           ])
-                         )
-                       );
-
-      allow delete: if false;
+      allow create, update, delete: if isAdmin();
     }
 
     // --- Model Manager Security Primitives ---
@@ -1673,179 +1693,8 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // --- Feature 4: Pro Channel Review Plans (channel_review_plans/{planId}) ---
-    function isValidChannelReviewPlan(data, planId) {
-      return isValidId(planId) &&
-             data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
-             data.basePrice is number && data.basePrice >= 0 && data.basePrice <= 500000 &&
-             data.durationLabel is string && data.durationLabel.size() <= 60 &&
-             (!('bestFor' in data) || (data.bestFor is string && data.bestFor.size() <= 120)) &&
-             (!('deliveryType' in data) || (data.deliveryType is string && data.deliveryType.size() <= 100)) &&
-             (!('features' in data) || (data.features is list && data.features.size() <= 30)) &&
-             (!('active' in data) || data.active is bool) &&
-             (!('sortOrder' in data) || (data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000));
-    }
-
-    match /channel_review_plans/{planId} {
-      allow get, list: if isSignedIn();
-      allow create, update: if isAdmin() && isValidChannelReviewPlan(incoming(), planId);
-      allow delete: if isAdmin();
-    }
-
-    // --- Feature 4: Pro Channel Review Config (tax_settings, order_lock & legal_links) ---
-    match /channel_review_config/{cfgId} {
-      allow get: if isSignedIn() && cfgId in ['tax_settings', 'order_lock', 'legal_links'];
-      allow list: if isAdmin();
-      allow create, update: if isAdmin() && cfgId in ['tax_settings', 'order_lock', 'legal_links'];
-      allow delete: if isAdmin() && cfgId in ['tax_settings', 'order_lock', 'legal_links'];
-    }
-
-    // --- Feature 4: Pro Channel Review Orders (channel_review_orders/{orderId}) ---
-    // Fail-closed: users can NEVER self-set paymentVerified=true, status changes, or bypass blocks.
-    function isUserNotBlockedFromOrders(uid) {
-      return !exists(/databases/$(database)/documents/users/$(uid)) ||
-             !('isBlockedFromOrders' in get(/databases/$(database)/documents/users/$(uid)).data) ||
-             get(/databases/$(database)/documents/users/$(uid)).data.isBlockedFromOrders == false;
-    }
-
-    function isValidChannelReviewOrderCreate(data) {
-      return data.userId == request.auth.uid &&
-             data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
-             data.primaryPhone is string && data.primaryPhone.size() >= 8 && data.primaryPhone.size() <= 24 &&
-             (!('backupPhone' in data) || (data.backupPhone is string && data.backupPhone.size() <= 24)) &&
-             data.planId is string && data.planId.size() >= 1 && data.planId.size() <= 80 &&
-             data.planTitle is string && data.planTitle.size() >= 1 && data.planTitle.size() <= 100 &&
-             data.basePrice is number && data.basePrice >= 0 && data.basePrice <= 500000 &&
-             (!('promoDiscountAmount' in data) || (data.promoDiscountAmount is number && data.promoDiscountAmount >= 0 && data.promoDiscountAmount <= 500000)) &&
-             (!('promoCode' in data) || (data.promoCode is string && data.promoCode.size() <= 40)) &&
-             data.gstEnabled is bool &&
-             data.gstPercent is number && data.gstPercent >= 0 && data.gstPercent <= 50 &&
-             data.gstAmount is number && data.gstAmount >= 0 && data.gstAmount <= 250000 &&
-             data.finalPayableAmount is number && data.finalPayableAmount >= 0 && data.finalPayableAmount <= 750000 &&
-             data.paymentVerified == false &&
-             data.status == 'pending' &&
-             data.caseStudyAllowed is bool &&
-             data.termsAccepted == true;
-    }
-
-    match /channel_review_orders/{orderId} {
-      allow get: if isSignedIn() && isValidId(orderId) && (resource == null || existing().userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
-
-      allow create: if isSignedIn() &&
-                       isValidId(orderId) &&
-                       (
-                         isAdmin() ||
-                         (
-                           isUserNotBlockedFromOrders(request.auth.uid) &&
-                           isValidChannelReviewOrderCreate(incoming())
-                         )
-                       );
-
-      allow update: if isSignedIn() &&
-                       isValidId(orderId) &&
-                       (
-                         isAdmin() ||
-                         (
-                           existing().userId == request.auth.uid &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'lastViewedByUserAt', 'notificationSeen', 'meetingLinkClicked',
-                             'humanSupportRequested', 'chatUnreadForAdmin', 'chatUnreadForUser',
-                             'lastMessagePreview', 'lastMessageSenderRole', 'lastMessageAt',
-                             'hasSubmittedReview', 'updatedAt'
-                           ]) &&
-                           (!('notificationSeen' in incoming()) || incoming().notificationSeen is bool) &&
-                           (!('meetingLinkClicked' in incoming()) || incoming().meetingLinkClicked is bool) &&
-                           (!('humanSupportRequested' in incoming()) || incoming().humanSupportRequested is bool) &&
-                           (!('chatUnreadForAdmin' in incoming()) || incoming().chatUnreadForAdmin is bool) &&
-                           (!('chatUnreadForUser' in incoming()) || incoming().chatUnreadForUser is bool) &&
-                           (!('hasSubmittedReview' in incoming()) || incoming().hasSubmittedReview is bool) &&
-                           (!('lastMessagePreview' in incoming()) || (incoming().lastMessagePreview is string && incoming().lastMessagePreview.size() <= 200)) &&
-                           (!('lastMessageSenderRole' in incoming()) || incoming().lastMessageSenderRole in ['user', 'ai', 'admin', ''])
-                         )
-                       );
-
-      allow delete: if isAdmin();
-
-      // --- Text-Only AI + Human Hybrid Order Support Chat (zero image/media uploads) ---
-      match /messages/{msgId} {
-        allow get, list: if isSignedIn() && isValidId(orderId) && (
-          isAdmin() ||
-          get(/databases/$(database)/documents/channel_review_orders/$(orderId)).data.userId == request.auth.uid
-        );
-
-        allow create: if isSignedIn() &&
-                         isValidId(orderId) &&
-                         isValidId(msgId) &&
-                         incoming().text is string &&
-                         incoming().text.size() >= 1 &&
-                         incoming().text.size() <= 1500 &&
-                         incoming().keys().hasOnly([
-                           'senderRole', 'senderUid', 'senderName', 'text', 'createdAt', 'isEscalationNotice'
-                         ]) &&
-                         (
-                           (isAdmin() && incoming().senderRole in ['admin', 'ai']) ||
-                           (
-                             get(/databases/$(database)/documents/channel_review_orders/$(orderId)).data.userId == request.auth.uid &&
-                             incoming().senderRole in ['user', 'ai'] &&
-                             incoming().senderUid == request.auth.uid
-                           )
-                         );
-
-        allow update: if isAdmin();
-        allow delete: if isAdmin();
-      }
-
-      // --- Day-by-Day Work Progress Logs (Admin writes; Order owner reads) ---
-      match /daily_logs/{logId} {
-        allow get, list: if isSignedIn() && isValidId(orderId) && (
-          isAdmin() ||
-          get(/databases/$(database)/documents/channel_review_orders/$(orderId)).data.userId == request.auth.uid
-        );
-        allow create, update: if isAdmin() &&
-                                 isValidId(orderId) &&
-                                 isValidId(logId) &&
-                                 incoming().dayTitle is string &&
-                                 incoming().dayTitle.size() >= 1 &&
-                                 incoming().dayTitle.size() <= 140 &&
-                                 incoming().notes is string &&
-                                 incoming().notes.size() <= 2000;
-        allow delete: if isAdmin();
-      }
-    }
-
-    // --- Feature 4: Refund Requests (refund_requests/{orderId}) ---
-    // Only the owner of a rejected Channel Review order can submit a refund request.
-    function isRejectedOrderOwnedByCaller(orderId) {
-      return exists(/databases/$(database)/documents/channel_review_orders/$(orderId)) &&
-             get(/databases/$(database)/documents/channel_review_orders/$(orderId)).data.userId == request.auth.uid &&
-             get(/databases/$(database)/documents/channel_review_orders/$(orderId)).data.status == 'rejected';
-    }
-
-    function isValidRefundRequest(data, orderId) {
-      return data.orderId == orderId &&
-             data.userId == request.auth.uid &&
-             data.payoutMethod in ['upi', 'bank'] &&
-             data.status == 'pending' &&
-             (
-               (data.payoutMethod == 'upi' && data.upiId is string && data.upiId.size() >= 5 && data.upiId.size() <= 100) ||
-               (data.payoutMethod == 'bank' &&
-                data.bankAccountNumber is string && data.bankAccountNumber.size() >= 6 && data.bankAccountNumber.size() <= 32 &&
-                data.ifscCode is string && data.ifscCode.size() >= 8 && data.ifscCode.size() <= 16 &&
-                data.accountHolderName is string && data.accountHolderName.size() >= 2 && data.accountHolderName.size() <= 80)
-             );
-    }
-
     match /refund_requests/{orderId} {
-      allow get: if isSignedIn() && isValidId(orderId) && (resource == null || existing().userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
-
-      allow create: if isSignedIn() &&
-                       isValidId(orderId) &&
-                       isRejectedOrderOwnedByCaller(orderId) &&
-                       isValidRefundRequest(incoming(), orderId);
-
-      allow update, delete: if isAdmin();
+      allow read, write: if isAdmin();
     }
 
     // --- Promo Codes & Coupons Manager (promo_codes/{code}) ---
@@ -1854,7 +1703,7 @@ service cloud.firestore {
              data.code == code &&
              data.discountType in ['percent', 'flat'] &&
              data.discountValue is number && data.discountValue > 0 && data.discountValue <= 500000 &&
-             data.scope in ['channel_reviews', 'app_subscriptions', 'both'] &&
+             data.scope in ['app_subscriptions', 'both'] &&
              data.visibility in ['show_live', 'hidden'] &&
              data.minOrderValue is number && data.minOrderValue >= 0 &&
              data.maxTotalUses is int && data.maxTotalUses >= 0 &&
@@ -1895,27 +1744,9 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // --- Verified Customer Reviews & Ratings (verified_reviews/{reviewId}) ---
-    function isCompletedOrderOwnedByCaller(orderId) {
-      return exists(/databases/$(database)/documents/channel_review_orders/$(orderId)) &&
-             get(/databases/$(database)/documents/channel_review_orders/$(orderId)).data.userId == request.auth.uid &&
-             get(/databases/$(database)/documents/channel_review_orders/$(orderId)).data.status == 'completed';
-    }
-
+    // --- Deprecated Verified Reviews Collection (Locked Down; Admin cleanup only) ---
     match /verified_reviews/{reviewId} {
-      allow get: if isSignedIn() && (isAdmin() || resource == null || existing().approved == true || existing().userId == request.auth.uid);
-      allow list: if isSignedIn() && (isAdmin() || resource.data.approved == true || resource.data.userId == request.auth.uid);
-
-      allow create: if isSignedIn() &&
-                       isValidId(reviewId) &&
-                       incoming().userId == request.auth.uid &&
-                       incoming().approved == false &&
-                       incoming().rating is int && incoming().rating >= 1 && incoming().rating <= 5 &&
-                       incoming().comment is string && incoming().comment.size() >= 3 && incoming().comment.size() <= 400 &&
-                       incoming().orderId is string &&
-                       isCompletedOrderOwnedByCaller(incoming().orderId);
-
-      allow update, delete: if isAdmin();
+      allow read, write: if isAdmin();
     }
 
     // --- v2.28.0 Subscription Plans (subscription_plans/{planId}) ---
@@ -1935,8 +1766,7 @@ service cloud.firestore {
     match /subscription_orders/{orderId} {
       allow get: if isSignedIn() && isValidId(orderId) && (resource == null || existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
-      allow create: if isSignedIn() && isValidId(orderId) && (isAdmin() || (incoming().userId == request.auth.uid && isValidRazorpayPaymentId(incoming().razorpayPaymentId)));
-      allow update, delete: if isAdmin();
+      allow create, update, delete: if isAdmin();
     }
   }
 }
